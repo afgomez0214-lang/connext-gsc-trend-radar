@@ -227,7 +227,7 @@ def require_connext_login():
         """<div class="cnxt-hero" style="margin-top: 12px; margin-bottom: 20px;">
 <div class="cnxt-eyebrow">CONNEXT GLOBAL INTERNAL MARKETING &amp; GROWTH PLATFORM</div>
 <h1>Connext Search &amp; Topic <span>Trend Radar</span></h1>
-<p>100% verified Google Search Console data, live sitemap checks, Competitor US Ads Transparency, and competitor blog intelligence—strictly filtered to Connext B2B topics.</p>
+<p>100% verified Google Search Console data, live sitemap checks, Competitor US Google Ads Transparency, and competitor blog intelligence—strictly filtered to Connext B2B topics.</p>
 </div>""",
         unsafe_allow_html=True,
     )
@@ -287,7 +287,7 @@ Right after you click <strong>Unlock Enterprise Radar</strong>, the app connects
 <li><strong>Catches Slipping Pages &amp; Audits HTML (Tab 2):</strong> Flags <em>Content Decay</em> when real GSC impressions or ranks drop, and grades live pages on SEO &amp; AI readiness.</li>
 <li><strong>Builds Google &amp; Bing Ads Campaigns (Tab 3):</strong> Turns real buyer searches into Exact/Phrase keyword lists, harvests real wasted non-B2B negative keywords, and merges real Google Keyword Planner volumes/bids when uploaded.</li>
 <li><strong>Plans New Content &amp; Internal Links (Tab 4):</strong> Distinguishes root-level &amp; <code>/blog/</code> posts from true commercial Service/Industry pages so blogs link into real Service Pages.</li>
-<li><strong>Inspects Competitor US Ads &amp; Blogs (Tabs 5 &amp; 6):</strong> Dedicated <strong>Competitor US Ads Transparency</strong> tab for all 12 BPO rivals plus on-demand competitor new blog &amp; keyword discovery.</li>
+<li><strong>Inspects Competitor US Google Ads &amp; Blogs (Tabs 5 &amp; 6):</strong> Dedicated <strong>Competitor US Google Ads Transparency</strong> tab for all 12 BPO rivals plus on-demand competitor new blog &amp; keyword discovery.</li>
 </ul>
 <h3>What to Expect Once Inside</h3>
 <ul>
@@ -672,7 +672,6 @@ def classify_page_role(path: str, live_paths_set: set[str]) -> str:
         return "E-Book"
     if p.startswith("/blog/") or p.startswith("/insights/") or p.startswith("/general-outsourcing/"):
         return "Blog / Guide"
-    # Any other root-level slug on connextglobal.com is a migrated editorial blog post without /blog/
     return "Blog / Guide (Root URL)"
 
 
@@ -779,7 +778,7 @@ def build_enterprise_excel_bytes(sheets_dict: dict[str, pd.DataFrame]) -> bytes:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_live_sitemap_paths() -> tuple[list[str], str]:
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/3.4)"}
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/3.5)"}
     try:
         with urllib.request.urlopen(urllib.request.Request(SITEMAP_XML_URL, headers=headers), timeout=8) as resp:
             root = ET.fromstring(resp.read())
@@ -866,9 +865,7 @@ def check_topic_against_sitemap(
 
     money_df = scored[scored["is_money_page"]].sort_values("sim", ascending=False)
     content_df = scored[scored["is_content_page"]].sort_values(["raw_sim", "token_overlap"], ascending=False)
-    best_money_row = money_df.iloc[0] if not money_df.empty else scored.iloc[0]
 
-    # Always resolve a verified commercial Service/Industry/Team/Location page (NEVER a blog!)
     if boosted_path is not None:
         best_money_url = f"https://connextglobal.com{boosted_path}"
         best_money_role = classify_page_role(boosted_path, live_set)
@@ -883,7 +880,6 @@ def check_topic_against_sitemap(
         best_money_role = classify_page_role(fallback_path, live_set) if fallback_path in live_set else "Service Model Page"
         has_strong_money = False
 
-    # Existing coverage check: check live GSC ranking URLs first, then sitemap slug/token matches
     eligible_df = scored[scored["is_money_page"] | scored["is_content_page"]]
     existing_matches = eligible_df[
         (eligible_df["raw_sim"] >= 0.30) | (eligible_df["token_overlap"] >= 0.67)
@@ -1196,7 +1192,7 @@ def fetch_gsc_api_data(creds_dict: dict, site_url: str, lookback_days: int, bran
 
 
 # ==============================================================================
-# ON-DEMAND COMPETITOR NEW BLOGS + US ADS TRANSPARENCY + DISCOVERY
+# ON-DEMAND COMPETITOR NEW BLOGS + US GOOGLE ADS TRANSPARENCY + DISCOVERY
 # ==============================================================================
 def is_competitor_blog_url(url: str) -> bool:
     path = urlparse(url).path.strip()
@@ -1344,7 +1340,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
 def _serpapi_get(params: dict, api_key: str) -> dict:
     q_params = {**params, "api_key": api_key, "output": "json"}
     url = f"https://serpapi.com/search.json?{urllib.parse.urlencode(q_params)}"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/3.4)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/3.5)"})
     with urllib.request.urlopen(req, timeout=25) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -1495,45 +1491,6 @@ def fetch_b2b_industry_trending_feed(vertical_key: str) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_free_microsoft_ad_library_all() -> pd.DataFrame:
-    base = "https://adlibrary.api.bingads.microsoft.com/api/v1"
-    headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
-
-    def query_one(comp_tuple):
-        cname, _, _ = comp_tuple
-        found = []
-        try:
-            with urllib.request.urlopen(urllib.request.Request(f"{base}/Advertisers?searchText={urllib.parse.quote(cname)}&top=2", headers=headers), timeout=8) as r1:
-                advs = json.loads(r1.read().decode("utf-8"))
-            adv_list = advs if isinstance(advs, list) else advs.get("value", [])
-            if not adv_list:
-                return found
-            adv = adv_list[0]
-            adv_id = adv.get("AdvertiserId") or adv.get("advertiserId")
-            adv_name = adv.get("AdvertiserName") or adv.get("advertiserName") or cname
-            if not adv_id:
-                return found
-            with urllib.request.urlopen(urllib.request.Request(f"{base}/Ads?advertiserId={adv_id}&top=6", headers=headers), timeout=8) as r2:
-                ads = json.loads(r2.read().decode("utf-8"))
-            for a in (ads if isinstance(ads, list) else ads.get("value", []))[:6]:
-                found.append({
-                    "Competitor": cname, "Advertiser": adv_name,
-                    "Ad Headline": str(a.get("Title") or a.get("title") or "—"),
-                    "Active Dates": f"{str(a.get('StartDate') or a.get('startDate') or '')[:10]} → {str(a.get('EndDate') or a.get('endDate') or '')[:10]}",
-                    "Ad Library Link": f"https://adlibrary.ads.microsoft.com/advertiser/{adv_id}",
-                })
-        except Exception:
-            pass
-        return found
-
-    all_rows = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-        for res in ex.map(query_one, COMPETITORS_REGISTRY):
-            all_rows.extend(res)
-    return pd.DataFrame(all_rows)
-
-
-@st.cache_data(ttl=86400, show_spinner=False)
 def fetch_free_bing_webmaster_queries(api_key: str, site_url: str, brand_regex: str, exclude_local_ph: bool, custom_negatives: str, strict_b2b: bool):
     url = f"https://ssl.bing.com/webmaster/api.svc/json/GetQueryStats?siteUrl={urllib.parse.quote(site_url.strip(), safe='')}&apikey={urllib.parse.quote(api_key.strip(), safe='')}"
     try:
@@ -1618,7 +1575,7 @@ def fetch_free_google_and_bing_suggestions(seed_topic: str, strict_b2b: bool = T
 def fetch_free_reddit_b2b_discussions(seed_topic: str) -> pd.DataFrame:
     try:
         url = f"https://www.reddit.com/search.json?q={urllib.parse.quote(f'{seed_topic} outsourcing OR offshore OR agency')}&sort=relevance&t=year&limit=10"
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ConnextTrendRadar/3.4"}), timeout=10) as resp:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ConnextTrendRadar/3.5"}), timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="ignore"))
         rows = []
         for child in (data.get("data") or {}).get("children", []):
@@ -1816,7 +1773,6 @@ def analyze_trends_and_decay(
             topic, joined_q, sector, live_set, live_df, live_vec, live_mat,
             gsc_live_urls=live_gsc_urls_by_topic.get(topic, []),
         )
-        # ALWAYS a verified commercial Service/Industry/Team/Location page (NEVER a blog!)
         rec_lp = site_chk["best_money_url"]
 
         if has_money_map.get(topic, False):
@@ -2152,7 +2108,7 @@ st.markdown(
     """<div class="cnxt-hero">
 <div class="cnxt-eyebrow">CONNEXT GLOBAL ENTERPRISE SEARCH &amp; TOPIC INTELLIGENCE</div>
 <h1>Search, Content &amp; Competitor <span>Trend Radar</span></h1>
-<p>100% verified Google Search Console Impressions, Clicks, CTR, and Rank—strictly filtered to Connext B2B topics, paired with Content Decay alerts, New Content &amp; Internal Linking plans, Competitor US Ads Transparency, and Competitor Blogs.</p>
+<p>100% verified Google Search Console Impressions, Clicks, CTR, and Rank—strictly filtered to Connext B2B topics, paired with Content Decay alerts, New Content &amp; Internal Linking plans, Competitor US Google Ads Transparency, and Competitor Blogs.</p>
 </div>""",
     unsafe_allow_html=True,
 )
@@ -2171,7 +2127,7 @@ with st.expander("New here? 1-Minute Quick Start (How to Use This Tool & What to
             """**2. Pick the Tab for Your Role**
 - **Leadership / Managers:** *Tab 1 (Executive Overview)* → copy the Teams Summary or download the Excel report.
 - **Content / SEO Team:** *Tab 2 (Decay & On-Page Audit)* + *Tab 4 (New Content & Linking)* + *Tab 6 (Competitor Blogs)*.
-- **Paid Ads Team:** *Tab 3 (Google & Bing Ads Builder)* + *Tab 5 (Competitor US Ads Transparency)*."""
+- **Paid Ads Team:** *Tab 3 (Google & Bing Ads Builder)* + *Tab 5 (Competitor US Google Ads Transparency)*."""
         )
     with qs3:
         st.markdown(
@@ -2256,7 +2212,7 @@ t_over, t_pages, t_ads, t_content, t_ads_trans, t_comp_blogs, t_guide = st.tabs(
     f"2. Pages, Decay & Audit ({len(f_decay)} Decay)",
     f"3. Google & Bing Ads Builder ({len(rec_kws_df)})",
     f"4. New Content & Linking ({len(truly_new_df)} New)",
-    "5. Competitor US Ads Transparency (12)",
+    "5. Competitor US Google Ads (12)",
     "6. Competitor Blogs & Trends ($0)",
     "7. User Guide & Glossary",
 ])
@@ -2684,20 +2640,20 @@ with t_content:
         st.code(build_faq_jsonld(br["topic"], br["queries_list"]), language="html")
 
 # ==============================================================================
-# TAB 5: DEDICATED COMPETITOR US ADS TRANSPARENCY TAB (ALL 12 COMPETITORS)
+# TAB 5: DEDICATED COMPETITOR US GOOGLE ADS TRANSPARENCY TAB (ALL 12 RIVALS)
 # ==============================================================================
 with t_ads_trans:
     render_tab_guide(
-        "Competitor US Ads Transparency (12 Rivals)",
-        "Dedicated view of all 12 Connext BPO competitors (Solvo, Genius, Microsourcing, Emapta, Outsourced, OP360, Lean Solutions, TaskUs, TOA Global, Cloudstaff, Near, BairesDev) across Google Ads Transparency Center (US Region) and Microsoft Ad Library.",
-        "Section 1 gives instant 1-click links for every competitor ($0, zero API credits). Section 2 runs an optional button-triggered US Google Ads Transparency & Live US Ad Auction scan using your existing SerpApi key (cached 7 days).",
+        "Competitor US Google Ads Transparency (12 Rivals)",
+        "Dedicated view of all 12 Connext BPO competitors (Solvo, Genius, Microsourcing, Emapta, Outsourced, OP360, Lean Solutions, TaskUs, TOA Global, Cloudstaff, Near, BairesDev) in Google Ads Transparency Center (US Region).",
+        "Section 1 gives instant 1-click US Google Ads Transparency links for every competitor ($0, zero API credits). Section 2 runs an optional button-triggered US Google Ads Transparency & Live US Ad Auction scan using your existing SerpApi key (cached 7 days).",
         "Click 'Open US Ads ↗' next to any competitor to inspect every Search, Display, and YouTube ad they are currently running in the United States, study their offers, and differentiate Connext's ad copy.",
     )
 
-    st.markdown("#### 1. Direct US Google Ads Transparency Center & Microsoft Ad Library Directory ($0 Free)")
+    st.markdown("#### 1. Direct US Google Ads Transparency Center Directory ($0 Free)")
     st.markdown(
         """<div class="cnxt-callout">
-<strong>How to Inspect Any Competitor's US Ads ($0):</strong> Click <strong>Open US Ads ↗</strong> next to any competitor below to open their verified advertiser hub filtered to the <strong>United States</strong> (using their bare domain so all agency and subsidiary accounts appear), or click <strong>Search MS Ads ↗</strong> to inspect Microsoft/Bing ads.
+<strong>How to Inspect Any Competitor's US Ads ($0):</strong> Click <strong>Open US Ads ↗</strong> next to any competitor below to open their verified advertiser hub filtered directly to the <strong>United States</strong> (using their bare domain so all agency and subsidiary accounts appear).
 </div>""",
         unsafe_allow_html=True,
     )
@@ -2706,7 +2662,6 @@ with t_ads_trans:
             "Competitor": cname,
             "Domain": dom,
             "Google Ads Transparency (US)": f"https://adstransparency.google.com/?region=US&domain={dom}",
-            "Microsoft Ad Library": "https://adlibrary.ads.microsoft.com/",
         }
         for cname, dom, _ in COMPETITORS_REGISTRY
     ])
@@ -2714,7 +2669,6 @@ with t_ads_trans:
         dir_df, use_container_width=True, hide_index=True, key="tbl_ad_dir_main",
         column_config={
             "Google Ads Transparency (US)": st.column_config.LinkColumn("Google Ads Transparency (US)", display_text="Open US Ads ↗"),
-            "Microsoft Ad Library": st.column_config.LinkColumn("Microsoft Ad Library", display_text="Search MS Ads ↗"),
         },
     )
 
@@ -2758,25 +2712,13 @@ with t_ads_trans:
     else:
         st.info("To run automated US Google Ads Transparency checks inside this tab, add `[serpapi]` `api_key` in Streamlit Secrets (never runs automatically—only when you click the button).")
 
-    st.divider()
-    st.markdown("#### 3. Official Free Microsoft Ad Library API Scan (EU/EEA Spillover Creatives — $0)")
-    if st.button("Scan 12 Competitors via Free Microsoft Ad Library API ($0)", key="btn_ms_api"):
-        with st.spinner("Querying Microsoft Ad Library API (~10s)..."):
-            st.session_state["ms_api_df"] = fetch_free_microsoft_ad_library_all()
-    if "ms_api_df" in st.session_state:
-        ms_df = st.session_state["ms_api_df"]
-        if ms_df.empty:
-            st.info("No EU/EEA Microsoft Ads returned (use the direct US Ad Library links in Section 1 above for US-only campaigns).")
-        else:
-            st.dataframe(ms_df, use_container_width=True, hide_index=True, key="tbl_ms_ads", column_config={"Ad Library Link": st.column_config.LinkColumn("Open Ad", display_text="View Ad ↗")})
-
 # ==============================================================================
 # TAB 6: ON-DEMAND COMPETITOR NEW BLOGS & B2B INDUSTRY TRENDS ($0)
 # ==============================================================================
 with t_comp_blogs:
     render_tab_guide(
         "Competitor New Blogs & Industry Trends ($0)",
-        "Scans our 12 competitors' sitemaps strictly for newly published B2B blog posts + extracts their Main Target Keywords, plus provides industry-filtered Google Trends, Bing Search, and Reddit buyer research.",
+        "Scans our 12 competitors' sitemaps strictly for newly published B2B blog posts + extracts their Main Target Keywords, plus provides industry-filtered Google Trends, Bing Webmaster Search performance, and Reddit buyer research.",
         "Runs on demand (~10–20s per click, $0 cost) so the main dashboard loads quickly.",
         "Filter Competitor Blogs to 'Content Gaps Only' to spot topics rivals are writing about that Connext lacks, and use the Question & Reddit Finder to uncover real buyer pain points.",
     )
@@ -2951,7 +2893,7 @@ with t_guide:
 <li><strong>Initial Login Load (30–60 seconds):</strong> After unlocking, the app pulls up to 45–90 days of live Google Search Console rows, filters out job-seeker and off-topic searches, groups queries into Connext B2B topics, and indexes <code>connextglobal.com/sitemap.xml</code>.</li>
 <li><strong>Zero Invented Numbers:</strong> Every impression, click, CTR, and Google rank comes directly from Google Search Console. Keyword Planner search volumes and bid ranges appear only when you upload an actual Keyword Planner CSV.</li>
 <li><strong>Root-Level Blogs vs. Service Pages:</strong> Migrated blog posts published at root URLs without <code>/blog/</code> are automatically labeled <em>Blog / Guide (Root URL)</em> so Target Service Page links always point to true commercial Industry, Team, Service, or Location pages.</li>
-<li><strong>On-Demand Tabs (Tabs 5 &amp; 6):</strong> Competitor US Ads Transparency Scans, Competitor Blog Scans, On-Page Audits, Google Trends, Bing, and Reddit run only when you click their button (typically 10–20 seconds).</li>
+<li><strong>On-Demand Tabs (Tabs 5 &amp; 6):</strong> Competitor US Google Ads Transparency Scans, Competitor Blog Scans, On-Page Audits, Google Trends, Bing, and Reddit run only when you click their button (typically 10–20 seconds).</li>
 </ul>
 </div>""",
             unsafe_allow_html=True,
@@ -2965,7 +2907,7 @@ with t_guide:
 <li><strong>Step 2 — Spot Priorities (Tab 1):</strong> Sort by <strong>Priority (0–100)</strong> or <strong>7d Impr.</strong> Click any topic in the Trend Inspector to verify whether demand is steadily growing or a one-day spike.</li>
 <li><strong>Step 3 — Protect Existing Rankings (Tab 2):</strong> Review <strong>Content Decay Alerts</strong> and run the <strong>Live On-Page Audit</strong> on slipping Page-1 URLs.</li>
 <li><strong>Step 4 — Take Action (Tabs 3 &amp; 4):</strong> Export ready-to-bid keywords &amp; negative keywords for Paid Ads, or grab New Blog Topics, Existing Blog Refreshes, Internal Links, and FAQ Schema for Content.</li>
-<li><strong>Step 5 — Check Competitors &amp; US Ads (Tabs 5 &amp; 6):</strong> Open <strong>Tab 5</strong> for Competitor US Ads Transparency and <strong>Tab 6</strong> for Competitor New Blogs.</li>
+<li><strong>Step 5 — Check Competitors &amp; US Google Ads (Tabs 5 &amp; 6):</strong> Open <strong>Tab 5</strong> for Competitor US Google Ads Transparency and <strong>Tab 6</strong> for Competitor New Blogs.</li>
 </ul>
 </div>""",
             unsafe_allow_html=True,
@@ -3007,7 +2949,7 @@ with t_guide:
 <li><strong>Find High-ROI Campaigns:</strong> Set <em>Funnel Stage</em> to <strong>BOFU — Ready to Buy</strong> and open <strong>Tab 3</strong>. Focus on <em>P0 / P1</em> topics where Connext ranks below #5 organically.</li>
 <li><strong>Verify Real CPC Bids ($0):</strong> Click <em>Export Clean List for Google Keyword Planner (.txt)</em>, paste into Google Keyword Planner, download the forecast CSV, and upload it back into Tab 3.</li>
 <li><strong>Cut Wasted Spend:</strong> Copy the <em>Real GSC Negative Keywords</em> and check the <em>Day-of-Week Chart</em> to weight ad budgets toward peak Mon–Fri B2B search days.</li>
-<li><strong>Spy on Rival US Ads:</strong> Open <strong>Tab 5 (Competitor US Ads Transparency)</strong> for direct US Google Ads Transparency links and optional US auction checks.</li>
+<li><strong>Spy on Rival US Ads:</strong> Open <strong>Tab 5 (Competitor US Google Ads)</strong> for direct US Google Ads Transparency links and optional US auction checks.</li>
 </ul>
 </div>""",
             unsafe_allow_html=True,
