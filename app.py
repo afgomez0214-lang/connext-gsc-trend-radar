@@ -1,4 +1,5 @@
 import concurrent.futures
+import hashlib
 import hmac
 import html
 import io
@@ -78,7 +79,8 @@ BLOG_EXCLUDE_PATH_RE = re.compile(
     r"(^/(es|pt|fr|de|ja|zh|ph|co|mx)/|/category/|/categories/|/tag/|/tags/|/author/|/authors/|"
     r"/page/\d+|/feed/?$|/careers?|/jobs?/|/privacy|/terms|/cookie|/contact|/about|"
     r"/login|/signup|/case-stud|/white-?paper|/ebook|/e-book|/webinar|/event|/press-release|"
-    r"/glossary|/podcast|/video|/sitemap|/wp-content|/team/|/people/|/locations?/|/industries/|/services/)",
+    r"/glossary|/podcast|/video|/sitemap|/wp-content|/team/|/people/|/locations?/|/industries/|/services/|"
+    r"\.(pdf|jpg|jpeg|png|gif|webp|svg|mp4|zip|docx|xlsx|pptx|xml)$)",
     re.I,
 )
 
@@ -610,6 +612,11 @@ GENERIC_BRAND_STOPWORDS = {
 # ==============================================================================
 # UTILITY, RELEVANCE & SITE ARCHITECTURE CLASSIFIERS
 # ==============================================================================
+def make_stable_key(prefix: str, *parts) -> str:
+    raw = "|".join(str(p) for p in parts).encode("utf-8")
+    return f"{prefix}_{hashlib.md5(raw).hexdigest()[:10]}"
+
+
 def compile_safe_pipe_regex(user_text: str):
     """Safely compiles user-supplied pipe-separated exclusions without crashing on special characters."""
     cleaned = str(user_text or "").strip()
@@ -651,6 +658,18 @@ def url_to_path(url: str) -> str:
     if not path:
         return "/"
     return path.rstrip("/") if path != "/" and path.endswith("/") else path
+
+
+def validate_connext_audit_url(url: str) -> tuple[bool, str]:
+    clean = str(url or "").strip()
+    if not clean:
+        return False, "Enter a Connext URL to audit."
+    parsed = urlparse(clean)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False, "URL must start with https:// (e.g., https://connextglobal.com/...)."
+    if not parsed.netloc.lower().endswith("connextglobal.com"):
+        return False, "For security, the live On-Page Audit only inspects connextglobal.com URLs."
+    return True, clean
 
 
 def is_relevant_to_connext(query: str, strict: bool = True) -> bool:
@@ -780,6 +799,13 @@ def human_rank_label(pos: float) -> str:
     return f"Page 3+ (#{pos:.1f})"
 
 
+def compute_weighted_avg_rank(df: pd.DataFrame) -> float:
+    valid = df[(df["impressions_7d"] > 0) & (df["connext_org_pos"] > 0)]
+    if valid.empty:
+        return 0.0
+    return round(float((valid["impressions_7d"] * valid["connext_org_pos"]).sum() / valid["impressions_7d"].sum()), 1)
+
+
 def classify_sector(text: str) -> str:
     for sector_name, pattern in SECTOR_PATTERNS:
         if pattern.search(text):
@@ -809,7 +835,7 @@ def build_enterprise_excel_bytes(sheets_dict: dict[str, pd.DataFrame]) -> bytes:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_live_sitemap_paths() -> tuple[list[str], str]:
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/4.1)"}
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/4.2)"}
     try:
         with urllib.request.urlopen(urllib.request.Request(SITEMAP_XML_URL, headers=headers), timeout=8) as resp:
             root = ET.fromstring(resp.read())
@@ -1034,9 +1060,12 @@ def _check_kw_alignment(target_keywords: tuple[str, ...], title: str, h1s: list[
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def run_live_onpage_seo_audit(url: str, target_keywords: tuple[str, ...]) -> dict:
+    ok_u, msg_u = validate_connext_audit_url(url)
+    if not ok_u:
+        return {"error": msg_u}
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as resp:
+        with urllib.request.urlopen(urllib.request.Request(msg_u, headers=headers), timeout=10) as resp:
             raw_html = resp.read(250000).decode("utf-8", errors="ignore")
     except Exception as exc:
         return {"error": f"Could not fetch live page: {exc}"}
@@ -1094,11 +1123,11 @@ def run_live_onpage_seo_audit(url: str, target_keywords: tuple[str, ...]) -> dic
     else:
         checks.append({"Check": "Structured Data (AI Readiness)", "Status": "Missing", "Detail": "Add FAQPage JSON-LD from Tab 4"})
 
-    return {"url": url, "score": score, "checks": pd.DataFrame(checks)}
+    return {"url": msg_u, "score": score, "checks": pd.DataFrame(checks)}
 
 
 # ==============================================================================
-# KEYWORD PLANNER ($0 CSV PARSER) & GSC LOADERS (100% REAL CLICKS & IMPRESSIONS)
+# KEYWORD PLANNER ($0 CSV PARSER) & GSC LOADERS (INSTANT IN-MEMORY FILTERING)
 # ==============================================================================
 def parse_keyword_planner_csv(uploaded_file) -> dict:
     fname = uploaded_file.name.lower()
@@ -1158,7 +1187,7 @@ def _read_csv_or_zip(uploaded_file, preferred_names: list[str]) -> pd.DataFrame:
     return pd.read_csv(uploaded_file)
 
 
-def parse_gsc_web_upload(uploaded_file, brand_regex: str, custom_negatives: str, exclude_local_ph: bool) -> tuple[pd.DataFrame, pd.DataFrame]:
+def parse_gsc_web_upload(uploaded_file) -> pd.DataFrame:
     df = _read_csv_or_zip(uploaded_file, ["quer", "page", "chart", "date"])
     df.columns = [c.lower().strip() for c in df.columns]
     df = df.rename(columns={"top queries": "query", "top pages": "page"})
@@ -1172,36 +1201,20 @@ def parse_gsc_web_upload(uploaded_file, brand_regex: str, custom_negatives: str,
     df["clicks"] = clean_numeric_series(df["clicks"]).fillna(0).astype(int) if "clicks" in df.columns else 0
     df["impressions"] = clean_numeric_series(df["impressions"]).fillna(0).astype(int)
     df["position"] = clean_numeric_series(df["position"]).fillna(0.0)
-    df = df[(df["query"] != "") & (df["impressions"] > 0)].copy()
-
-    brand_pat = compile_safe_pipe_regex(brand_regex)
-    custom_pat = compile_safe_pipe_regex(custom_negatives)
-    df["is_branded"] = df["query"].apply(lambda q: bool(brand_pat.search(q))) if brand_pat else False
-
-    noise_mask = df["query"].str.contains(STRICT_NON_INDUSTRY_REGEX, regex=True, na=False)
-    if exclude_local_ph:
-        noise_mask = noise_mask | df["query"].str.contains(LOCAL_PH_AND_STUDENT_REGEX, regex=True, na=False)
-    if custom_pat:
-        noise_mask = noise_mask | df["query"].apply(lambda q: bool(custom_pat.search(q)))
-
-    neg_df = df[noise_mask].groupby("query", as_index=False)["impressions"].sum().sort_values("impressions", ascending=False).head(100)
-    neg_df.columns = ["Wasted Non-B2B Query", "Wasted GSC Impr."]
-    clean_df = df[~noise_mask].copy()
-    return clean_df.reset_index(drop=True), neg_df
+    return df[(df["query"] != "") & (df["impressions"] > 0)][["date", "query", "page", "clicks", "impressions", "position"]].reset_index(drop=True)
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def fetch_gsc_api_data(creds_dict: dict, site_url: str, lookback_days: int, brand_regex: str, custom_exclude_regex: str, exclude_local_ph: bool) -> tuple[pd.DataFrame, pd.DataFrame]:
+def fetch_gsc_api_raw(creds_dict: dict, site_url: str, lookback_days: int) -> pd.DataFrame:
+    """Fetches raw GSC data once per hour; all sidebar filters run instantaneously in memory afterward."""
     creds = service_account.Credentials.from_service_account_info(creds_dict, scopes=["https://www.googleapis.com/auth/webmasters.readonly"])
     service = build("searchconsole", "v1", credentials=creds)
     end_dt = datetime.now(timezone.utc).date()
     start_dt = end_dt - timedelta(days=lookback_days)
 
-    rows, neg_counter = [], {}
+    rows = []
     start_row, row_limit, max_rows = 0, 25000, 250000
     first_incomplete = None
-    brand_pat = compile_safe_pipe_regex(brand_regex)
-    custom_pat = compile_safe_pipe_regex(custom_exclude_regex)
 
     while start_row < max_rows:
         resp = service.searchanalytics().query(
@@ -1220,11 +1233,6 @@ def fetch_gsc_api_data(creds_dict: dict, site_url: str, lookback_days: int, bran
             clean_q = query.lower().strip()
             if not clean_q:
                 continue
-            is_branded = bool(brand_pat.search(clean_q)) if brand_pat else False
-            is_noise = bool(STRICT_NON_INDUSTRY_REGEX.search(clean_q)) or (exclude_local_ph and bool(LOCAL_PH_AND_STUDENT_REGEX.search(clean_q))) or (custom_pat and bool(custom_pat.search(clean_q)))
-            if is_noise:
-                neg_counter[clean_q] = neg_counter.get(clean_q, 0) + int(r["impressions"])
-                continue
             rows.append({
                 "date": date_str,
                 "query": clean_q,
@@ -1232,7 +1240,6 @@ def fetch_gsc_api_data(creds_dict: dict, site_url: str, lookback_days: int, bran
                 "clicks": int(r.get("clicks", 0)),
                 "impressions": int(r["impressions"]),
                 "position": float(r["position"]),
-                "is_branded": is_branded,
             })
         if len(batch) < row_limit:
             break
@@ -1241,8 +1248,44 @@ def fetch_gsc_api_data(creds_dict: dict, site_url: str, lookback_days: int, bran
     df = pd.DataFrame(rows)
     if not df.empty:
         df["date"] = pd.to_datetime(df["date"])
-    neg_df = pd.DataFrame(sorted(neg_counter.items(), key=lambda x: -x[1])[:100], columns=["Wasted Non-B2B Query", "Wasted GSC Impr."])
-    return df, neg_df
+    return df
+
+
+def apply_gsc_memory_filters(
+    raw_gsc_df: pd.DataFrame,
+    brand_regex: str,
+    custom_negatives: str,
+    exclude_local_ph: bool,
+    strict_b2b: bool,
+    exclude_glossary: bool,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Applies all sidebar filters in-memory (<0.2s) without ever re-calling the GSC API."""
+    if raw_gsc_df.empty:
+        return pd.DataFrame(), pd.DataFrame(columns=["Wasted Non-B2B Query", "Wasted GSC Impr."])
+    df = raw_gsc_df.copy()
+    brand_pat = compile_safe_pipe_regex(brand_regex)
+    custom_pat = compile_safe_pipe_regex(custom_negatives)
+    df["is_branded"] = df["query"].apply(lambda q: bool(brand_pat.search(q))) if brand_pat else False
+
+    noise_mask = df["query"].str.contains(STRICT_NON_INDUSTRY_REGEX, regex=True, na=False)
+    if exclude_local_ph:
+        noise_mask = noise_mask | df["query"].str.contains(LOCAL_PH_AND_STUDENT_REGEX, regex=True, na=False)
+    if custom_pat:
+        noise_mask = noise_mask | df["query"].apply(lambda q: bool(custom_pat.search(q)))
+
+    neg_df = (
+        df[noise_mask]
+        .groupby("query", as_index=False)["impressions"].sum()
+        .sort_values("impressions", ascending=False)
+        .head(100)
+    )
+    neg_df.columns = ["Wasted Non-B2B Query", "Wasted GSC Impr."]
+    clean_df = df[~noise_mask].copy()
+    if strict_b2b and not clean_df.empty:
+        clean_df = clean_df[clean_df["is_branded"] | clean_df["query"].apply(lambda q: is_relevant_to_connext(q, strict=True))].copy()
+    if exclude_glossary and not clean_df.empty:
+        clean_df = clean_df[clean_df["is_branded"] | (~clean_df["query"].str.contains(TOFU_DEF_RE, regex=True, na=False))].copy()
+    return clean_df.reset_index(drop=True), neg_df
 
 
 # ==============================================================================
@@ -1326,7 +1369,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
 
     def scan_one(comp_tuple):
         cname, domain, _ = comp_tuple
-        found, parsed_any = [], False
+        found, parsed_any, saw_any_lastmod = [], False, False
         for sm_url in [f"https://{domain}/sitemap_index.xml", f"https://{domain}/sitemap.xml", f"https://www.{domain}/sitemap_index.xml", f"https://www.{domain}/sitemap.xml"]:
             try:
                 with urllib.request.urlopen(urllib.request.Request(sm_url, headers=headers), timeout=7) as resp:
@@ -1355,6 +1398,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                                 loc_txt = ch.text.strip()
                             elif ch.tag.endswith("lastmod") and ch.text:
                                 mod_txt = ch.text.strip()[:10]
+                                saw_any_lastmod = True
                         if not loc_txt or not mod_txt or not is_competitor_blog_url(loc_txt):
                             continue
                         try:
@@ -1370,7 +1414,13 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                 break
             except Exception:
                 continue
-        return found, (f"{cname}: {len(found)} blogs" if parsed_any else f"{cname}: blocked")
+        if not parsed_any:
+            note = f"{cname}: blocked"
+        elif not saw_any_lastmod:
+            note = f"{cname}: no lastmod dates"
+        else:
+            note = f"{cname}: {len(found)} blogs"
+        return found, note
 
     all_found, notes = [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
@@ -1397,7 +1447,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
 def _serpapi_get(params: dict, api_key: str) -> dict:
     q_params = {**params, "api_key": api_key, "output": "json"}
     url = f"https://serpapi.com/search.json?{urllib.parse.urlencode(q_params)}"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/4.1)"})
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextTrendRadar/4.2)"})
     with urllib.request.urlopen(req, timeout=25) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
@@ -1634,7 +1684,7 @@ def fetch_free_google_and_bing_suggestions(seed_topic: str, strict_b2b: bool = T
 def fetch_free_reddit_b2b_discussions(seed_topic: str) -> pd.DataFrame:
     try:
         url = f"https://www.reddit.com/search.json?q={urllib.parse.quote(f'{seed_topic} outsourcing OR offshore OR agency')}&sort=relevance&t=year&limit=10"
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ConnextTrendRadar/4.1"}), timeout=10) as resp:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ConnextTrendRadar/4.2"}), timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="ignore"))
         rows = []
         for child in (data.get("data") or {}).get("children", []):
@@ -1706,13 +1756,12 @@ def analyze_trends_and_decay(
 ):
     """Uses 100% real GSC clicks, impressions, CTR (7d & 30d), and position—with calendar-complete windows and mutually exclusive Surge vs Decay."""
     if non_brand_df.empty:
-        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DatetimeIndex([])
 
-    # Use continuous calendar dates so 3d / 7d / 14d / 30d windows are exact even if some days had 0 impressions
     all_dates = pd.date_range(non_brand_df["date"].min(), non_brand_df["date"].max(), freq="D")
     n_days = len(all_dates)
     if n_days < 14:
-        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), all_dates
 
     today_dates, week_dates = all_dates[-3:], all_dates[-7:]
     prior_14_dates = all_dates[-21:-7] if n_days >= 21 else all_dates[:-7]
@@ -1810,7 +1859,6 @@ def analyze_trends_and_decay(
         norm_slope_m = float(np.polyfit(np.arange(len(arr_m_rec)), arr_m_rec, 1)[0]) / max(m_mrec, 1.0)
         is_month = bool(m_mrec >= (min_daily_imp * 0.8) and lift_month >= max(1.25, min_lift - 0.15) and norm_slope_m >= (min_norm_slope * 0.35))
 
-        # Mutually exclusive Decay vs Surge: if NOT surging in 3d/7d and showing significant 7d drop/rank slip -> Decay only
         is_decaying = (
             not (is_today or is_week)
             and m_prior >= max(min_daily_imp, 15)
@@ -1833,7 +1881,8 @@ def analyze_trends_and_decay(
             })
             continue
 
-        if max(m_today, m_week, m_mrec) < min_daily_imp or not (is_today or is_week or is_month):
+        # Must have active impressions in the last 7 days to qualify as currently Surging
+        if imp_7d <= 0 or max(m_today, m_week, m_mrec) < min_daily_imp or not (is_today or is_week or is_month):
             continue
 
         q_list = top_q_map.get(topic, [topic])
@@ -1910,11 +1959,10 @@ def analyze_trends_and_decay(
 
     decay_df = pd.DataFrame(decay_results).sort_values("7d Impr.", ascending=False).reset_index(drop=True) if decay_results else pd.DataFrame()
     if not surge_results:
-        return pd.DataFrame(), decay_df, daily_topic, pd.DataFrame(), pd.DataFrame()
+        return pd.DataFrame(), decay_df, daily_topic, pd.DataFrame(), pd.DataFrame(), all_dates
 
     trends_df = pd.DataFrame(surge_results).sort_values(["priority_score", "impressions_7d"], ascending=False).reset_index(drop=True)
 
-    # Pick each query's true top URL by 7-day impressions (not arbitrary chronological first row)
     q_top_page_map = (
         recent_df.groupby(["query", "norm_page"], as_index=False)["impressions"].sum()
         .sort_values(["query", "impressions"], ascending=[True, False])
@@ -1940,12 +1988,17 @@ def analyze_trends_and_decay(
     pages_merged = pages_agg[pages_agg["topic"].isin(trends_df["topic"])].copy()
     tot_map = trends_df.set_index("topic")["impressions_7d"].to_dict()
     pages_merged["topic_imp_share_%"] = ((pages_merged["page_imp_7d"] / pages_merged["topic"].map(tot_map).replace(0, 1)) * 100).round(1)
-    return trends_df, decay_df, daily_topic, q_merged, pages_merged
+    return trends_df, decay_df, daily_topic, q_merged, pages_merged, all_dates
 
 
-def build_internal_linking_plan(trends_df: pd.DataFrame, all_pages_gsc_df: pd.DataFrame) -> pd.DataFrame:
-    """Maps live Editorial Blogs (both /blog/ and root-level) -> verified Commercial Service Pages whenever the Service Page isn't already Top 3."""
-    page_imp_map = all_pages_gsc_df.groupby("norm_page")["impressions"].sum().to_dict() if not all_pages_gsc_df.empty else {}
+def build_internal_linking_plan(trends_df: pd.DataFrame, all_pages_gsc_df: pd.DataFrame, all_dates: pd.DatetimeIndex) -> pd.DataFrame:
+    """Maps live Editorial Blogs (both /blog/ and root-level) -> verified Commercial Service Pages using 30d source impressions."""
+    if not all_pages_gsc_df.empty and len(all_dates) > 0:
+        month_dates = all_dates[-min(30, len(all_dates)):]
+        page_imp_map = all_pages_gsc_df[all_pages_gsc_df["date"].isin(month_dates)].groupby("norm_page")["impressions"].sum().to_dict()
+    else:
+        page_imp_map = {}
+
     links = []
     for _, r in trends_df.iterrows():
         target_money = r["recommended_money_page"]
@@ -1962,7 +2015,7 @@ def build_internal_linking_plan(trends_df: pd.DataFrame, all_pages_gsc_df: pd.Da
             links.append({
                 "Source Blog Post (Edit This Post)": src_url,
                 "Source Type": c_page["role"],
-                "Source GSC Impressions": int(page_imp_map.get(src_url, 0)),
+                "Source 30d Impr.": int(page_imp_map.get(src_url, 0)),
                 "Anchor Text to Add": r["topic"],
                 "Target Service / Industry Page": target_money,
                 "Target Page Type": r["best_money_role"],
@@ -1971,7 +2024,7 @@ def build_internal_linking_plan(trends_df: pd.DataFrame, all_pages_gsc_df: pd.Da
             })
     if not links:
         return pd.DataFrame()
-    return pd.DataFrame(links).drop_duplicates(subset=["Source Blog Post (Edit This Post)", "Target Service / Industry Page"]).sort_values("Source GSC Impressions", ascending=False).reset_index(drop=True)
+    return pd.DataFrame(links).drop_duplicates(subset=["Source Blog Post (Edit This Post)", "Target Service / Industry Page"]).sort_values("Source 30d Impr.", ascending=False).reset_index(drop=True)
 
 
 def build_real_ads_tables(trends_df: pd.DataFrame, queries_df: pd.DataFrame, kp_lookup: dict):
@@ -2031,12 +2084,6 @@ def build_real_ads_tables(trends_df: pd.DataFrame, queries_df: pd.DataFrame, kp_
 
 
 def build_content_tables(trends_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """
-    Cleanly splits surging topics into three mutually exclusive buckets consistent with Tab 1:
-      1. new_ideas: Topics NOT covered in sitemap -> Write a brand-new blog post.
-      2. blog_updates: Existing Blog (/blog/ or root-level) covers topic -> Refresh & link to Service Page.
-      3. service_updates: Commercial Service/Industry/Tool page covers topic -> Optimize on-page & FAQ schema.
-    """
     new_ideas, blog_updates, service_updates = [], [], []
     for _, r in trends_df.iterrows():
         q_preview = trunc_text(r["top_rising_queries"], 58)
@@ -2086,7 +2133,7 @@ def build_content_tables(trends_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
 
 
 # ==============================================================================
-# LOAD SITEMAP & STREAMLINED SIDEBAR
+# LOAD SITEMAP & STREAMLINED SIDEBAR (ALL FILTERS RUN INSTANTLY IN MEMORY)
 # ==============================================================================
 sitemap_paths, sitemap_source_label = fetch_live_sitemap_paths()
 live_set, live_df, live_vec, live_mat = _build_index_from_paths(sitemap_paths)
@@ -2114,7 +2161,7 @@ strict_b2b_filter = st.sidebar.checkbox(
 exclude_local_ph = st.sidebar.checkbox(
     "Filter Out Local PH / Student Noise",
     value=True,
-    help="Removes local PH city directory and student/university searches so only B2B buyer demand appears.",
+    help="Removes local PH city directory and student/university searches so only B2B buyer demand appears. Updates instantly.",
 )
 exclude_glossary = st.sidebar.checkbox(
     "Hide Glossary / 'Meaning' Queries",
@@ -2124,49 +2171,46 @@ exclude_glossary = st.sidebar.checkbox(
 custom_negatives = st.sidebar.text_input(
     "Extra Excluded Words",
     placeholder="intern|sample|pdf",
-    help="Optional: separate extra words to hide using a vertical pipe | (job-seeker words are already removed automatically).",
+    help="Optional: separate extra words to hide using a vertical pipe | (job-seeker words are already removed automatically). Updates instantly.",
 )
 
-base_raw_df, harvested_neg_df = pd.DataFrame(), pd.DataFrame()
+unfiltered_gsc_df = pd.DataFrame()
+brand_regex = DEFAULT_BRAND_REGEX
+
 if data_source == "Live GSC API":
     if has_secrets:
         site_url = st.secrets["gsc_config"].get("site_url", DEFAULT_SITE_URL)
         brand_regex = st.secrets["gsc_config"].get("brand_regex", DEFAULT_BRAND_REGEX)
         lookback = st.sidebar.slider("GSC History Window (Days)", 28, 90, 45, help="45 days is the fastest balance between short-term spikes and monthly trends.")
         if st.sidebar.button("Refresh Live GSC Data", type="primary"):
-            fetch_gsc_api_data.clear()
+            fetch_gsc_api_raw.clear()
             fetch_live_sitemap_paths.clear()
             cluster_queries.clear()
             st.rerun()
         with st.spinner("Loading live Google Search Console data & checking connextglobal.com/sitemap.xml... This normally takes 30 to 60 seconds. Please keep this tab open."):
             try:
-                base_raw_df, harvested_neg_df = fetch_gsc_api_data(dict(st.secrets["gcp_service_account"]), site_url, lookback, brand_regex, custom_negatives, exclude_local_ph)
+                unfiltered_gsc_df = fetch_gsc_api_raw(dict(st.secrets["gcp_service_account"]), site_url, lookback)
             except Exception as err:
                 st.error(f"GSC API Error: {err}")
                 st.stop()
     else:
         uploaded_json = st.sidebar.file_uploader("Service Account JSON", type=["json"])
         site_url = st.sidebar.text_input("GSC Property", value=DEFAULT_SITE_URL)
-        brand_regex = DEFAULT_BRAND_REGEX
         lookback = st.sidebar.slider("GSC History Window (Days)", 28, 90, 45)
         if uploaded_json:
             with st.spinner("Loading live Google Search Console data (30–60 seconds)..."):
-                base_raw_df, harvested_neg_df = fetch_gsc_api_data(json.load(uploaded_json), site_url, lookback, brand_regex, custom_negatives, exclude_local_ph)
+                unfiltered_gsc_df = fetch_gsc_api_raw(json.load(uploaded_json), site_url, lookback)
 else:
     uploaded_csv = st.sidebar.file_uploader("Upload GSC Web CSV / ZIP", type=["csv", "zip"])
-    brand_regex = DEFAULT_BRAND_REGEX
     if uploaded_csv:
         try:
-            base_raw_df, harvested_neg_df = parse_gsc_web_upload(uploaded_csv, brand_regex, custom_negatives, exclude_local_ph)
+            unfiltered_gsc_df = parse_gsc_web_upload(uploaded_csv)
         except Exception as err:
             st.sidebar.error(str(err))
 
-raw_df = base_raw_df.copy()
-if not raw_df.empty:
-    if strict_b2b_filter:
-        raw_df = raw_df[raw_df["is_branded"] | raw_df["query"].apply(lambda q: is_relevant_to_connext(q, strict=True))].copy()
-    if exclude_glossary:
-        raw_df = raw_df[raw_df["is_branded"] | (~raw_df["query"].str.contains(TOFU_DEF_RE, regex=True, na=False))].copy()
+raw_df, harvested_neg_df = apply_gsc_memory_filters(
+    unfiltered_gsc_df, brand_regex, custom_negatives, exclude_local_ph, strict_b2b_filter, exclude_glossary
+)
 
 st.sidebar.divider()
 preset_mode = st.sidebar.selectbox(
@@ -2240,7 +2284,7 @@ if (raw_df["date"].max() - raw_df["date"].min()).days + 1 < 14:
 
 with st.spinner("Grouping B2B queries into topics, classifying buyer funnel stages & mapping verified Service Pages..."):
     clustered_df = cluster_queries(raw_df, cluster_dist)
-    trends_df, decay_df, daily_topic_df, all_queries_df, pages_df = analyze_trends_and_decay(
+    trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates = analyze_trends_and_decay(
         clustered_df, live_set, live_df, live_vec, live_mat,
         min_daily_imp, min_up_days, min_slope_pct / 100.0, min_lift,
         strict_b2b=strict_b2b_filter,
@@ -2301,15 +2345,16 @@ if not f_decay.empty:
 kp_lookup_dict = st.session_state.get("kp_lookup_dict", {})
 ads_topics_df, rec_kws_df = build_real_ads_tables(f_trends, f_queries, kp_lookup_dict)
 truly_new_df, existing_blogs_df, existing_services_df = build_content_tables(f_trends)
-internal_links_df = build_internal_linking_plan(f_trends, clustered_df)
+internal_links_df = build_internal_linking_plan(f_trends, clustered_df, all_cal_dates)
 
-# --- TOP KPI ROW (100% REAL GSC DATA) ---
+# --- TOP KPI ROW (100% REAL GSC DATA — TRUE IMPRESSION-WEIGHTED RANK) ---
+weighted_rank_kpi = compute_weighted_avg_rank(f_trends)
 k1, k2, k3, k4, k5 = st.columns(5)
 k1.metric("Surging B2B Topics", len(f_trends), help="Connext-relevant B2B topic groups gaining search visibility on Google right now.")
 k2.metric("Content Decay Alerts", len(f_decay), help="Topics (not surging) where real 7d GSC impressions dropped >= 22% or Google rank slipped >= 2.5 spots.")
 k3.metric("7d Impressions (Real GSC)", f"{int(f_trends['impressions_7d'].sum()):,}", help="Actual Google Search impressions for these surging topics in the last 7 days.")
 k4.metric("7d Clicks (Real GSC)", f"{int(f_trends['clicks_7d'].sum()):,}", help="Actual organic clicks from Google Search in the last 7 days.")
-k5.metric("Avg Google Rank (Real GSC)", f"#{f_trends['connext_org_pos'].mean():.1f}", help="Impression-weighted average Google organic position across surging topics.")
+k5.metric("Avg Google Rank (Real GSC)", f"#{weighted_rank_kpi:.1f}" if weighted_rank_kpi > 0 else "—", help="7-day impression-weighted average Google organic position across surging topics.")
 
 # --- 7 ENTERPRISE TABS ---
 t_over, t_pages, t_ads, t_content, t_ads_trans, t_comp_blogs, t_guide = st.tabs([
@@ -2343,7 +2388,7 @@ with t_over:
             {"Metric": "Content Decay Alerts", "Value": len(f_decay)},
             {"Metric": "Real 7d Impressions (GSC)", "Value": int(f_trends["impressions_7d"].sum())},
             {"Metric": "Real 7d Clicks (GSC)", "Value": int(f_trends["clicks_7d"].sum())},
-            {"Metric": "Avg Google Rank (GSC)", "Value": round(float(f_trends["connext_org_pos"].mean()), 1)},
+            {"Metric": "Impression-Weighted Avg Google Rank", "Value": weighted_rank_kpi},
         ])
         excel_bytes = build_enterprise_excel_bytes({
             "Executive Summary": exec_summary_df,
@@ -2383,8 +2428,9 @@ with t_over:
         c1, c2 = st.columns([1.2, 1])
         with c1:
             st.markdown("#### Top Surging Topics by 7-Day Impressions")
+            top_bar_df = vdf.sort_values("impressions_7d", ascending=False).head(10)
             fig_t = px.bar(
-                vdf.head(10), x="impressions_7d", y="topic", orientation="h", color="team_action", text="signed_growth",
+                top_bar_df, x="impressions_7d", y="topic", orientation="h", color="team_action", text="signed_growth",
                 color_discrete_map={"Launch Paid Ads": CNXT_COLORS["sun"], "Update Existing Page": CNXT_COLORS["blue"], "Write New Page": CNXT_COLORS["twilight"], "Defend Top 3 Rank": CNXT_COLORS["teal"]},
                 custom_data=["google_rank_label", "clicks_7d", "funnel", "signed_growth"],
                 labels={"impressions_7d": "7-Day Impressions", "topic": "", "team_action": ""},
@@ -2404,7 +2450,7 @@ with t_over:
         h_c1, h_c2 = st.columns([1.3, 1])
         with h_c1:
             st.markdown("#### Branded vs. Non-Branded B2B Search Impressions")
-            bnb = raw_df.groupby(["date", "is_branded"], as_index=False)["impressions"].sum()
+            bnb = raw_df.groupby(["date", "is_branded"], as_index=False)["impressions"].sum().sort_values("date")
             bnb["Segment"] = np.where(bnb["is_branded"], "Branded (Connext Awareness)", "Non-Branded (B2B Acquisition)")
             fig_bnb = px.line(bnb, x="date", y="impressions", color="Segment", color_discrete_map={"Non-Branded (B2B Acquisition)": CNXT_COLORS["blue"], "Branded (Connext Awareness)": CNXT_COLORS["sun"]}, labels={"date": "", "impressions": "Daily Impressions"})
             fig_bnb.update_traces(line=dict(width=2.5))
@@ -2428,11 +2474,14 @@ Currently Ranking ({sr['primary_page_role']}): <code>{sr['primary_page']}</code>
 </div>""",
             unsafe_allow_html=True,
         )
-        ts = daily_topic_df[daily_topic_df["topic"] == sel_t].sort_values("date").copy()
-        ts["avg7"] = ts["impressions"].rolling(7, min_periods=1).mean().round(0)
+        # Reindex onto continuous calendar dates so 7-day rolling average accurately includes 0-impression days
+        ts_raw = daily_topic_df[daily_topic_df["topic"] == sel_t].set_index("date")["impressions"]
+        ts = ts_raw.reindex(all_cal_dates, fill_value=0).reset_index()
+        ts.columns = ["date", "impressions"]
+        ts["avg7"] = ts["impressions"].rolling(7, min_periods=1).mean().round(1)
         fig_l = go.Figure()
         fig_l.add_trace(go.Bar(x=ts["date"], y=ts["impressions"], name="Daily Impressions", marker_color="rgba(0,90,172,0.28)"))
-        fig_l.add_trace(go.Scatter(x=ts["date"], y=ts["avg7"], mode="lines+markers", name="7-Day Trendline", line=dict(color=CNXT_COLORS["sun"], width=3), marker=dict(color=CNXT_COLORS["twilight"], size=6)))
+        fig_l.add_trace(go.Scatter(x=ts["date"], y=ts["avg7"], mode="lines+markers", name="7-Day Rolling Avg", line=dict(color=CNXT_COLORS["sun"], width=3), marker=dict(color=CNXT_COLORS["twilight"], size=5)))
         fig_l.update_layout(margin=dict(l=10, r=10, t=10, b=40))
         st.plotly_chart(style_plotly_light(fig_l, height=260, legend_bottom=True, unified_hover=True), use_container_width=True)
 
@@ -2507,7 +2556,11 @@ with t_pages:
     with p2:
         st.markdown("**Live Matching Pages in `sitemap.xml`**")
         recs, seen = [], set()
-        for lbl, src in [("Verified Service Page", [{"full_url": tm["recommended_money_page"], "role": tm["best_money_role"]}]), ("Covers Topic", tm["existing_sitemap_matches"]), ("Related Blog / Guide", tm["matching_content_pages"])]:
+        cover_sources = []
+        if tm["already_exists_in_sitemap"]:
+            cover_sources.append({"full_url": tm["closest_existing_url"], "role": tm["closest_existing_role"]})
+        cover_sources.extend(tm["existing_sitemap_matches"])
+        for lbl, src in [("Verified Service Page", [{"full_url": tm["recommended_money_page"], "role": tm["best_money_role"]}]), ("Covers Topic", cover_sources), ("Related Blog / Guide", tm["matching_content_pages"])]:
             for item in src:
                 if item["full_url"] not in seen:
                     recs.append({"URL": item["full_url"], "Page Type": item["role"], "Role": lbl})
@@ -2516,8 +2569,8 @@ with t_pages:
 
     st.markdown("**Live On-Page SEO & AI-Readiness Grader ($0 On-Demand)**")
     audit_col1, audit_col2 = st.columns([2.2, 1])
-    safe_key = re.sub(r"[^a-z0-9]+", "_", sel_c.lower())[:32]
-    audit_url = audit_col1.text_input("URL to Audit:", value=tm["primary_page"] or tm["recommended_money_page"], key=f"in_audit_url_{safe_key}").strip()
+    safe_key = make_stable_key("audit", sel_c)
+    audit_url = audit_col1.text_input("URL to Audit (connextglobal.com):", value=tm["primary_page"] or tm["recommended_money_page"], key=f"in_{safe_key}").strip()
     if "onpage_audits" not in st.session_state:
         st.session_state["onpage_audits"] = {}
     if audit_col2.button("Run Live On-Page Audit", type="primary", key="btn_run_audit"):
@@ -2530,19 +2583,19 @@ with t_pages:
         else:
             st.caption(f"Audited URL: **{ares.get('url', audit_url)}**")
             st.metric("On-Page SEO & AI-Readiness Score", f"{ares['score']} / 100")
-            st.dataframe(ares["checks"], use_container_width=True, hide_index=True, key=f"tbl_onpage_checks_{safe_key}")
+            st.dataframe(ares["checks"], use_container_width=True, hide_index=True, key=f"tbl_{safe_key}")
 
     st.markdown("**Exact Search Queries & AI Prompts (Real GSC Data)**")
     tqs = f_queries[f_queries["topic"] == sel_c].sort_values("imp_7d", ascending=False).copy()
     if tqs.empty:
-        st.info("No 7-day query rows recorded for this topic (qualified via 30-day growth).")
+        st.info("No 7-day query rows recorded for this topic.")
     else:
         tqs["growth"] = tqs["query_growth_pct"].apply(fmt_signed_pct)
         tqs["rank"] = tqs["connext_org_pos"].apply(human_rank_label)
         st.dataframe(tqs[["query", "is_ai_prompt", "imp_7d", "clicks_7d", "imp_30d", "clicks_30d", "real_ctr_30d_%", "growth", "rank", "top_page"]], use_container_width=True, hide_index=True, key="tbl_tqs", column_config={"is_ai_prompt": st.column_config.CheckboxColumn("AI Prompt"), "real_ctr_30d_%": st.column_config.NumberColumn("30d CTR", format="%.2f%%"), "top_page": st.column_config.LinkColumn("Top Ranking URL")})
 
 # ==============================================================================
-# TAB 3: GOOGLE & BING ADS BUILDER (100% REAL GSC + OPTIONAL REAL KEYWORD PLANNER)
+# TAB 3: GOOGLE & BING ADS BUILDER (100% REAL GSC + NON-LOOPING KEYWORD PLANNER)
 # ==============================================================================
 with t_ads:
     render_tab_guide(
@@ -2555,14 +2608,22 @@ with t_ads:
     with st.expander("Optional: Upload Free Google Keyword Planner CSV for Real Monthly Volume & Top-of-Page Bid Ranges ($)", expanded=bool(kp_lookup_dict)):
         st.caption("Download the clean .txt keyword list below → paste into Google Ads → Keyword Planner → 'Get search volume and forecasts' → export CSV and upload here.")
         kp_up = st.file_uploader("Upload Google Keyword Planner CSV / XLSX", type=["csv", "xlsx", "xls"], key="inline_kp_upload")
-        if kp_up:
-            try:
-                parsed_kp = parse_keyword_planner_csv(kp_up)
-                st.session_state["kp_lookup_dict"] = parsed_kp
-                st.success(f"Loaded {len(parsed_kp):,} real Keyword Planner rows!")
-                st.rerun()
-            except Exception as err:
-                st.error(str(err))
+        if kp_up is not None:
+            kp_sig = (kp_up.name, kp_up.size)
+            if kp_sig != st.session_state.get("kp_file_sig"):
+                try:
+                    parsed_kp = parse_keyword_planner_csv(kp_up)
+                    st.session_state["kp_lookup_dict"] = parsed_kp
+                    st.session_state["kp_file_sig"] = kp_sig
+                    st.rerun()
+                except Exception as err:
+                    st.error(str(err))
+            else:
+                st.success(f"Loaded {len(kp_lookup_dict):,} real Keyword Planner rows from `{kp_up.name}`.")
+        elif st.session_state.get("kp_file_sig") is not None:
+            st.session_state.pop("kp_lookup_dict", None)
+            st.session_state.pop("kp_file_sig", None)
+            st.rerun()
 
     o1, o2, o3, o4 = st.columns(4)
     o1.metric("BOFU Buyer Topics", int((f_trends["funnel"] == "BOFU — Ready to Buy").sum()))
@@ -2588,11 +2649,12 @@ with t_ads:
     st.divider()
     ad_e1, ad_e2 = st.columns([1.2, 1])
     with ad_e1:
-        st.markdown("#### Day-of-Week B2B Search Rhythm (Real GSC Impressions)")
-        dow_df = clustered_df.groupby("date", as_index=False)["impressions"].sum()
-        dow_df["Day"] = dow_df["date"].dt.day_name()
+        st.markdown("#### Day-of-Week B2B Search Rhythm (All Non-Branded B2B Queries)")
+        dow_series = clustered_df.groupby("date")["impressions"].sum().reindex(all_cal_dates, fill_value=0).reset_index()
+        dow_series.columns = ["date", "impressions"]
+        dow_series["Day"] = dow_series["date"].dt.day_name()
         dow_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-        dow_agg = dow_df.groupby("Day", as_index=False)["impressions"].mean().round(0)
+        dow_agg = dow_series.groupby("Day", as_index=False)["impressions"].mean().round(0)
         dow_agg["Day"] = pd.Categorical(dow_agg["Day"], categories=dow_order, ordered=True)
         dow_agg = dow_agg.sort_values("Day")
         fig_dow = px.bar(dow_agg, x="Day", y="impressions", text="impressions", color_discrete_sequence=[CNXT_COLORS["blue"]], labels={"impressions": "Avg Daily B2B Impr.", "Day": ""})
@@ -2616,7 +2678,7 @@ with t_ads:
         kf1, kf2 = st.columns([2, 1])
         all_rec_topics = sorted(rec_kws_df["Topic"].unique().tolist())
         avail_ad_topics = sorted(view_ads_topics["Topic"].unique().tolist()) if not view_ads_topics.empty else all_rec_topics
-        ms_kw_key = f"ms_kw_{hash((sel_vert, sel_act, sel_funnel, search_box, only_bofu_ads))}"
+        ms_kw_key = make_stable_key("ms_kw", sel_vert, sel_act, sel_funnel, search_box, only_bofu_ads)
         kw_topics = kf1.multiselect("Filter by Topic:", all_rec_topics, default=avail_ad_topics, key=ms_kw_key)
         min_k_imp = kf2.number_input("Min 7-Day Impressions:", 1, 10000, 5, 5, key="num_min_kw")
         scoped_kws = rec_kws_df[(rec_kws_df["Topic"].isin(kw_topics)) & (rec_kws_df["7d Impr. (GSC)"] >= min_k_imp)]
@@ -2652,7 +2714,10 @@ with t_ads:
             if not harvested_neg_df.empty:
                 col0 = harvested_neg_df.columns[0]
                 for q in harvested_neg_df[col0].head(10).tolist():
-                    formatted = f'"{q}"' if " " in q else q
+                    q_safe = str(q).replace('"', "").strip()
+                    if not q_safe:
+                        continue
+                    formatted = f'"{q_safe}"' if " " in q_safe else q_safe
                     if formatted not in base_negs:
                         base_negs.append(formatted)
             cn.code("\n".join(base_negs), language="text")
@@ -2721,6 +2786,7 @@ with t_content:
             existing_services_df, use_container_width=True, hide_index=True, key="tbl_ex_svcs",
             column_config={"Service / Industry Page": st.column_config.LinkColumn("Service / Industry Page")},
         )
+        st.download_button("Download Service Page Optimizations CSV", existing_services_df.to_csv(index=False).encode("utf-8"), file_name="connext_service_page_optimizations.csv", mime="text/csv", key="dl_ex_svcs")
 
     st.divider()
     st.markdown(f"#### 4. Internal Linking Opportunities — Connect Blogs → Verified Service Pages ({len(internal_links_df)})")
@@ -2807,6 +2873,8 @@ with t_ads_trans:
         num_kw_ads = sc1.slider("Top BOFU Surging Keywords to Check for Live US Google Ads:", 0, 10, 5, step=1, key="sl_us_ad_kws")
         chk_12_trans = sc2.checkbox("Check All 12 Competitors in Google Ads Transparency (+12 credits)", value=True, key="chk_12_trans")
         bofu_kws = f_queries[f_queries["is_commercial"]]["query"].head(num_kw_ads).tolist() if num_kw_ads > 0 else []
+        if num_kw_ads > 0 and len(bofu_kws) < num_kw_ads:
+            st.caption(f"Note: {len(bofu_kws)} BOFU keyword(s) match your current top filters.")
         est_c = (12 if chk_12_trans else 0) + len(bofu_kws)
 
         b_ad1, b_ad2 = st.columns([2, 1])
@@ -2836,9 +2904,11 @@ with t_ads_trans:
         if "us_trans_df" in st.session_state and not st.session_state["us_trans_df"].empty:
             st.markdown("**Competitor US Google Search Ads Status (Ads Transparency Center)**")
             st.dataframe(st.session_state["us_trans_df"], use_container_width=True, hide_index=True, key="tbl_us_trans", column_config={"Google Ads Transparency (US)": st.column_config.LinkColumn("View US Ads", display_text="Open US Ads ↗")})
+            st.download_button("Download Competitor Transparency Status CSV", st.session_state["us_trans_df"].to_csv(index=False).encode("utf-8"), file_name="connext_competitor_us_ads_transparency.csv", mime="text/csv", key="dl_us_trans")
         if "us_paid_df" in st.session_state and not st.session_state["us_paid_df"].empty:
             st.markdown("**Live US Google Paid Search Ads Detected on Trending Keywords**")
             st.dataframe(st.session_state["us_paid_df"], use_container_width=True, hide_index=True, key="tbl_us_paid", column_config={"Landing Page": st.column_config.LinkColumn("Ad Landing Page")})
+            st.download_button("Download Live US Paid Ads CSV", st.session_state["us_paid_df"].to_csv(index=False).encode("utf-8"), file_name="connext_live_us_paid_ads.csv", mime="text/csv", key="dl_us_paid")
     else:
         st.info("To run automated US Google Ads Transparency checks inside this tab, add `[serpapi]` `api_key` in Streamlit Secrets (never runs automatically—only when you click the button).")
 
@@ -2902,8 +2972,8 @@ with t_comp_blogs:
                 bf1, bf2, bf3 = st.columns([1.2, 1.2, 1])
                 all_bc = sorted(base_blogs["Competitor"].unique().tolist())
                 all_bv = sorted(base_blogs["Vertical"].unique().tolist())
-                b_comps = bf1.multiselect("Competitor:", all_bc, default=all_bc, key=f"ms_bc_{scan_id}_{only_b2b_blogs}")
-                b_verts = bf2.multiselect("Vertical:", all_bv, default=all_bv, key=f"ms_bv_{scan_id}_{only_b2b_blogs}")
+                b_comps = bf1.multiselect("Competitor:", all_bc, default=all_bc, key=make_stable_key("ms_bc", scan_id, only_b2b_blogs))
+                b_verts = bf2.multiselect("Vertical:", all_bv, default=all_bv, key=make_stable_key("ms_bv", scan_id, only_b2b_blogs))
                 b_gap = bf3.selectbox("Connext Coverage:", ["All New Blogs", "Content Gaps Only", "Already Covered"], key="sel_b_gap")
 
                 bview = base_blogs[(base_blogs["Competitor"].isin(b_comps)) & (base_blogs["Vertical"].isin(b_verts))].copy()
@@ -2957,6 +3027,7 @@ with t_comp_blogs:
                 st.session_state["gt_ris_df"] = ris_d
                 st.session_state["gt_notes"] = g_n
                 st.session_state["b2b_news_df"] = fetch_b2b_industry_trending_feed(news_vert)
+                st.session_state["b2b_news_vert_lbl"] = news_vert
                 st.session_state["gt_loaded"] = True
 
         if not st.session_state.get("gt_loaded"):
@@ -2965,19 +3036,20 @@ with t_comp_blogs:
             if st.session_state.get("gt_notes"):
                 st.caption(" • ".join(st.session_state["gt_notes"]))
             iot_df = st.session_state.get("gt_iot_df", pd.DataFrame())
+            ris_df = st.session_state.get("gt_ris_df", pd.DataFrame())
+            b2b_news_df = st.session_state.get("b2b_news_df", pd.DataFrame())
+
+            if iot_df.empty and ris_df.empty and b2b_news_df.empty:
+                st.info("No Google Trends or industry news rows were returned right now. Try again in a minute or adjust the seed terms above.")
             if not iot_df.empty:
                 fig_gt = px.line(iot_df, x="date", y="interest_score", color="keyword", color_discrete_sequence=[CNXT_COLORS["blue"], CNXT_COLORS["sun"], CNXT_COLORS["teal"], CNXT_COLORS["twilight"], CNXT_COLORS["red"]], labels={"date": "", "interest_score": "Search Interest (0–100)", "keyword": ""})
                 fig_gt.update_layout(margin=dict(l=10, r=10, t=10, b=40))
                 st.plotly_chart(style_plotly_light(fig_gt, height=310, legend_bottom=True, unified_hover=True), use_container_width=True)
-
-            ris_df = st.session_state.get("gt_ris_df", pd.DataFrame())
             if not ris_df.empty:
                 st.markdown("**Rising B2B Queries (Google Trends)**")
                 st.dataframe(ris_df, use_container_width=True, hide_index=True, key="tbl_gt_r", column_config={"Target Service Page": st.column_config.LinkColumn("Target Service Page")})
-
-            b2b_news_df = st.session_state.get("b2b_news_df", pd.DataFrame())
             if not b2b_news_df.empty:
-                st.markdown("**Live B2B Industry Trend Headlines (Strictly Industry-Filtered)**")
+                st.markdown(f"**Live B2B Industry Trend Headlines — {st.session_state.get('b2b_news_vert_lbl', news_vert)}**")
                 st.dataframe(b2b_news_df, use_container_width=True, hide_index=True, key="tbl_b2b_news", column_config={"Article Link": st.column_config.LinkColumn("Read Article")})
 
     with r_sub3:
@@ -2995,6 +3067,7 @@ with t_comp_blogs:
                 if not bing_df.empty:
                     bing_df["Growth"] = bing_df["growth_pct"].apply(fmt_signed_pct)
                     st.dataframe(bing_df[["query", "vertical", "bing_impr_recent", "bing_clicks", "Growth", "bing_rank_label"]], use_container_width=True, hide_index=True, key="tbl_bing", column_config={"query": "Bing Query", "vertical": "Vertical", "bing_impr_recent": "Recent Impr.", "bing_clicks": "Clicks", "bing_rank_label": "Bing Rank"})
+                    st.download_button("Download Bing Search Queries CSV", bing_df[["query", "vertical", "bing_impr_recent", "bing_clicks", "Growth", "bing_rank_label"]].to_csv(index=False).encode("utf-8"), file_name="connext_bing_search_queries.csv", mime="text/csv", key="dl_bing")
         else:
             st.markdown("""<div class="cnxt-callout"><strong>Connect Free Bing Webmaster Tools ($0):</strong> Go to <strong>bing.com/webmasters → Settings → API Access → Generate API Key</strong>, then add <code>[bing]</code> with <code>api_key</code> and <code>site_url = "https://connextglobal.com/"</code> in Streamlit Secrets.</div>""", unsafe_allow_html=True)
 
@@ -3023,6 +3096,7 @@ with t_comp_blogs:
                     st.info("No B2B autocomplete suggestions returned.")
                 else:
                     st.dataframe(sdf, use_container_width=True, hide_index=True, key="tbl_sugg")
+                    st.download_button("Download Autocomplete Ideas CSV", sdf.to_csv(index=False).encode("utf-8"), file_name="connext_autocomplete_ideas.csv", mime="text/csv", key="dl_sugg")
             with col_red:
                 st.markdown(f"**Reddit B2B Buyer Discussions for `{st.session_state['res_seed_lbl']}`**")
                 rdf = st.session_state.get("res_red_df", pd.DataFrame())
@@ -3045,8 +3119,8 @@ with t_guide:
 <h3>1. What to Expect (Speed &amp; 100% Real Data)</h3>
 <ul>
 <li><strong>Initial Login Load (30–60 seconds):</strong> After unlocking, the app pulls up to 45–90 days of live Google Search Console rows, filters out job-seeker and off-topic searches, groups queries into Connext B2B topics, and indexes <code>connextglobal.com/sitemap.xml</code>.</li>
+<li><strong>Instant Sidebar Filtering:</strong> Once synced, every sidebar toggle (Strict B2B Filter, PH Noise, Glossary Toggle, Extra Excluded Words) updates instantaneously in memory without re-fetching Google Search Console.</li>
 <li><strong>Zero Invented Numbers:</strong> Every impression, click, CTR, and Google rank comes directly from Google Search Console. Keyword Planner search volumes and bid ranges appear only when you upload an actual Keyword Planner CSV.</li>
-<li><strong>Root-Level Blogs vs. Service Pages:</strong> Migrated blog posts published at root URLs without <code>/blog/</code> are automatically labeled <em>Blog / Guide (Root URL)</em> so Target Service Page links always point to true commercial Industry, Team, Service, or Location pages.</li>
 <li><strong>On-Demand Tabs (Tabs 5 &amp; 6):</strong> Competitor US Google Ads Transparency Scans, Competitor Blog Scans, On-Page Audits, Google Trends, Bing, and Reddit run only when you click their button (typically 10–20 seconds).</li>
 </ul>
 </div>""",
