@@ -1517,40 +1517,215 @@ def extract_blog_keywords(slug: str, title: str, h1: str, meta_desc: str, h2s: l
     return ", ".join(selected)
 
 
-def _scrape_blog_metadata(url: str, slug: str) -> tuple[str, str]:
+def _classify_blog_content_format(headline: str, slug: str, h2s: list[str]) -> str:
+    txt = f"{headline} {slug.replace('-', ' ')} {' '.join(h2s[:4])}".lower()
+    if re.search(r"\b(vs\.?|versus|compare|comparison|alternatives?)\b", txt):
+        return "Comparison (vs)"
+    if re.search(r"\b(cost|costs|pricing|price|rates?|salary|roi|budget|calculator)\b", txt):
+        return "Pricing / Cost"
+    if re.search(r"\b(how to|step[- ]by[- ]step|complete guide|ultimate guide|guide to|playbook)\b", txt):
+        return "How-To / Guide"
+    if re.search(r"(^|\b)(\d+\s+(best|top|ways|tips|reasons|steps|benefits|mistakes|trends|strategies)|best\s+|top\s+\d+)\b", txt):
+        return "Listicle / Best-Of"
+    if re.search(r"\b(trends?|statistics|stats|report|benchmark|forecast|outlook|state of)\b", txt):
+        return "Trends / Stats"
+    if re.search(r"\b(checklist|framework|template|roadmap|model|matrix)\b", txt):
+        return "Checklist / Framework"
+    return "Editorial Article"
+
+
+def _extract_schemas_from_html(raw_html: str) -> tuple[list[str], str]:
+    """Extracts JSON-LD schema @type values and any datePublished/dateModified from raw HTML."""
+    found_types: list[str] = []
+    pub_date = ""
+
+    def _walk(obj):
+        nonlocal pub_date
+        if isinstance(obj, dict):
+            if "@type" in obj:
+                tv = obj["@type"]
+                for item in (tv if isinstance(tv, list) else [tv]):
+                    if item:
+                        found_types.append(str(item).split("/")[-1].strip())
+            for dk in ("dateModified", "datePublished"):
+                if not pub_date and obj.get(dk):
+                    m_d = re.search(r"(\d{4}-\d{2}-\d{2})", str(obj[dk]))
+                    if m_d:
+                        pub_date = m_d.group(1)
+            for v in obj.values():
+                _walk(v)
+        elif isinstance(obj, list):
+            for el in obj:
+                _walk(el)
+
+    for m_sc in re.findall(r"""<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>""", raw_html, re.I | re.S):
+        blk = m_sc.strip()
+        if not blk:
+            continue
+        try:
+            _walk(json.loads(blk))
+        except Exception:
+            for mt in re.findall(r'"@type"\s*:\s*"([^"]+)"', blk):
+                found_types.append(mt.split("/")[-1].strip())
+            if not pub_date:
+                md = re.search(r'"date(?:Modified|Published)"\s*:\s*"(\d{4}-\d{2}-\d{2})', blk)
+                if md:
+                    pub_date = md.group(1)
+
+    if not pub_date:
+        m_meta_dt = re.search(
+            r"""<meta[^>]+(?:property|name)=["'](?:article:(?:modified|published)_time|og:updated_time|publish_date|date)["'][^>]+content=["'](\d{4}-\d{2}-\d{2})""",
+            raw_html,
+            re.I,
+        ) or re.search(
+            r"""<meta[^>]+content=["'](\d{4}-\d{2}-\d{2})[^"']*["'][^>]+(?:property|name)=["'](?:article:(?:modified|published)_time|og:updated_time|publish_date|date)["']""",
+            raw_html,
+            re.I,
+        )
+        if m_meta_dt:
+            pub_date = m_meta_dt.group(1)
+
+    unique_types = sorted({t for t in found_types if t})
+    return unique_types, pub_date
+
+
+def _parse_robots_ai_bot_policy(rob_txt: str) -> str:
+    """Checks competitor robots.txt for AI search crawler blocks (GPTBot, ClaudeBot, PerplexityBot, Google-Extended)."""
+    if not rob_txt.strip():
+        return "Default Open"
+    rules: dict[str, list[tuple[str, str]]] = {}
+    curr_agents: list[str] = []
+    for raw_ln in rob_txt.splitlines():
+        ln = raw_ln.split("#", 1)[0].strip()
+        if not ln or ":" not in ln:
+            continue
+        k, v = [x.strip() for x in ln.split(":", 1)]
+        kl = k.lower()
+        if kl == "user-agent":
+            ag = v.lower()
+            if curr_agents and rules.get(curr_agents[-1]):
+                curr_agents = [ag]
+            else:
+                curr_agents.append(ag)
+            rules.setdefault(ag, [])
+        elif kl in ("disallow", "allow") and curr_agents:
+            for ag in curr_agents:
+                rules.setdefault(ag, []).append((kl, v))
+
+    wildcard = rules.get("*", [])
+    blocked = []
+    for bot in ("GPTBot", "OAI-SearchBot", "ClaudeBot", "PerplexityBot", "Google-Extended"):
+        active = rules.get(bot.lower())
+        eff = active if active is not None else wildcard
+        dis = [val for d, val in eff if d == "disallow" and val]
+        alw = [val for d, val in eff if d == "allow" and val]
+        if "/" in dis and "/" not in alw:
+            blocked.append(bot)
+    if not blocked:
+        return "Open (All AI Bots)"
+    return f"Blocked: {', '.join(blocked[:3])}" + (f" (+{len(blocked)-3})" if len(blocked) > 3 else "")
+
+
+def _is_competitor_commercial_page_url(url: str) -> bool:
+    """Identifies non-blog commercial/service/industry/location/tool pages in a competitor XML sitemap."""
+    path = urlparse(url).path.strip().rstrip("/")
+    if not path or path == "/":
+        return False
+    if is_competitor_blog_url(url):
+        return False
+    skip_re = re.compile(
+        r"(^/(es|pt|fr|de|ja|zh|ph|co|mx)/|/category/|/categories/|/tag/|/tags/|/author/|/authors/|"
+        r"/page/\d+|/feed/?$|/careers?|/jobs?/|/privacy|/terms|/cookie|/contact|/login|/signup|"
+        r"/sitemap|/wp-content|/team/|/people/|/thank-?you|"
+        r"\.(pdf|jpg|jpeg|png|gif|webp|svg|mp4|zip|docx|xlsx|pptx|xml)$)",
+        re.I,
+    )
+    if skip_re.search(path):
+        return False
+    return True
+
+
+def _scrape_blog_metadata(url: str, slug: str) -> dict:
+    """Extracts headline, meta summary, keywords, H2 outline, estimated word count, schemas, format & HTML publish date."""
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     title_txt, h1_txt, meta_txt, h2_list = "", "", "", []
+    word_count, schemas, html_pub_date = 0, [], ""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=6) as resp:
-            raw_html = resp.read(75000).decode("utf-8", errors="ignore")
-        clean_html = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", raw_html, flags=re.I | re.S)
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=7) as resp:
+            raw_html = resp.read(160000).decode("utf-8", errors="ignore")
+        schemas, html_pub_date = _extract_schemas_from_html(raw_html)
+        clean_html = re.sub(r"<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", raw_html, flags=re.I | re.S)
         m_t = re.search(r"<title[^>]*>(.*?)</title>", clean_html, re.I | re.S)
         if m_t:
             title_txt = re.split(r"\s+[|\-–—]\s+", re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", m_t.group(1)))).strip())[0].strip()
         m_h1 = re.search(r"<h1[^>]*>(.*?)</h1>", clean_html, re.I | re.S)
         if m_h1:
             h1_txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", m_h1.group(1)))).strip()
-        m_desc = re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\'](.*?)["\']', clean_html, re.I | re.S) or re.search(r'<meta[^>]+content=["\'](.*?)["\'][^>]+name=["\']description["\']', clean_html, re.I | re.S)
+        m_desc = (
+            re.search(r"""<meta[^>]+name=["']description["'][^>]+content=["'](.*?)["']""", clean_html, re.I | re.S)
+            or re.search(r"""<meta[^>]+content=["'](.*?)["'][^>]+name=["']description["']""", clean_html, re.I | re.S)
+            or re.search(r"""<meta[^>]+property=["']og:description["'][^>]+content=["'](.*?)["']""", clean_html, re.I | re.S)
+        )
         if m_desc:
             meta_txt = re.sub(r"\s+", " ", html.unescape(m_desc.group(1))).strip()
-        for h2_m in re.findall(r"<h2[^>]*>(.*?)</h2>", clean_html, re.I | re.S)[:8]:
+        for h2_m in re.findall(r"<h2[^>]*>(.*?)</h2>", clean_html, re.I | re.S)[:10]:
             h2_c = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", h2_m))).strip()
-            if 4 <= len(h2_c) <= 120:
+            if 4 <= len(h2_c) <= 130:
                 h2_list.append(h2_c)
+        body_no_chrome = re.sub(r"<(header|footer|nav|aside)[^>]*>.*?</\1>", " ", clean_html, flags=re.I | re.S)
+        body_txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", body_no_chrome))).strip()
+        word_count = len(body_txt.split())
     except Exception:
         pass
+
     headline = h1_txt if len(h1_txt) >= 8 else (title_txt if len(title_txt) >= 8 else slug.replace("-", " ").title())
-    return headline, extract_blog_keywords(slug, title_txt, h1_txt, meta_txt, h2_list)
+    kws = extract_blog_keywords(slug, title_txt, h1_txt, meta_txt, h2_list)
+    content_fmt = _classify_blog_content_format(headline, slug, h2_list)
+    has_faq = ("FAQPage" in schemas) or any("?" in h for h in h2_list)
+    return {
+        "headline": headline,
+        "keywords": kws,
+        "meta_summary": trunc_text(meta_txt, 200) if meta_txt else "—",
+        "h2_list": h2_list,
+        "h2_preview": " | ".join(h2_list[:5]) if h2_list else "—",
+        "h2_count": len(h2_list),
+        "word_count": word_count,
+        "schemas": ", ".join(schemas[:5]) if schemas else "None",
+        "has_faq": has_faq,
+        "content_format": content_fmt,
+        "html_pub_date": html_pub_date,
+    }
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFrame, list[str]]:
+def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str]]:
+    """
+    Deeply audits all 12 BPO competitors' robots.txt + XML sitemaps:
+    Returns:
+      1) blogs_df: newly published/updated B2B blog posts with H2 outlines, word counts, schemas, meta summaries & keywords
+      2) sitemap_df: complete per-competitor sitemap intelligence matrix (total URLs, blog archive size, velocity, child sitemaps, lastmod, AI bot policy)
+      3) commercial_df: newly published/updated non-blog commercial/service/solution pages found in rival sitemaps
+      4) notes: concise status summary per competitor
+    """
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-    cutoff_date = datetime.now(timezone.utc).date() - timedelta(days=lookback_days)
+    today_utc = datetime.now(timezone.utc).date()
+    cutoff_date = today_utc - timedelta(days=lookback_days)
 
     def scan_one(comp_tuple):
         cname, domain, _ = comp_tuple
-        found, parsed_any, saw_any_lastmod = [], False, False
+        found_blogs, found_comm = [], []
+        parsed_any, saw_any_lastmod = False, False
+        root_sm_used = ""
+        is_index_sm = False
+        child_sitemaps_all: list[str] = []
+        blog_child_names: list[str] = []
+        total_urls_seen = 0
+        total_blog_urls_seen = 0
+        blog_folder_counts: dict[str, int] = {}
+        latest_blog_date = ""
+        undated_blog_samples: list[tuple[str, str]] = []
+        ai_bot_policy = "Not Checked"
+
         candidate_sitemaps = [
             f"https://{domain}/sitemap_index.xml",
             f"https://{domain}/sitemap.xml",
@@ -1561,7 +1736,8 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
         for rob_u in (f"https://{domain}/robots.txt", f"https://www.{domain}/robots.txt"):
             try:
                 with urllib.request.urlopen(urllib.request.Request(rob_u, headers=headers), timeout=5) as r_rob:
-                    rob_txt = r_rob.read(20000).decode("utf-8", errors="ignore")
+                    rob_txt = r_rob.read(25000).decode("utf-8", errors="ignore")
+                ai_bot_policy = _parse_robots_ai_bot_policy(rob_txt)
                 for ln in rob_txt.splitlines():
                     if ln.strip().lower().startswith("sitemap:"):
                         sm_loc = ln.split(":", 1)[1].strip()
@@ -1575,20 +1751,27 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
             try:
                 root = _fetch_xml_root(sm_url, headers, timeout=7)
                 parsed_any = True
+                root_sm_used = sm_url
                 child_locs = [el.text.strip() for el in root.iter() if el.tag.endswith("loc") and el.text and _is_child_sitemap_loc(el.text.strip())]
-                sub_roots = []
+                sub_pairs: list[tuple[str, ET.Element]] = []
                 if child_locs:
-                    blog_children = [u for u in child_locs if any(k in u.lower() for k in ["post", "blog", "article", "insight", "news", "resource"])]
-                    for sub_u in (blog_children[:5] if blog_children else child_locs[:4]):
+                    is_index_sm = True
+                    child_sitemaps_all = list(dict.fromkeys(child_locs))
+                    blog_children = [u for u in child_sitemaps_all if any(k in u.lower() for k in ["post", "blog", "article", "insight", "news", "resource", "learn"])]
+                    other_children = [u for u in child_sitemaps_all if u not in blog_children]
+                    blog_child_names = [urlparse(u).path.rsplit("/", 1)[-1] or u for u in blog_children[:5]]
+                    to_fetch = blog_children[:6] + other_children[:3]
+                    for sub_u in to_fetch:
                         try:
-                            sub_roots.append(_fetch_xml_root(sub_u, headers, timeout=7))
+                            sub_pairs.append((sub_u, _fetch_xml_root(sub_u, headers, timeout=7)))
                         except Exception:
                             continue
                 else:
-                    sub_roots = [root]
+                    sub_pairs = [(sm_url, root)]
 
-                # Collect ALL matching recent blog URLs first, then sort newest-first before slicing top 15
-                for sroot in sub_roots:
+                seen_locs_comp = set()
+                for src_sm_u, sroot in sub_pairs:
+                    src_sm_short = urlparse(src_sm_u).path.rsplit("/", 1)[-1] or "sitemap.xml"
                     for url_node in sroot.iter():
                         if not url_node.tag.endswith("url"):
                             continue
@@ -1599,48 +1782,164 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                             elif ch.tag.endswith("lastmod") and ch.text:
                                 mod_txt = ch.text.strip()[:10].replace("/", "-")
                                 saw_any_lastmod = True
-                        if not loc_txt or not mod_txt or not is_competitor_blog_url(loc_txt):
+                        if not loc_txt or loc_txt in seen_locs_comp:
                             continue
-                        try:
-                            if datetime.strptime(mod_txt, "%Y-%m-%d").date() >= cutoff_date:
-                                slug = [p for p in urlparse(loc_txt).path.split("/") if p][-1]
-                                found.append({"Competitor": cname, "Published": mod_txt, "slug": slug, "Blog URL": loc_txt})
-                        except ValueError:
-                            continue
+                        seen_locs_comp.add(loc_txt)
+                        total_urls_seen += 1
+
+                        if is_competitor_blog_url(loc_txt):
+                            total_blog_urls_seen += 1
+                            p_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
+                            folder_lbl = f"/{p_parts[0]}/" if p_parts else "/"
+                            blog_folder_counts[folder_lbl] = blog_folder_counts.get(folder_lbl, 0) + 1
+                            if mod_txt:
+                                try:
+                                    dt_obj = datetime.strptime(mod_txt, "%Y-%m-%d").date()
+                                    if not latest_blog_date or mod_txt > latest_blog_date:
+                                        latest_blog_date = mod_txt
+                                    if dt_obj >= cutoff_date:
+                                        found_blogs.append({
+                                            "Competitor": cname,
+                                            "Published": mod_txt,
+                                            "Date Source": "Sitemap lastmod",
+                                            "Days Ago": max(0, (today_utc - dt_obj).days),
+                                            "Blog Folder": folder_lbl,
+                                            "Source Sitemap": src_sm_short,
+                                            "slug": p_parts[-1],
+                                            "Blog URL": loc_txt,
+                                        })
+                                except ValueError:
+                                    pass
+                            else:
+                                undated_blog_samples.append((loc_txt, src_sm_short))
+                        elif mod_txt and _is_competitor_commercial_page_url(loc_txt):
+                            try:
+                                dt_c = datetime.strptime(mod_txt, "%Y-%m-%d").date()
+                                if dt_c >= cutoff_date:
+                                    c_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
+                                    c_folder = f"/{c_parts[0]}/" if c_parts else "/"
+                                    c_slug = c_parts[-1].replace("-", " ").replace("_", " ").title() if c_parts else "Homepage"
+                                    found_comm.append({
+                                        "Competitor": cname,
+                                        "Updated": mod_txt,
+                                        "Page Folder": c_folder,
+                                        "Page Topic / Slug": c_slug,
+                                        "Vertical": classify_sector(f"{c_slug} {loc_txt}"),
+                                        "Source Sitemap": src_sm_short,
+                                        "Page URL": loc_txt,
+                                    })
+                            except ValueError:
+                                pass
                 break
             except Exception:
                 continue
 
-        if found:
-            found = sorted(found, key=lambda x: x["Published"], reverse=True)[:15]
+        # Fallback for sitemaps without <lastmod>: sample up to 5 latest blog entries to inspect HTML dates
+        sampled_no_lastmod = False
+        if parsed_any and not saw_any_lastmod and undated_blog_samples:
+            sampled_no_lastmod = True
+            for loc_txt, src_sm_short in undated_blog_samples[-5:]:
+                p_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
+                folder_lbl = f"/{p_parts[0]}/" if p_parts else "/"
+                found_blogs.append({
+                    "Competitor": cname,
+                    "Published": "No lastmod",
+                    "Date Source": "HTML Sample",
+                    "Days Ago": -1,
+                    "Blog Folder": folder_lbl,
+                    "Source Sitemap": src_sm_short,
+                    "slug": p_parts[-1] if p_parts else "",
+                    "Blog URL": loc_txt,
+                })
+
+        if found_blogs:
+            found_blogs = sorted(found_blogs, key=lambda x: x["Published"], reverse=True)[:15]
+        if found_comm:
+            found_comm = sorted(found_comm, key=lambda x: x["Updated"], reverse=True)[:12]
+
+        top_folder = max(blog_folder_counts.items(), key=lambda kv: kv[1])[0] if blog_folder_counts else "—"
+        dated_new_cnt = sum(1 for b in found_blogs if b["Date Source"] == "Sitemap lastmod")
+        vel_mo = round((dated_new_cnt * 30.0) / max(lookback_days, 1), 1)
+
         if not parsed_any:
+            sm_status = "Blocked / Unreachable"
             note = f"{cname}: blocked"
         elif not saw_any_lastmod:
-            note = f"{cname}: no lastmod dates"
+            sm_status = "No lastmod (HTML Sampled)" if sampled_no_lastmod else "No lastmod Dates"
+            note = f"{cname}: no lastmod ({total_blog_urls_seen} blogs in archive)"
         else:
-            note = f"{cname}: {len(found)} blogs"
-        return found, note
+            sm_status = "Active Sitemap Index" if is_index_sm else "Active XML Sitemap"
+            note = f"{cname}: {dated_new_cnt} new ({total_blog_urls_seen} archive)"
 
-    all_found, notes = [], []
+        sm_row = {
+            "Competitor": cname,
+            "Domain": domain,
+            "Sitemap Status": sm_status,
+            "Total Sitemap URLs": total_urls_seen,
+            "Total Blog Archive": total_blog_urls_seen,
+            f"New Blogs ({lookback_days}d)": dated_new_cnt,
+            "Velocity (Posts/Mo)": vel_mo,
+            f"New Commercial Pages ({lookback_days}d)": len(found_comm),
+            "Latest Blog Date": latest_blog_date or "—",
+            "Has lastmod?": "Yes" if saw_any_lastmod else ("No" if parsed_any else "—"),
+            "Child Sitemaps": len(child_sitemaps_all),
+            "Blog Child Sitemaps": ", ".join(blog_child_names) if blog_child_names else ("Single Sitemap" if parsed_any and not is_index_sm else "—"),
+            "Top Blog Folder": top_folder,
+            "AI Bots (robots.txt)": ai_bot_policy,
+            "Root Sitemap URL": root_sm_used or f"https://{domain}/sitemap.xml",
+        }
+        return found_blogs, found_comm, sm_row, note
+
+    all_blogs, all_comm, sm_rows, notes = [], [], [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-        for f_rows, n_txt in ex.map(scan_one, COMPETITORS_REGISTRY):
-            all_found.extend(f_rows)
+        for b_list, c_list, sm_r, n_txt in ex.map(scan_one, COMPETITORS_REGISTRY):
+            all_blogs.extend(b_list)
+            all_comm.extend(c_list)
+            sm_rows.append(sm_r)
             notes.append(n_txt)
-    if not all_found:
-        return pd.DataFrame(), notes
 
-    out_df = pd.DataFrame(all_found).drop_duplicates(subset=["Blog URL"]).sort_values("Published", ascending=False).head(45).reset_index(drop=True)
+    sitemap_df = pd.DataFrame(sm_rows).sort_values([f"New Blogs ({lookback_days}d)", "Total Blog Archive"], ascending=[False, False]).reset_index(drop=True)
+    commercial_df = pd.DataFrame(all_comm).drop_duplicates(subset=["Page URL"]).sort_values("Updated", ascending=False).head(40).reset_index(drop=True) if all_comm else pd.DataFrame()
+
+    if not all_blogs:
+        return pd.DataFrame(), sitemap_df, commercial_df, notes
+
+    out_df = pd.DataFrame(all_blogs).drop_duplicates(subset=["Blog URL"]).sort_values("Published", ascending=False).head(50).reset_index(drop=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         meta_results = list(ex.map(lambda p: _scrape_blog_metadata(p[0], p[1]), zip(out_df["Blog URL"], out_df["slug"])))
-    out_df["Blog Headline"] = [m[0] for m in meta_results]
-    out_df["Main Target Keywords"] = [m[1] for m in meta_results]
+
+    out_df["Blog Headline"] = [m["headline"] for m in meta_results]
+    out_df["Main Target Keywords"] = [m["keywords"] for m in meta_results]
+    out_df["Meta Summary"] = [m["meta_summary"] for m in meta_results]
+    out_df["H2 Outline Preview"] = [m["h2_preview"] for m in meta_results]
+    out_df["H2 Count"] = [m["h2_count"] for m in meta_results]
+    out_df["Est. Words"] = [m["word_count"] for m in meta_results]
+    out_df["Schemas"] = [m["schemas"] for m in meta_results]
+    out_df["Has FAQ?"] = [m["has_faq"] for m in meta_results]
+    out_df["Content Format"] = [m["content_format"] for m in meta_results]
+    out_df["_h2_list"] = [m["h2_list"] for m in meta_results]
+
+    # Recover HTML dates for sampled no-lastmod posts when available
+    for idx_r, m_res in enumerate(meta_results):
+        if out_df.loc[idx_r, "Published"] == "No lastmod" and m_res["html_pub_date"]:
+            out_df.loc[idx_r, "Published"] = m_res["html_pub_date"]
+            out_df.loc[idx_r, "Date Source"] = "HTML Meta/Schema"
+            try:
+                dt_h = datetime.strptime(m_res["html_pub_date"], "%Y-%m-%d").date()
+                out_df.loc[idx_r, "Days Ago"] = max(0, (today_utc - dt_h).days)
+            except ValueError:
+                pass
+
     out_df = out_df[~out_df["Blog Headline"].str.contains(OFF_TOPIC_NOISE_RE, regex=True, na=False)].reset_index(drop=True)
     if not out_df.empty:
         out_df["Vertical"] = out_df.apply(lambda r: classify_sector(f"{r['Blog Headline']} {r['Main Target Keywords']} {r['slug']}"), axis=1)
+        out_df["Funnel"] = out_df.apply(lambda r: classify_single_query_funnel(f"{r['Blog Headline']} {r['Main Target Keywords']}")[0], axis=1)
         out_df["is_b2b_relevant"] = out_df.apply(
             lambda r: is_relevant_to_connext(f"{r['Blog Headline']} {r['Main Target Keywords']}", strict=True), axis=1
         )
-    return out_df, notes
+        out_df = out_df.sort_values("Published", ascending=False).reset_index(drop=True)
+
+    return out_df, sitemap_df, commercial_df, notes
 
 
 def _serpapi_get(params: dict, api_key: str) -> dict:
@@ -4480,14 +4779,14 @@ with t_ads_trans:
 # ==============================================================================
 with t_comp_blogs:
     render_tab_guide(
-        "Competitor New Blogs & Industry Trends ($0)",
-        "Scans our 12 competitors' sitemaps strictly for newly published B2B blog posts + extracts their Main Target Keywords, plus provides industry-filtered Google Trends, Bing Webmaster Search performance, and Reddit buyer research.",
-        "Runs on demand (~10–20s per click, $0 cost) so the main dashboard loads quickly.",
-        "Filter Competitor Blogs to 'Content Gaps Only' to spot topics rivals are writing about that Connext lacks, and use the Question & Reddit Finder to uncover real buyer pain points.",
+        "Competitor Blogs, Sitemap Intelligence & Industry Trends ($0)",
+        "Audits all 12 BPO competitors' robots.txt + XML sitemaps to report total sitemap size, blog archive volume, publishing velocity (posts/month), AI bot access (GPTBot/ClaudeBot/PerplexityBot), newly launched commercial pages, and full new blog content intelligence (H2 outlines, word counts, schemas, FAQ readiness & target keywords).",
+        "Runs on demand (~15–20s per click, $0 cost, cached 24h) so the main dashboard stays fast.",
+        "1) Inspect the Sitemap Intelligence Matrix to benchmark rival blog velocity, archive size & AI crawler policies. 2) Filter Competitor Blogs to 'Content Gaps Only' to spot missing topics. 3) Pick any rival post below to inspect its full H2 outline or generate a Gemini Counter-Article Brief.",
     )
 
     r_sub1, r_sub2, r_sub3, r_sub4 = st.tabs([
-        "A. Competitor New Blogs & Keywords ($0)",
+        "A. Competitor Blogs & Sitemap Intel ($0)",
         "B. B2B Google Trends & Industry Feed ($0)",
         "C. Bing Search Performance ($0)",
         "D. Question & Reddit Pain-Point Finder ($0)",
@@ -4495,10 +4794,10 @@ with t_comp_blogs:
 
     with r_sub1:
         b_top1, b_top2, b_top3 = st.columns([2.2, 1.1, 0.9])
-        blog_days = b_top1.slider("Competitor Blogs Published / Updated Within (Days):", 14, 90, 45, key="sl_blog_days")
-        if b_top2.button("Scan 12 Competitors' New Blogs Now", type="primary", key="btn_scan_blogs"):
-            with st.spinner("Scanning all 12 competitor sitemaps strictly for new B2B blogs & extracting main keywords (~15–20s)..."):
-                bdf, bnotes = scan_competitor_new_blogs_auto(lookback_days=blog_days)
+        blog_days = b_top1.slider("Competitor Blogs & Pages Published / Updated Within (Days):", 14, 90, 45, key="sl_blog_days")
+        if b_top2.button("Scan 12 Competitors' Sitemaps & Blogs", type="primary", key="btn_scan_blogs"):
+            with st.spinner("Auditing 12 competitor robots.txt + XML sitemaps, scraping new B2B blogs, H2 outlines, word counts & schemas (~15–25s)..."):
+                bdf, sm_df, comm_df, bnotes = scan_competitor_new_blogs_auto(lookback_days=blog_days)
                 if not bdf.empty:
                     cov_l, cls_l, svc_l = [], [], []
                     for _, row in bdf.iterrows():
@@ -4511,60 +4810,256 @@ with t_comp_blogs:
                     bdf["Connext Existing Match"] = cls_l
                     bdf["Connext Service Page"] = svc_l
                 st.session_state["comp_blogs_df"] = bdf
+                st.session_state["comp_sitemap_df"] = sm_df
+                st.session_state["comp_comm_pages_df"] = comm_df
                 st.session_state["comp_blog_notes"] = bnotes
+                st.session_state["comp_blog_days_used"] = blog_days
                 st.session_state["comp_blog_scan_id"] = datetime.now(timezone.utc).strftime("%H%M%S")
         if b_top3.button("Clear Cache", key="btn_clr_blogs"):
             scan_competitor_new_blogs_auto.clear()
-            st.session_state.pop("comp_blogs_df", None)
-            st.session_state.pop("comp_blog_notes", None)
+            for k_pop in ("comp_blogs_df", "comp_sitemap_df", "comp_comm_pages_df", "comp_blog_notes", "comp_counter_brief"):
+                st.session_state.pop(k_pop, None)
+
+        comp_sitemap_df = st.session_state.get("comp_sitemap_df", pd.DataFrame())
+        comp_blogs_df = st.session_state.get("comp_blogs_df", pd.DataFrame())
+        comp_comm_df = st.session_state.get("comp_comm_pages_df", pd.DataFrame())
+        used_days = st.session_state.get("comp_blog_days_used", blog_days)
 
         if "comp_blog_notes" in st.session_state:
-            st.caption("Blog feed status: " + " • ".join(st.session_state["comp_blog_notes"]))
+            st.caption("Sitemap scan summary: " + " • ".join(st.session_state["comp_blog_notes"]))
 
-        comp_blogs_df = st.session_state.get("comp_blogs_df", pd.DataFrame())
-        if comp_blogs_df.empty:
-            st.info("Click **Scan 12 Competitors' New Blogs Now** above to pull strictly new B2B editorial blog posts and their extracted target keywords (cached 24 hours, $0).")
+        if comp_sitemap_df.empty and comp_blogs_df.empty:
+            st.info("Click **Scan 12 Competitors' Sitemaps & Blogs** above to audit all 12 competitors' XML sitemaps, blog archive sizes, publishing velocity, AI bot policies, new commercial pages, and new blog content (cached 24 hours, $0).")
         else:
-            only_b2b_blogs = st.checkbox("Connext B2B Topics Only (Hide Competitor Company/Culture News)", value=strict_b2b_filter, key="chk_b2b_comp_blogs")
-            base_blogs = comp_blogs_df[comp_blogs_df["is_b2b_relevant"]].copy() if only_b2b_blogs else comp_blogs_df.copy()
+            # --- SECTION 1: COMPETITOR SITEMAP & CRAWL INTELLIGENCE MATRIX ---
+            if not comp_sitemap_df.empty:
+                connext_blog_cnt = int(live_df["is_content_page"].sum()) if "is_content_page" in live_df.columns else 0
+                st.markdown("#### 1. Competitor XML Sitemap & Publishing Intelligence (All 12 Rivals)")
+                st.caption(
+                    f"Connext Live Reference: **{len(live_df):,}** total sitemap URLs (**{connext_blog_cnt:,}** editorial/blog pages) • "
+                    f"Rival sitemaps inspected across `robots.txt`, sitemap indexes, child blog sitemaps & AI crawler rules."
+                )
+                sm_k1, sm_k2, sm_k3, sm_k4 = st.columns(4)
+                active_sm_cnt = int(comp_sitemap_df["Sitemap Status"].str.contains("Active|Sampled|No lastmod", na=False).sum())
+                tot_rival_archive = int(comp_sitemap_df["Total Blog Archive"].sum())
+                avg_rival_vel = round(float(comp_sitemap_df["Velocity (Posts/Mo)"].mean()), 1)
+                ai_blocked_cnt = int(comp_sitemap_df["AI Bots (robots.txt)"].str.contains("Blocked", na=False).sum())
+                sm_k1.metric("Accessible Rival Sitemaps", f"{active_sm_cnt} / {len(comp_sitemap_df)}")
+                sm_k2.metric("Combined Rival Blog Archive", f"{tot_rival_archive:,} posts")
+                sm_k3.metric("Avg Rival Velocity", f"{avg_rival_vel} posts/mo")
+                sm_k4.metric("Rivals Blocking AI Bots", f"{ai_blocked_cnt} / {len(comp_sitemap_df)}", help="Competitors disallowing GPTBot, ClaudeBot, PerplexityBot, or Google-Extended in robots.txt.")
 
-            if base_blogs.empty:
-                st.info("No B2B-matched competitor blogs in this window. Uncheck 'Connext B2B Topics Only' above to view all rival posts.")
-            else:
-                scan_id = st.session_state.get("comp_blog_scan_id", "0")
-                bf1, bf2, bf3 = st.columns([1.2, 1.2, 1])
-                all_bc = sorted(base_blogs["Competitor"].unique().tolist())
-                all_bv = sorted(base_blogs["Vertical"].unique().tolist())
-                b_comps = bf1.multiselect("Competitor:", all_bc, default=all_bc, key=make_stable_key("ms_bc", scan_id, only_b2b_blogs))
-                b_verts = bf2.multiselect("Vertical:", all_bv, default=all_bv, key=make_stable_key("ms_bv", scan_id, only_b2b_blogs))
-                b_gap = bf3.selectbox("Connext Coverage:", ["All New Blogs", "Content Gaps Only", "Already Covered"], key="sel_b_gap")
+                st.dataframe(
+                    comp_sitemap_df,
+                    use_container_width=True,
+                    hide_index=True,
+                    key="tbl_comp_sitemaps",
+                    column_config={
+                        "Total Sitemap URLs": st.column_config.NumberColumn("Total URLs", format="%d"),
+                        "Total Blog Archive": st.column_config.NumberColumn("Blog Archive", format="%d"),
+                        "Velocity (Posts/Mo)": st.column_config.NumberColumn("Posts/Mo", format="%.1f"),
+                        "Root Sitemap URL": st.column_config.LinkColumn("XML Sitemap", display_text="Open XML ↗"),
+                    },
+                )
+                st.download_button(
+                    "Download Competitor Sitemap Intelligence CSV",
+                    comp_sitemap_df.to_csv(index=False).encode("utf-8"),
+                    file_name=f"connext_competitor_sitemap_intel_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
+                    mime="text/csv",
+                    key="dl_comp_sitemaps",
+                )
 
-                bview = base_blogs[(base_blogs["Competitor"].isin(b_comps)) & (base_blogs["Vertical"].isin(b_verts))].copy()
-                if b_gap == "Content Gaps Only":
-                    bview = bview[bview["Connext Status"] == "Content Gap"]
-                elif b_gap == "Already Covered":
-                    bview = bview[bview["Connext Status"] == "Connext Covers"]
-
-                bk1, bk2, bk3 = st.columns(3)
-                bk1.metric("New Competitor Blogs", len(bview))
-                bk2.metric("Topic Gaps Missing on Connext", int((bview["Connext Status"] == "Content Gap").sum()))
-                bk3.metric("Active Rivals Publishing", bview["Competitor"].nunique() if not bview.empty else 0)
-
-                if bview.empty:
-                    st.info("No competitor blogs match those filters.")
-                else:
+            if not comp_comm_df.empty:
+                with st.expander(f"New / Updated Competitor Commercial & Solution Pages ({len(comp_comm_df)} Non-Blog URLs in Last {used_days}d)", expanded=False):
+                    st.caption("Non-blog commercial, service, industry, location, or tool URLs added or updated in competitors' XML sitemaps—watch for rival launches.")
                     st.dataframe(
-                        bview[["Competitor", "Published", "Blog Headline", "Main Target Keywords", "Vertical", "Connext Status", "Connext Existing Match", "Connext Service Page", "Blog URL"]],
-                        use_container_width=True, hide_index=True, key="tbl_comp_blogs",
-                        column_config={
-                            "Blog Headline": st.column_config.TextColumn("Blog Headline", width="large"),
-                            "Main Target Keywords": st.column_config.TextColumn("Main Target Keywords", width="medium"),
-                            "Connext Existing Match": st.column_config.LinkColumn("Existing Connext Match"),
-                            "Connext Service Page": st.column_config.LinkColumn("Matching Connext Service Page"),
-                            "Blog URL": st.column_config.LinkColumn("Read Competitor Blog"),
-                        },
+                        comp_comm_df,
+                        use_container_width=True,
+                        hide_index=True,
+                        key="tbl_comp_comm_pages",
+                        column_config={"Page URL": st.column_config.LinkColumn("Inspect Competitor Page")},
                     )
-                    st.download_button("Download Competitor New Blogs & Keywords CSV", bview[["Competitor", "Published", "Blog Headline", "Main Target Keywords", "Vertical", "Connext Status", "Connext Existing Match", "Connext Service Page", "Blog URL"]].to_csv(index=False).encode("utf-8"), file_name="connext_competitor_new_blogs_keywords.csv", mime="text/csv", key="dl_comp_blogs")
+                    st.download_button(
+                        "Download Competitor New Commercial Pages CSV",
+                        comp_comm_df.to_csv(index=False).encode("utf-8"),
+                        file_name="connext_competitor_new_commercial_pages.csv",
+                        mime="text/csv",
+                        key="dl_comp_comm_pages",
+                    )
+
+            st.divider()
+            # --- SECTION 2: COMPETITOR NEW BLOG CONTENT & METADATA EXPLORER ---
+            st.markdown("#### 2. Competitor New Blog Content, Outlines, Schemas & Gaps")
+            if comp_blogs_df.empty:
+                st.info("No new competitor blog posts were detected within this lookback window. Try widening the day slider above or inspect the Sitemap Intelligence Matrix to see which rivals omit `<lastmod>` dates.")
+            else:
+                only_b2b_blogs = st.checkbox("Connext B2B Topics Only (Hide Competitor Company/Culture News)", value=strict_b2b_filter, key="chk_b2b_comp_blogs")
+                base_blogs = comp_blogs_df[comp_blogs_df["is_b2b_relevant"]].copy() if only_b2b_blogs else comp_blogs_df.copy()
+
+                if base_blogs.empty:
+                    st.info("No B2B-matched competitor blogs in this window. Uncheck 'Connext B2B Topics Only' above to view all rival posts.")
+                else:
+                    scan_id = st.session_state.get("comp_blog_scan_id", "0")
+                    bf1, bf2, bf3, bf4, bf5 = st.columns([1.15, 1.15, 0.95, 0.95, 1.1])
+                    all_bc = sorted(base_blogs["Competitor"].unique().tolist())
+                    all_bv = sorted(base_blogs["Vertical"].unique().tolist())
+                    all_bfmt = ["All Formats"] + sorted(base_blogs["Content Format"].unique().tolist()) if "Content Format" in base_blogs.columns else ["All Formats"]
+                    b_comps = bf1.multiselect("Competitor:", all_bc, default=all_bc, key=make_stable_key("ms_bc", scan_id, only_b2b_blogs))
+                    b_verts = bf2.multiselect("Vertical:", all_bv, default=all_bv, key=make_stable_key("ms_bv", scan_id, only_b2b_blogs))
+                    b_fmt = bf3.selectbox("Content Format:", all_bfmt, key="sel_b_fmt")
+                    b_gap = bf4.selectbox("Connext Coverage:", ["All New Blogs", "Content Gaps Only", "Already Covered"], key="sel_b_gap")
+                    b_kw_q = bf5.text_input("Search Blogs:", placeholder="e.g., hipaa, pricing, -culture", key="in_comp_blog_search")
+
+                    bview = base_blogs[(base_blogs["Competitor"].isin(b_comps)) & (base_blogs["Vertical"].isin(b_verts))].copy()
+                    if b_fmt != "All Formats" and "Content Format" in bview.columns:
+                        bview = bview[bview["Content Format"] == b_fmt]
+                    if b_gap == "Content Gaps Only":
+                        bview = bview[bview["Connext Status"] == "Content Gap"]
+                    elif b_gap == "Already Covered":
+                        bview = bview[bview["Connext Status"] == "Connext Covers"]
+                    if b_kw_q.strip():
+                        b_inc, b_exc = _parse_search_terms(b_kw_q)
+                        bview = bview[
+                            bview.apply(
+                                lambda r: _matches_search_terms(
+                                    f"{r.get('Blog Headline', '')} {r.get('Main Target Keywords', '')} {r.get('H2 Outline Preview', '')} {r.get('Meta Summary', '')}",
+                                    b_inc,
+                                    b_exc,
+                                ),
+                                axis=1,
+                            )
+                        ]
+                    bview = bview.reset_index(drop=True)
+
+                    bk1, bk2, bk3, bk4, bk5 = st.columns(5)
+                    bk1.metric("New Competitor Blogs", len(bview))
+                    bk2.metric("Content Gaps (Missing)", int((bview["Connext Status"] == "Content Gap").sum()) if not bview.empty else 0)
+                    bk3.metric("Active Rivals Publishing", bview["Competitor"].nunique() if not bview.empty else 0)
+                    avg_bw = int(round(bview[bview["Est. Words"] > 0]["Est. Words"].mean())) if (not bview.empty and "Est. Words" in bview.columns and (bview["Est. Words"] > 0).any()) else 0
+                    bk4.metric("Avg Rival Word Count", f"{avg_bw:,}" if avg_bw > 0 else "—")
+                    faq_pct = int(round(bview["Has FAQ?"].mean() * 100)) if (not bview.empty and "Has FAQ?" in bview.columns) else 0
+                    bk5.metric("Rival Posts w/ FAQ/Q&A", f"{faq_pct}%")
+
+                    if bview.empty:
+                        st.info("No competitor blogs match those filters.")
+                    else:
+                        bc_ch1, bc_ch2 = st.columns([1.05, 1.15])
+                        with bc_ch1:
+                            st.markdown("##### Publishing Activity by Competitor")
+                            c_pub = bview.groupby(["Competitor", "Connext Status"], as_index=False).size().rename(columns={"size": "Posts"})
+                            fig_cpub = px.bar(
+                                c_pub, x="Posts", y="Competitor", color="Connext Status", orientation="h",
+                                color_discrete_map={"Content Gap": CNXT_COLORS["sun"], "Connext Covers": CNXT_COLORS["blue"]},
+                                labels={"Posts": "New Blogs", "Competitor": "", "Connext Status": ""},
+                            )
+                            fig_cpub.update_layout(margin=dict(l=5, r=20, t=10, b=40), yaxis=dict(categoryorder="total ascending"))
+                            st.plotly_chart(style_plotly_light(fig_cpub, height=300, legend_bottom=True), use_container_width=True)
+                        with bc_ch2:
+                            st.markdown("##### Competitor Blog Focus by Vertical")
+                            v_pub = bview.groupby(["Vertical", "Connext Status"], as_index=False).size().rename(columns={"size": "Posts"})
+                            fig_vpub = px.bar(
+                                v_pub, x="Posts", y="Vertical", color="Connext Status", orientation="h",
+                                color_discrete_map={"Content Gap": CNXT_COLORS["sun"], "Connext Covers": CNXT_COLORS["blue"]},
+                                labels={"Posts": "New Blogs", "Vertical": "", "Connext Status": ""},
+                            )
+                            fig_vpub.update_layout(margin=dict(l=5, r=20, t=10, b=40), yaxis=dict(categoryorder="total ascending"))
+                            st.plotly_chart(style_plotly_light(fig_vpub, height=300, legend_bottom=True), use_container_width=True)
+
+                        blog_display_cols = [
+                            c for c in [
+                                "Competitor", "Published", "Blog Headline", "Main Target Keywords",
+                                "Vertical", "Funnel", "Content Format", "Est. Words", "H2 Count",
+                                "Schemas", "Has FAQ?", "H2 Outline Preview", "Meta Summary",
+                                "Blog Folder", "Source Sitemap", "Connext Status",
+                                "Connext Existing Match", "Connext Service Page", "Blog URL",
+                            ] if c in bview.columns
+                        ]
+                        st.dataframe(
+                            bview[blog_display_cols],
+                            use_container_width=True, hide_index=True, key="tbl_comp_blogs",
+                            column_config={
+                                "Blog Headline": st.column_config.TextColumn("Blog Headline", width="large"),
+                                "Main Target Keywords": st.column_config.TextColumn("Main Target Keywords", width="medium"),
+                                "Est. Words": st.column_config.NumberColumn("Words", format="%d"),
+                                "H2 Count": st.column_config.NumberColumn("H2s", format="%d"),
+                                "Has FAQ?": st.column_config.CheckboxColumn("FAQ?"),
+                                "H2 Outline Preview": st.column_config.TextColumn("H2 Subheadings", width="large"),
+                                "Meta Summary": st.column_config.TextColumn("Meta Summary", width="large"),
+                                "Connext Existing Match": st.column_config.LinkColumn("Existing Connext Match"),
+                                "Connext Service Page": st.column_config.LinkColumn("Matching Connext Service Page"),
+                                "Blog URL": st.column_config.LinkColumn("Read Competitor Blog"),
+                            },
+                        )
+                        st.download_button(
+                            "Download Competitor New Blogs & Full Metadata CSV",
+                            bview[blog_display_cols].to_csv(index=False).encode("utf-8"),
+                            file_name="connext_competitor_new_blogs_keywords.csv",
+                            mime="text/csv",
+                            key="dl_comp_blogs",
+                        )
+
+                        # --- SECTION 3: COMPETITOR BLOG DEEP-DIVE & GEMINI COUNTER-ARTICLE BRIEF ---
+                        st.divider()
+                        st.markdown("#### 3. Competitor Blog X-Ray & Counter-Article AEO Brief")
+                        b_choices = [f"[{r['Competitor']}] {r['Blog Headline']} ({r['Connext Status']})" for _, r in bview.iterrows()]
+                        sel_b_idx = st.selectbox("Select a Competitor Blog to Inspect Its Full Structure:", range(len(b_choices)), format_func=lambda i: b_choices[i], key="sel_comp_blog_xray")
+                        cb = bview.iloc[sel_b_idx]
+                        h2_items = cb["_h2_list"] if "_h2_list" in cb and isinstance(cb["_h2_list"], list) else []
+
+                        xr1, xr2 = st.columns([1.2, 1])
+                        with xr1:
+                            st.markdown(
+                                f"""<div class="cnxt-callout">
+<strong>{html.escape(str(cb['Blog Headline']))}</strong><br/>
+<strong>Competitor:</strong> {html.escape(str(cb['Competitor']))} • <strong>Published:</strong> {html.escape(str(cb['Published']))} ({html.escape(str(cb.get('Date Source', 'Sitemap')))}) • <strong>Source Sitemap:</strong> <code>{html.escape(str(cb.get('Source Sitemap', '—')))}</code><br/>
+<strong>Vertical &amp; Funnel:</strong> {html.escape(str(cb['Vertical']))} • {html.escape(str(cb.get('Funnel', '—')))} • <strong>Format:</strong> {html.escape(str(cb.get('Content Format', '—')))}<br/>
+<strong>Depth &amp; Schema:</strong> ~{int(cb.get('Est. Words', 0)):,} words • {int(cb.get('H2 Count', 0))} H2s • Schemas: <code>{html.escape(str(cb.get('Schemas', 'None')))}</code> • FAQ Detected: <strong>{'Yes' if cb.get('Has FAQ?') else 'No'}</strong><br/>
+<strong>Meta Summary:</strong> {html.escape(str(cb.get('Meta Summary', '—')))}<br/>
+<strong>Connext Target Service Page:</strong> <code>{html.escape(str(cb['Connext Service Page']))}</code>
+</div>""",
+                                unsafe_allow_html=True,
+                            )
+                        with xr2:
+                            st.markdown("**Extracted Competitor H2 Outline**")
+                            if h2_items:
+                                st.markdown("\n".join(f"- {h}" for h in h2_items))
+                            else:
+                                st.caption("No H2 subheadings extracted (page may render content via JS or block direct scraping).")
+
+                        if gemini_secret_key:
+                            if st.button("Generate Superior Connext Counter-Article AEO Brief (Gemini AI)", type="primary", key="btn_comp_counter_brief"):
+                                with st.spinner(f"Building Connext counter-article AEO brief to beat {cb['Competitor']}..."):
+                                    counter_prompt = f"""You are Head of SEO & AEO Content Strategy at Connext Global Solutions (US-focused co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+A tracked competitor just published/updated this blog post:
+- Competitor: {cb['Competitor']}
+- Headline: {cb['Blog Headline']}
+- URL: {cb['Blog URL']}
+- Extracted Target Keywords: {cb['Main Target Keywords']}
+- Vertical & Funnel: {cb['Vertical']} ({cb.get('Funnel', '')})
+- Content Format & Word Count: {cb.get('Content Format', '')} (~{int(cb.get('Est. Words', 0)):,} words)
+- Schemas Used by Rival: {cb.get('Schemas', 'None')} | FAQ Detected: {cb.get('Has FAQ?', False)}
+- Rival H2 Outline: {json.dumps(h2_items)}
+- Meta Summary: {cb.get('Meta Summary', '')}
+- Connext Current Status: {cb['Connext Status']} (Existing Match: {cb['Connext Existing Match'] or 'None — True Gap'})
+- Verified Connext Commercial Service Page to Link To: {cb['Connext Service Page']}
+
+Create a crisp Counter-Article AEO Brief so Connext outranks {cb['Competitor']} and wins Google AI Overviews:
+1. **Where {cb['Competitor']}'s Post Is Weak / Missing Angles** (3 concrete gaps based on their outline, schema & depth).
+2. **Winning Connext Working Title (50–60 chars) & Meta Description (140–155 chars)**.
+3. **45-Word Citation-Ready AI Overview Opening Block** (neutral, authoritative, directly quotable).
+4. **Superior Connext H2/H3 Outline (7–9 sections)** that covers everything the rival covers PLUS Connext's co-management, compliance & transparent cost differentiators.
+5. **3 High-Intent FAQ Questions & Answers** to ship with `FAQPage` schema, plus internal link placement to `{cb['Connext Service Page']}`."""
+                                    cb_txt, cb_mod = query_gemini_deep_ai(counter_prompt, gemini_secret_key, mode="balanced")
+                                    st.session_state["comp_counter_brief"] = (cb["Competitor"], cb["Blog Headline"], cb_txt, cb_mod)
+                            if "comp_counter_brief" in st.session_state:
+                                c_name, c_hl, c_txt, c_mod = st.session_state["comp_counter_brief"]
+                                if c_txt:
+                                    st.success(f"Counter-Article AEO Brief vs. `{c_name}` generated via `{c_mod}` (cached 24h)")
+                                    st.markdown(c_txt)
+                                else:
+                                    st.error(c_mod)
+                        else:
+                            st.caption("Connect your Google AI Studio Gemini key in Streamlit Secrets to unlock 1-Click Counter-Article AEO Briefs.")
 
     with r_sub2:
         tc1, tc2, tc3 = st.columns([2.2, 0.9, 0.9])
@@ -4734,7 +5229,7 @@ with t_guide:
 <ul>
 <li><strong>Monday (10 min):</strong> Open <strong>Tab 2</strong> → check <em>Content Decay Alerts</em> and run the <em>Live On-Page Audit</em> on any slipping Page-1 URL.</li>
 <li><strong>Tuesday (15 min):</strong> Open <strong>Tab 4</strong> → pick new topics from <em>1. New Content to Write</em>, refresh blogs in <em>2. Existing Blog Posts to Refresh</em>, add the <em>4. Internal Links</em> in Webflow, and paste the <em>FAQPage JSON-LD</em> schema.</li>
-<li><strong>Thursday (10 min):</strong> Open <strong>Tab 6</strong> → scan our 12 competitors' new blogs, filter to <em>Content Gaps Only</em>, and add the best topics to the editorial calendar.</li>
+<li><strong>Thursday (10 min):</strong> Open <strong>Tab 7</strong> → audit all 12 competitors' XML sitemaps &amp; new blogs, filter to <em>Content Gaps Only</em>, and generate Counter-Article AEO Briefs.</li>
 </ul>
 </div>""",
             unsafe_allow_html=True,
@@ -4747,7 +5242,7 @@ with t_guide:
 <li><strong>Find High-ROI Campaigns:</strong> Set <em>Funnel Stage</em> to <strong>BOFU — Ready to Buy</strong> and open <strong>Tab 3</strong>. Focus on <em>P0 / P1</em> topics where Connext ranks below #5 organically.</li>
 <li><strong>Verify Real CPC Bids ($0):</strong> Click <em>Export Clean List for Google Keyword Planner (.txt)</em>, paste into Google Keyword Planner, download the forecast CSV, and upload it back into Tab 3.</li>
 <li><strong>Cut Wasted Spend:</strong> Copy the <em>Negative Keywords</em> list and check the <em>Day-of-Week Chart</em> to weight ad budgets toward peak Mon–Fri B2B search days.</li>
-<li><strong>Spy on Rival US Ads:</strong> Open <strong>Tab 5 (Competitor US Google Ads)</strong> for direct US Google Ads Transparency links and optional US auction checks.</li>
+<li><strong>Spy on Rival US Ads:</strong> Open <strong>Tab 6 (Competitor US Google Ads)</strong> for direct US Google Ads Transparency links and optional US auction checks.</li>
 </ul>
 </div>""",
             unsafe_allow_html=True,
