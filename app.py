@@ -183,12 +183,12 @@ def inject_connext_brand_css():
         # Sidebar navigation buttons styled below for flush dark-rail UX
         # Left Rail Grouped SaaS Navigation Buttons (Ahrefs / Semrush / Linear Style)
         'section[data-testid="stSidebar"] .stButton { margin-bottom: 2px !important; }',
-        'section[data-testid="stSidebar"] .stButton > button { justify-content: flex-start !important; text-align: left !important; background-color: transparent !important; color: #CBD5E1 !important; border: none !important; border-left: 3px solid transparent !important; border-radius: 7px !important; padding: 0.48rem 0.72rem !important; font-size: 0.83rem !important; font-weight: 500 !important; box-shadow: none !important; width: 100% !important; transition: all 0.14s ease !important; }',
+        'section[data-testid="stSidebar"] .stButton > button { justify-content: flex-start !important; text-align: left !important; background-color: transparent !important; color: #CBD5E1 !important; border: none !important; border-left: 3px solid transparent !important; border-radius: 7px !important; padding: 0.40rem 0.68rem !important; font-size: 0.83rem !important; font-weight: 500 !important; box-shadow: none !important; width: 100% !important; transition: all 0.14s ease !important; }',
         'section[data-testid="stSidebar"] .stButton > button:hover { background-color: rgba(255,255,255,0.07) !important; color: #FFFFFF !important; border-left-color: rgba(56,189,248,0.45) !important; }',
         'section[data-testid="stSidebar"] .stButton > button[kind="primary"] { background-color: rgba(0, 90, 172, 0.36) !important; color: #FFFFFF !important; font-weight: 600 !important; border: none !important; border-left: 3px solid #38BDF8 !important; }',
         'section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover { background-color: rgba(0, 90, 172, 0.48) !important; border-left-color: #38BDF8 !important; }',
         'section[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button { justify-content: center !important; background-color: #005AAC !important; color: #FFFFFF !important; border: 1px solid #005AAC !important; border-left: 1px solid #005AAC !important; margin-top: 4px !important; }',
-        ".cnxt-nav-grp { font-family: var(--font-mono); font-size: 0.65rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.13em; color: #64748B !important; margin: 12px 0 4px 6px; }",
+        ".cnxt-nav-grp { font-family: var(--font-mono); font-size: 0.65rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.13em; color: #64748B !important; margin: 8px 0 3px 6px; }",
         # Segmented Control & Active Filter Chips Polish
         '.stApp .main [data-testid="stSegmentedControl"] button { font-size: 0.81rem !important; font-weight: 600 !important; border-radius: 6px !important; }',
         ".cnxt-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px 0; }",
@@ -199,7 +199,7 @@ def inject_connext_brand_css():
         ".cnxt-ai-badge { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 0.69rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #FFFFFF; background: linear-gradient(135deg, #4F46E5 0%, #005AAC 100%); padding: 3px 9px; border-radius: 5px; }",
         ".cnxt-ai-title { font-size: 0.88rem; font-weight: 700; color: #0F172A; }",
         ".cnxt-ai-sub { font-size: 0.76rem; color: #64748B; font-family: var(--font-mono); }",
-        ".cnxt-ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; padding: 12px 14px; background: #FFFFFF; }",
+        ".cnxt-ai-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px 14px; background: #FFFFFF; }",
         ".cnxt-ai-item { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 11px 13px; display: flex; flex-direction: column; gap: 5px; }",
         ".cnxt-ai-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }",
         ".cnxt-ai-item-title { font-size: 0.83rem; font-weight: 700; color: #0F172A; line-height: 1.3; }",
@@ -213,12 +213,12 @@ def inject_connext_brand_css():
         '.stTabs [aria-selected="true"] { color: #005AAC !important; background: transparent !important; border-bottom: 2px solid #005AAC !important; }',
         '.stTabs [data-baseweb="tab-highlight"] { background-color: #005AAC !important; height: 2px !important; }',
         # Compact Site Explorer Target Bar (Replaces Data Studio Hero Banner)
-        ".cnxt-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 11px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }",
+        ".cnxt-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }",
         ".cnxt-topbar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }",
         ".cnxt-domain-pill { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 0.90rem; font-weight: 600; color: #0F172A; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 7px; padding: 5px 11px; }",
         ".cnxt-live-dot { width: 8px; height: 8px; border-radius: 999px; background: #10B981; box-shadow: 0 0 0 3px rgba(16,185,129,0.20); display: inline-block; }",
         ".cnxt-topbar-meta { font-size: 0.79rem; color: #475569; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }",
-        ".cnxt-chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 0.70rem; font-weight: 600; padding: 3px 8px; border-radius: 5px; border: 1px solid #E2E8F0; background: #F8FAFC; color: #334155; }",
+        ".cnxt-chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 0.70rem; font-weight: 600; padding: 3px 8px; border-radius: 5px; border: 1px solid #E2E8F0; background: #F8FAFC; color: #334155; white-space: nowrap; flex-shrink: 0; line-height: 1.2; }",
         ".cnxt-chip-ok { background: #ECFDF5; border-color: #A7F3D0; color: #065F46; }",
         ".cnxt-chip-ai { background: #EEF2FF; border-color: #C7D2FE; color: #3730A3; }",
         ".cnxt-chip-warn { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }",
@@ -545,7 +545,7 @@ def render_ai_insights_panel(
         f'<span class="cnxt-ai-badge">{svg_icon("sparkles", size=12, color="#FFFFFF", stroke=2.1)} AI INSIGHTS &amp; FINDINGS</span>'
         f'<span class="cnxt-ai-title">{html.escape(section_title)}</span>'
         f'</div>'
-        f'<span class="cnxt-ai-sub">{len(findings)} live signals auto-detected</span>'
+        f'<span class="cnxt-ai-sub">{len(findings)} live {"signal" if len(findings) == 1 else "signals"} auto-detected</span>'
         f'</div>'
         f'<div class="cnxt-ai-grid">{"".join(cards_html)}</div>'
         f'</div>',
@@ -679,13 +679,17 @@ def build_pages_insights(f_trends: pd.DataFrame, f_decay: pd.DataFrame, live_df:
     findings = []
     ctx = {"decay_count": len(f_decay), "live_sitemap_urls": len(live_df)}
     if not f_decay.empty:
-        d0 = f_decay.iloc[0]
+        live_decay_only = f_decay[f_decay["Page Type"] != "Archived / Historical URL"]
+        arch_cnt = int((f_decay["Page Type"] == "Archived / Historical URL").sum())
+        d0 = live_decay_only.iloc[0] if not live_decay_only.empty else f_decay.iloc[0]
+        is_arch = str(d0["Page Type"]) == "Archived / Historical URL"
+        arch_note = f" ({arch_cnt} archived/migrated URLs also need 301 checks.)" if (arch_cnt > 0 and not is_arch) else ""
         findings.append({
-            "tag": "DECAY PRIORITY",
-            "tone": "red",
-            "title": f"Highest-Impact Slip: {trunc_text(str(d0['Topic']).title(), 38)}",
-            "body_html": f"Dropped <strong>{html.escape(str(d0['Impr. Change']))}</strong> ({html.escape(str(d0['Prior Rank']))} → {html.escape(str(d0['Current Rank']))}) on <code>{html.escape(url_to_path(str(d0['Affected Page'])))}</code> ({html.escape(str(d0['Page Type']))}).",
-            "action": "Run Live On-Page Audit & refresh H1/H2s + stats in Webflow",
+            "tag": "301 REDIRECT CHECK" if is_arch else "DECAY PRIORITY",
+            "tone": "warn" if is_arch else "red",
+            "title": f"Highest-Impact Slip: {trunc_text(str(d0['Topic']).title(), 36)}",
+            "body_html": f"Dropped <strong>{html.escape(str(d0['Impr. Change']))}</strong> ({html.escape(str(d0['Prior Rank']))} → {html.escape(str(d0['Current Rank']))}) on <code>{html.escape(url_to_path(str(d0['Affected Page'])))}</code> ({html.escape(str(d0['Page Type']))}).{arch_note}",
+            "action": "Verify 301 redirect to live Webflow page" if is_arch else "Run Live On-Page Audit & refresh H1/H2s + stats in Webflow",
         })
         ctx["top_decay"] = f_decay.head(5)[["Topic", "Vertical", "Page Type", "7d Impr.", "Impr. Change", "Prior Rank", "Current Rank", "Affected Page"]].to_dict(orient="records")
     else:
@@ -769,12 +773,20 @@ def build_paid_ads_insights(view_ads_topics: pd.DataFrame, rec_kws_df: pd.DataFr
         wk_avg = float(wk_days["impressions"].mean()) if not wk_days.empty else 0.0
         we_avg = float(wk_end["impressions"].mean()) if not wk_end.empty else 0.0
         drop_pct = round(((wk_avg - we_avg) / max(wk_avg, 1.0)) * 100) if wk_avg > 0 else 0
+        _low_day = str(dow_agg.sort_values("impressions", ascending=True).iloc[0]["Day"])
+        if drop_pct >= 25:
+            _sched_act = "Apply negative weekend bid adjustments (-35% to -55%) & boost peak weekdays"
+        elif drop_pct >= 8:
+            _sched_act = f"Apply a light -10% to -20% adjustment on {_low_day} & weight bids toward {top_days[0]}"
+        else:
+            _sched_act = f"Weekend demand stays resilient — keep 7-day coverage & boost {top_days[0]}/{top_days[1]} bids"
+        _we_delta_lbl = f"-{drop_pct}% Sat–Sun drop-off" if drop_pct > 0 else f"+{abs(drop_pct)}% weekend lift"
         findings.append({
             "tag": "AD SCHEDULE",
             "tone": "blue",
             "title": f"Peak B2B Demand: {' & '.join(top_days)}",
-            "body_html": f"Weekday search demand averages <strong>{int(round(wk_avg)):,}</strong> impr./day vs. <strong>{int(round(we_avg)):,}</strong> on weekends (<strong>-{drop_pct}%</strong> Sat–Sun drop-off).",
-            "action": "Apply negative weekend bid adjustments (-35% to -60%) in Google & Bing Ads",
+            "body_html": f"Weekday search demand averages <strong>{int(round(wk_avg)):,}</strong> impr./day vs. <strong>{int(round(we_avg)):,}</strong> on weekends (<strong>{_we_delta_lbl}</strong>; lowest day: <strong>{_low_day}</strong>).",
+            "action": _sched_act,
         })
         ctx["peak_days"] = top_days
         ctx["weekend_drop_pct"] = drop_pct
@@ -879,7 +891,8 @@ def build_ai_topics_insights(f_ai: pd.DataFrame, ai_groups_df: pd.DataFrame, ai_
             }
         ], ctx
 
-    top_q = f_ai.sort_values(["aio_score", "recent_impr"], ascending=[False, False]).iloc[0]
+    _hi_aio = f_ai[f_ai["aio_score"] >= 60]
+    top_q = (_hi_aio if not _hi_aio.empty else f_ai).sort_values(["recent_impr", "aio_score"], ascending=[False, False]).iloc[0]
     avg_w = round(float(f_ai["word_count"].mean()), 1)
     top_v = f_ai["vertical"].value_counts().index[0]
     findings.append({
@@ -977,15 +990,26 @@ def build_comp_ads_insights(us_trans_df: pd.DataFrame, us_paid_df: pd.DataFrame,
 
     if us_trans_df.empty and us_paid_df.empty:
         bofu_below5 = f_trends[(f_trends["commercial_intent"]) & ((f_trends["connext_org_pos"] <= 0) | (f_trends["connext_org_pos"] > 5.0))] if not f_trends.empty else pd.DataFrame()
-        top_kw_str = ", ".join(f"<code>{html.escape(str(q))}</code>" for q in (f_queries[f_queries["is_commercial"]]["query"].head(3).tolist() if not f_queries.empty else [])) or "BOFU outsourcing keywords"
+        bofu_impr_30d = int(bofu_below5["impressions_30d"].sum()) if (not bofu_below5.empty and "impressions_30d" in bofu_below5.columns) else 0
+        top_kw_list = f_queries[f_queries["is_commercial"]]["query"].head(3).tolist() if not f_queries.empty else []
+        top_kw_str = ", ".join(f"<code>{html.escape(str(q))}</code>" for q in top_kw_list) or "BOFU outsourcing keywords"
         findings.append({
-            "tag": "READY TO INSPECT",
+            "tag": "BOFU EXPOSURE",
+            "tone": "warn",
+            "title": f"{len(bofu_below5)} BOFU Topics Exposed Below #5 Organically",
+            "body_html": f"Representing <strong>{bofu_impr_30d:,}</strong> 30d GSC impressions led by {top_kw_str}—prime auctions where tracked BPO rivals typically bid.",
+            "action": "Preview the exact queued keywords in Section 2 & run the 7d cached US scan",
+        })
+        findings.append({
+            "tag": "MULTI-CHANNEL $0",
             "tone": "blue",
-            "title": f"12 Direct US Transparency Hubs Ready ($0)",
-            "body_html": f"You currently have <strong>{len(bofu_below5)}</strong> BOFU topics ranking below #5 organically (e.g., {top_kw_str}). Inspect rival US creatives below before setting campaign offers.",
-            "action": "Click 'Open US Ads ↗' for $0 manual review or run the optional 7d cached US scan",
+            "title": "12 Rival Ad Libraries Ready (Google, LinkedIn & Meta)",
+            "body_html": "Inspect active US Search/Display/YouTube ads, B2B LinkedIn creatives (last 30d), and Meta ads across all <strong>12 BPO competitors</strong> at <strong>$0</strong> before spending API credits.",
+            "action": "Open any rival hub in Section 1 or run automated Transparency + Auction checks below",
         })
         ctx["bofu_below5_count"] = len(bofu_below5)
+        ctx["bofu_below5_30d_impr"] = bofu_impr_30d
+        ctx["top_bofu_kws"] = top_kw_list
 
     return findings, ctx
 
@@ -1309,7 +1333,7 @@ TOFU_DEF_RE = re.compile(
 )
 TOFU_EDU_RE = re.compile(
     r"\b(why is|why do|benefits of|advantages of|disadvantages of|challenges of|"
-    r"trends|statistics|stats|role of|responsibilities|duties|"
+    r"trends|news|statistics|stats|role of|responsibilities|duties|"
     r"importance of|how does .* work|guide to|what happens)\b",
     re.I,
 )
@@ -1408,11 +1432,11 @@ SECTOR_PATTERNS = [
     ("Customer Experience (CX) & VAs", re.compile(r"\b(?:customer service|customer care|customer support|client support|client success|customer success|call center|contact center|omnichannel|live chat|tier 1|tier 2|technical support|zendesk|virtual assistant)\b", re.I)),
     ("Real Estate, Mortgage & Title/Escrow", re.compile(r"\b(?:real estate|property management|mortgage|title and escrow|title escrow|escrow|leasing|appraisal|loan processing)\b", re.I)),
     ("Insurance & Claims", re.compile(r"\b(?:insurance|underwriting|claims adjuster|claims processing|claims management|policy administration|actuarial|adjuster)\b", re.I)),
+    ("Tech, IT & AI Staffing", re.compile(r"\b(?:software|developer|developers|software engineers?|devops|cloud engineer|data engineer|qa engineers?|ml engineers?|latam engineers?|managed qa|it support|it staffing|it outsourcing|outsourced it|it department|helpdesk|help desk|qa testing|quality assurance|cybersecurity|programmer|python|servicenow|machine learning|ai staffing|artificial intelligence|salesforce development|flutter|ruby on rails)\b", re.I)),
     ("Legal & Compliance", re.compile(r"\b(?:legal|paralegal|attorney|law firm|contract management|compliance|regulatory|litigation)\b", re.I)),
     ("Fintech & Private Equity", re.compile(r"\b(?:fintech|private equity|portfolio company|portfolio companies|investment|wealth management|payment processing)\b", re.I)),
     ("Sales, Marketing & E-Commerce", re.compile(r"\b(?:sdr|bdr|sales development|lead generation|marketing|digital marketing|seo|paid media|ppc|graphic design|video editing|copywriting|social media|hubspot|salesforce|crm|ecommerce|e-commerce)\b", re.I)),
     ("Hospitality, Education & HR", re.compile(r"\b(?:hospitality|hotel|travel|education|university|higher ed|human resources|hr outsourcing|recruiting)\b", re.I)),
-    ("Tech, IT & AI Staffing", re.compile(r"\b(?:software|developer|developers|software engineer|devops|cloud engineer|data engineer|qa engineer|ml engineer|it support|it staffing|it outsourcing|helpdesk|help desk|qa testing|quality assurance|cybersecurity|programmer|python|servicenow|machine learning|ai staffing|artificial intelligence)\b", re.I)),
 ]
 
 MONEY_PAGE_BOOST_RULES = [
@@ -1438,7 +1462,8 @@ MONEY_PAGE_BOOST_RULES = [
     (re.compile(r"\bservicenow\b", re.I), "/teams/it-development/servicenow-staffing"),
     (re.compile(r"\b(machine learning|ml)\b", re.I), "/teams/it-development/machine-learing"),
     (re.compile(r"\b(ai staffing|artificial intelligence|ai team)\b", re.I), "/teams/ai-staffing"),
-    (re.compile(r"\b(software|developer|engineer|qa|it|tech)\b", re.I), "/teams/it-development"),
+    (re.compile(r"\b(procurement|back office|back-office|operations support|data entry|data conversion|shared services|admin(?:istrative)?)\b", re.I), "/teams/business-operation-support"),
+    (re.compile(r"\b(software|developer|developers|app development|mobile app|flutter|ruby|rails|react|node|java|full[- ]stack|devops|cloud|help ?desk|it support|it staffing|it outsourcing|qa testing|engineer|tech)\b", re.I), "/teams/it-development"),
     (re.compile(r"\bzendesk\b", re.I), "/teams/customer-support/zendesk-staffing"),
     (re.compile(r"\bvirtual assistant\b", re.I), "/teams/customer-support/virtual-assistants"),
     (re.compile(r"\bcall center\b", re.I), "/teams/customer-support/call-center-outsourcing"),
@@ -1884,10 +1909,16 @@ def check_topic_against_sitemap(
 
     boosted_path = None
     for pat, target_path in MONEY_PAGE_BOOST_RULES:
-        if pat.search(combined_text) and target_path in live_set:
+        if pat.search(topic) and target_path in live_set:
             boosted_path = target_path
             scored.loc[scored["path"] == target_path, "sim"] += 0.45
             break
+    if boosted_path is None and vertical != "General B2B Outsourcing & Staffing":
+        for pat, target_path in MONEY_PAGE_BOOST_RULES:
+            if pat.search(combined_text) and target_path in live_set:
+                boosted_path = target_path
+                scored.loc[scored["path"] == target_path, "sim"] += 0.45
+                break
 
     money_df = scored[scored["is_money_page"]].sort_values("sim", ascending=False)
     content_df = scored[scored["is_content_page"]].sort_values(["raw_sim", "token_overlap"], ascending=False)
@@ -1961,8 +1992,11 @@ def build_rsa_assets(topic: str) -> tuple[list[tuple[str, str]], list[str]]:
         else:
             break
     short_kw = short_kw or clean_kw[:22].strip()
+    _low_sk = short_kw.lower()
+    _h2_kw = f"Hire {short_kw}" if _low_sk.startswith(("outsource", "outsourcing", "offshore", "nearshore")) else f"Outsource {short_kw}"
+    _h3_kw = f"Custom {short_kw}" if _low_sk.startswith("dedicated") else f"Dedicated {short_kw}"
     raw_h = [
-        ("Keyword", short_kw[:30]), ("Keyword", f"Outsource {short_kw}"), ("Keyword", f"Dedicated {short_kw}"),
+        ("Keyword", short_kw[:30]), ("Keyword", _h2_kw), ("Keyword", _h3_kw),
         ("Value", "Build Your Dedicated Team"), ("Value", "Global Scale, Local Touch"),
         ("Value", "Custom Offshore Staffing"), ("Value", "Seamless Team Integration"),
         ("CTA", "Scale Your Team Today"), ("CTA", "Book a Staffing Consultation"), ("CTA", "Request Custom Team Pricing"),
@@ -1983,13 +2017,14 @@ def build_rsa_assets(topic: str) -> tuple[list[tuple[str, str]], list[str]]:
 
 
 def build_faq_jsonld(topic: str, queries_list: list[str]) -> str:
+    clean_subj = _clean_topic_subject(topic)
     q_words = re.compile(r"\b(how|what|why|when|where|which|can|does|is|are|should|cost|pricing|rates|vs|versus|benefits)\b", re.I)
-    questions = [q.capitalize() + ("?" if not q.endswith("?") else "") for q in queries_list if q_words.search(q)][:6]
+    questions = [q.strip().rstrip("?").capitalize() + "?" for q in queries_list if q_words.search(q)][:6]
     if not questions:
         questions = [
-            f"How does {topic} work with Connext Global?",
-            f"What is the cost of {topic} compared to in-house hiring?",
-            f"How fast can Connext build a dedicated {topic} team?",
+            f"How does {clean_subj} work with Connext Global?",
+            f"What is the cost of {clean_subj} compared to in-house hiring?",
+            f"How fast can Connext build a dedicated {clean_subj} team?",
         ]
     schema_obj = {
         "@context": "https://schema.org",
@@ -2000,7 +2035,7 @@ def build_faq_jsonld(topic: str, queries_list: list[str]) -> str:
                 "name": q_text,
                 "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": f"Connext Global builds dedicated, co-managed {topic} teams tailored to your workflows, compliance requirements, and growth goals.",
+                    "text": f"Connext Global helps US companies scale {clean_subj} with dedicated, co-managed teams aligned to your workflows, compliance standards, and KPIs.",
                 },
             }
             for q_text in questions
@@ -2293,14 +2328,20 @@ def apply_gsc_memory_filters(
 # ==============================================================================
 # ON-DEMAND COMPETITOR NEW BLOGS + US GOOGLE ADS TRANSPARENCY + DISCOVERY
 # ==============================================================================
-def is_competitor_blog_url(url: str) -> bool:
+def is_competitor_blog_url(url: str, src_sitemap_name: str = "") -> bool:
     path = urlparse(url).path.strip().rstrip("/")
     if not path or path == "/" or BLOG_EXCLUDE_PATH_RE.search(path):
         return False
     parts = [p for p in path.split("/") if p]
-    if len(parts) < 2:
+    if not parts or parts[-1].isdigit():
         return False
-    return bool(BLOG_INCLUDE_PATH_RE.search(path) and len(parts[-1]) >= 5 and not parts[-1].isdigit())
+    if len(parts) >= 2 and BLOG_INCLUDE_PATH_RE.search(path) and len(parts[-1]) >= 5:
+        return True
+    sm_l = str(src_sitemap_name or "").lower()
+    if any(k in sm_l for k in ("post", "blog", "article", "insight", "news", "resource")):
+        if len(parts[-1]) >= 8 and "-" in parts[-1]:
+            return True
+    return False
 
 
 def extract_blog_keywords(slug: str, title: str, h1: str, meta_desc: str, h2s: list[str]) -> str:
@@ -2447,12 +2488,12 @@ def _parse_robots_ai_bot_policy(rob_txt: str) -> str:
     return f"Blocked: {', '.join(blocked[:3])}" + (f" (+{len(blocked)-3})" if len(blocked) > 3 else "")
 
 
-def _is_competitor_commercial_page_url(url: str) -> bool:
+def _is_competitor_commercial_page_url(url: str, src_sitemap_name: str = "") -> bool:
     """Identifies non-blog commercial/service/industry/location/tool pages in a competitor XML sitemap."""
     path = urlparse(url).path.strip().rstrip("/")
     if not path or path == "/":
         return False
-    if is_competitor_blog_url(url):
+    if is_competitor_blog_url(url, src_sitemap_name):
         return False
     skip_re = re.compile(
         r"(^/(es|pt|fr|de|ja|zh|ph|co|mx)/|/category/|/categories/|/tag/|/tags/|/author/|/authors/|"
@@ -2608,7 +2649,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                         seen_locs_comp.add(loc_txt)
                         total_urls_seen += 1
 
-                        if is_competitor_blog_url(loc_txt):
+                        if is_competitor_blog_url(loc_txt, src_sm_short):
                             total_blog_urls_seen += 1
                             p_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
                             folder_lbl = f"/{p_parts[0]}/" if p_parts else "/"
@@ -2633,7 +2674,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                                     pass
                             else:
                                 undated_blog_samples.append((loc_txt, src_sm_short))
-                        elif mod_txt and _is_competitor_commercial_page_url(loc_txt):
+                        elif mod_txt and _is_competitor_commercial_page_url(loc_txt, src_sm_short):
                             try:
                                 dt_c = datetime.strptime(mod_txt, "%Y-%m-%d").date()
                                 if dt_c >= cutoff_date:
@@ -2673,14 +2714,15 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                     "Blog URL": loc_txt,
                 })
 
+        dated_new_cnt = sum(1 for b in found_blogs if b["Date Source"] == "Sitemap lastmod")
+        true_comm_cnt = len(found_comm)
+        vel_mo = round((dated_new_cnt * 30.0) / max(lookback_days, 1), 1)
         if found_blogs:
-            found_blogs = sorted(found_blogs, key=lambda x: x["Published"], reverse=True)[:15]
+            found_blogs = sorted(found_blogs, key=lambda x: x["Published"], reverse=True)[:12]
         if found_comm:
-            found_comm = sorted(found_comm, key=lambda x: x["Updated"], reverse=True)[:12]
+            found_comm = sorted(found_comm, key=lambda x: x["Updated"], reverse=True)[:15]
 
         top_folder = max(blog_folder_counts.items(), key=lambda kv: kv[1])[0] if blog_folder_counts else "—"
-        dated_new_cnt = sum(1 for b in found_blogs if b["Date Source"] == "Sitemap lastmod")
-        vel_mo = round((dated_new_cnt * 30.0) / max(lookback_days, 1), 1)
 
         if not parsed_any:
             sm_status = "Blocked / Unreachable"
@@ -2700,7 +2742,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
             "Total Blog Archive": total_blog_urls_seen,
             f"New Blogs ({lookback_days}d)": dated_new_cnt,
             "Velocity (Posts/Mo)": vel_mo,
-            f"New Commercial Pages ({lookback_days}d)": len(found_comm),
+            f"New Commercial Pages ({lookback_days}d)": true_comm_cnt,
             "Latest Blog Date": latest_blog_date or "—",
             "Has lastmod?": "Yes" if saw_any_lastmod else ("No" if parsed_any else "—"),
             "Child Sitemaps": len(child_sitemaps_all),
@@ -2725,7 +2767,8 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
     if not all_blogs:
         return pd.DataFrame(), sitemap_df, commercial_df, notes
 
-    out_df = pd.DataFrame(all_blogs).drop_duplicates(subset=["Blog URL"]).sort_values("Published", ascending=False).head(50).reset_index(drop=True)
+    _raw_b = pd.DataFrame(all_blogs).drop_duplicates(subset=["Blog URL"]).sort_values("Published", ascending=False)
+    out_df = _raw_b.groupby("Competitor", group_keys=False).head(10).sort_values("Published", ascending=False).head(60).reset_index(drop=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         meta_results = list(ex.map(lambda p: _scrape_blog_metadata(p[0], p[1]), zip(out_df["Blog URL"], out_df["slug"])))
 
@@ -2755,8 +2798,13 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
     if not out_df.empty:
         out_df["Vertical"] = out_df.apply(lambda r: classify_sector(f"{r['Blog Headline']} {r['Main Target Keywords']} {r['slug']}"), axis=1)
         out_df["Funnel"] = out_df.apply(lambda r: classify_single_query_funnel(f"{r['Blog Headline']} {r['Main Target Keywords']}")[0], axis=1)
+        _pr_award_re = re.compile(r"\b(?:named a finalist|award|awards|great place to work|celebrates|opens new office|new ceo|appoints|announces partnership|csr initiative|charity|volunteer)\b", re.I)
         out_df["is_b2b_relevant"] = out_df.apply(
-            lambda r: is_relevant_to_connext(f"{r['Blog Headline']} {r['Main Target Keywords']}", strict=True), axis=1
+            lambda r: bool(
+                is_relevant_to_connext(f"{r['Blog Headline']} {r['Main Target Keywords']}", strict=True)
+                and not _pr_award_re.search(str(r["Blog Headline"]))
+            ),
+            axis=1,
         )
         out_df = out_df.sort_values("Published", ascending=False).reset_index(drop=True)
 
@@ -2902,11 +2950,92 @@ def fetch_free_google_trends_b2b(seed_queries: tuple[str, ...], geo: str = "US",
     return pd.DataFrame(interest_rows), (pd.DataFrame(rising_rows).drop_duplicates(subset=["Rising B2B Query"]).reset_index(drop=True) if rising_rows else pd.DataFrame()), notes
 
 
+@st.cache_data(ttl=604800, show_spinner=False)
+def fetch_serpapi_google_trends_b2b(api_key: str, seed_queries: tuple[str, ...], geo: str = "US", timeframe: str = "today 1-m", strict_b2b: bool = True):
+    """Reliable SerpApi Google Trends fallback (1 credit for 5-topic TIMESERIES + 1 credit for lead RELATED_QUERIES, cached 7 days)."""
+    interest_rows, rising_rows, notes = [], [], []
+    if not api_key or not seed_queries:
+        return pd.DataFrame(), pd.DataFrame(), notes
+    batch_kws = list(seed_queries[:5])
+    try:
+        ts_data = _serpapi_get(
+            {
+                "engine": "google_trends",
+                "q": ",".join(batch_kws),
+                "geo": geo,
+                "date": timeframe,
+                "data_type": "TIMESERIES",
+                "hl": "en",
+            },
+            api_key,
+        )
+        if "error" in ts_data:
+            notes.append(f"SerpApi Google Trends error: {ts_data['error']}")
+        else:
+            timeline = (ts_data.get("interest_over_time") or {}).get("timeline_data") or []
+            for pt in timeline:
+                ts_raw = pt.get("timestamp")
+                if ts_raw and str(ts_raw).isdigit():
+                    dt_val = datetime.fromtimestamp(int(ts_raw), tz=timezone.utc).replace(tzinfo=None)
+                else:
+                    dt_val = pd.to_datetime(str(pt.get("date", "")).split("–")[0].strip(), errors="coerce")
+                if pd.isna(dt_val):
+                    continue
+                for v in (pt.get("values") or []):
+                    kw_name = str(v.get("query") or "").strip().lower()
+                    score = int(v.get("extracted_value") or 0)
+                    if kw_name:
+                        interest_rows.append({"date": dt_val, "keyword": kw_name, "interest_score": score})
+            if interest_rows:
+                notes.append("Relative Interest loaded via SerpApi Google Trends (cached 7 days)")
+    except Exception as exc:
+        notes.append(f"SerpApi Google Trends error: {exc}")
+
+    try:
+        rq_data = _serpapi_get(
+            {
+                "engine": "google_trends",
+                "q": batch_kws[0],
+                "geo": geo,
+                "date": timeframe,
+                "data_type": "RELATED_QUERIES",
+                "hl": "en",
+            },
+            api_key,
+        )
+        rising_list = (rq_data.get("related_queries") or {}).get("rising") or []
+        for item in rising_list[:15]:
+            rq_clean = str(item.get("query") or "").lower().strip()
+            if rq_clean and not STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and is_relevant_to_connext(rq_clean, strict=strict_b2b):
+                rising_rows.append({
+                    "Seed Topic": batch_kws[0],
+                    "Rising B2B Query": rq_clean,
+                    "Surge": str(item.get("value") or "Rising"),
+                })
+    except Exception:
+        pass
+
+    iot_df = pd.DataFrame(interest_rows)
+    ris_df = pd.DataFrame(rising_rows).drop_duplicates(subset=["Rising B2B Query"]).reset_index(drop=True) if rising_rows else pd.DataFrame()
+    return iot_df, ris_df, notes
+
+
+NEWS_SPAM_SOURCE_RE = re.compile(
+    r"(?:yespress\.io|ein\s*presswire|openpr|issuewire|prlog|abnewswire|digital\s*journal|marketersmedia|accesswire|globenewswire|newswire|prweb|king\s*newswire|24-7pressrelease|briefingwire|whatech)",
+    re.I,
+)
+NEWS_SPAM_HEADLINE_RE = re.compile(
+    r"(?:\s+-\s+(?:founder\s+and\s+(?:former\s+)?ceo|custom\s+(?:software|mobile\s+app)|enterprise\s+systems\s+that\s+connect)|\bmarket\s+size\s+(?:worth|to\s+reach|forecast|projected)\b)",
+    re.I,
+)
+
+
 @st.cache_data(ttl=21600, show_spinner=False)
-def fetch_b2b_industry_trending_feed(vertical_key: str) -> pd.DataFrame:
+def fetch_b2b_industry_trending_feed(vertical_key: str, hide_pr_spam: bool = True) -> pd.DataFrame:
     query = INDUSTRY_NEWS_FEEDS.get(vertical_key, INDUSTRY_NEWS_FEEDS["All B2B Outsourcing & Staffing"])
     url = f"https://news.google.com/rss/search?q={urllib.parse.quote(query, safe='')}&hl=en-US&gl=US&ceid=US:en"
     rows = []
+    seen_titles = set()
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=10) as resp:
             root = ET.fromstring(resp.read())
@@ -2914,19 +3043,64 @@ def fetch_b2b_industry_trending_feed(vertical_key: str) -> pd.DataFrame:
             raw_title = (item.findtext("title") or "").strip()
             clean_title = raw_title.rsplit(" - ", 1)[0].strip() if " - " in raw_title else raw_title
             src_el = item.find("source")
-            if clean_title:
-                rows.append({
-                    "Date": (item.findtext("pubDate") or "").strip()[:16],
-                    "Trending B2B Headline": clean_title,
-                    "Vertical": classify_sector(clean_title),
-                    "Source": src_el.text.strip() if src_el is not None and src_el.text else "Industry News",
-                    "Article Link": (item.findtext("link") or "").strip(),
-                })
-            if len(rows) >= 20:
+            src_name = src_el.text.strip() if (src_el is not None and src_el.text) else "Industry News"
+            if not clean_title:
+                continue
+            t_key = clean_title.lower()
+            if t_key in seen_titles:
+                continue
+            if hide_pr_spam and (NEWS_SPAM_SOURCE_RE.search(src_name) or NEWS_SPAM_HEADLINE_RE.search(clean_title)):
+                continue
+            seen_titles.add(t_key)
+            raw_pub = (item.findtext("pubDate") or "").strip()
+            dt_parsed = pd.to_datetime(raw_pub, errors="coerce", utc=True)
+            date_iso = dt_parsed.strftime("%Y-%m-%d") if pd.notna(dt_parsed) else raw_pub[:16]
+            sort_ts = int(dt_parsed.timestamp()) if pd.notna(dt_parsed) else 0
+            rows.append({
+                "_sort_ts": sort_ts,
+                "Date": date_iso,
+                "Trending B2B Headline": clean_title,
+                "Vertical": classify_sector(clean_title),
+                "Source": src_name,
+                "Article Link": (item.findtext("link") or "").strip(),
+            })
+            if len(rows) >= 25:
                 break
     except Exception:
         pass
-    return pd.DataFrame(rows)
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows).sort_values("_sort_ts", ascending=False).drop(columns=["_sort_ts"]).reset_index(drop=True)
+
+
+BING_SNIPPET_NOISE_RE = re.compile(
+    r"(?:^read\s+more\s+about\b|\bconne(?:x|xt)?$)",
+    re.I,
+)
+
+AUTOCOMPLETE_EXTRA_NOISE_RE = re.compile(
+    r"\b(?:hiring|no\s+experience|working\s+students?|fresh\s+grad\w*|entry\s+level|"
+    r"accepts?\s+(?:working|no\s+experience|fresh|shs|high\s+school)|"
+    r"how\s+to\s+(?:start|register|open|build)\s+a\s+bpo\s+company|"
+    r"reddit|quora|wikipedia|meaning|definition|list\s+of\s+bpo)\b",
+    re.I,
+)
+
+
+def _extract_core_b2b_seed(seed_topic: str) -> str:
+    """Shortens 4+ word topics (e.g. 'offshore staffing for us companies') into a clean 2–3 word core phrase for Autocomplete & Reddit."""
+    s = re.sub(
+        r"\b(?:for\s+us\s+companies|for\s+small\s+businesses?|in\s+the\s+philippines|in\s+philippines|"
+        r"in\s+colombia|in\s+mexico|in\s+india|services|solutions|companies|agencies|providers?|firms?)\b",
+        "",
+        str(seed_topic or "").lower(),
+        flags=re.I,
+    )
+    tokens = [t for t in re.findall(r"[a-z0-9\-]+", s) if len(t) > 1]
+    if len(tokens) >= 2:
+        return " ".join(tokens[:3])
+    orig_tokens = [t for t in re.findall(r"[a-z0-9\-]+", str(seed_topic or "").lower()) if len(t) > 1]
+    return " ".join(orig_tokens[:2]) if len(orig_tokens) >= 2 else str(seed_topic or "").strip().lower()
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -2947,7 +3121,7 @@ def fetch_free_bing_webmaster_queries(api_key: str, site_url: str, brand_regex: 
             continue
         dt = datetime.fromtimestamp(int(m.group(1)) / 1000.0, tz=timezone.utc).replace(tzinfo=None)
         q_clean = str(item.get("Query") or "").lower().strip()
-        if not q_clean or (brand_pat and brand_pat.search(q_clean)):
+        if not q_clean or (brand_pat and brand_pat.search(q_clean)) or BING_SNIPPET_NOISE_RE.search(q_clean):
             continue
         if STRICT_NON_INDUSTRY_REGEX.search(q_clean) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(q_clean):
             continue
@@ -2979,45 +3153,108 @@ def fetch_free_bing_webmaster_queries(api_key: str, site_url: str, brand_regex: 
     else:
         agg["growth_pct"] = 0
     agg["vertical"] = agg["query"].apply(classify_sector)
+    agg["funnel"] = agg["query"].apply(lambda q: classify_single_query_funnel(q)[0])
     agg["bing_rank_label"] = agg["bing_rank"].apply(human_rank_label)
     return agg.sort_values(["bing_impr_recent", "growth_pct"], ascending=False).reset_index(drop=True), f"Synced {len(agg):,} B2B Bing queries"
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_free_google_and_bing_suggestions(seed_topic: str, strict_b2b: bool = True) -> pd.DataFrame:
+def fetch_free_google_and_bing_suggestions(seed_topic: str, strict_b2b: bool = True, exclude_local_ph: bool = True) -> tuple[pd.DataFrame, str]:
     rows, seen = [], set()
-    for q_str in [seed_topic, f"how to {seed_topic}", f"cost of {seed_topic}", f"best {seed_topic}", f"{seed_topic} vs ", f"{seed_topic} pricing"]:
-        try:
-            url = f"https://suggestqueries.google.com/complete/search?client=firefox&hl=en&gl=us&q={urllib.parse.quote(q_str)}"
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=6) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            if isinstance(data, list) and len(data) >= 2:
-                for s in data[1]:
-                    sc = str(s).lower().strip()
-                    if sc and sc not in seen and not STRICT_NON_INDUSTRY_REGEX.search(sc) and is_relevant_to_connext(sc, strict=strict_b2b):
+    clean_seed = str(seed_topic or "").strip().lower()
+    core_seed = _extract_core_b2b_seed(clean_seed)
+    used_seed_note = clean_seed
+
+    def _classify_sugg_intent(q_str: str) -> str:
+        if AIO_COST_RE.search(q_str):
+            return "Pricing / Cost"
+        if AIO_COMPARISON_RE.search(q_str):
+            return "Comparison / Best-Of"
+        if AIO_QUESTION_RE.search(q_str):
+            return "Question / AEO"
+        return "Commercial / Buyer"
+
+    def _run_batch(base_q: str):
+        prefixes = [base_q, f"how to {base_q}", f"cost of {base_q}", f"best {base_q}", f"{base_q} vs ", f"{base_q} pricing", f"{base_q} for "]
+        for q_str in prefixes:
+            try:
+                url = f"https://suggestqueries.google.com/complete/search?client=firefox&hl=en&gl=us&q={urllib.parse.quote(q_str)}"
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=6) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                if isinstance(data, list) and len(data) >= 2:
+                    for s in data[1]:
+                        sc = str(s).lower().strip()
+                        if not sc or sc in seen:
+                            continue
+                        if STRICT_NON_INDUSTRY_REGEX.search(sc) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(sc):
+                            continue
+                        if AUTOCOMPLETE_EXTRA_NOISE_RE.search(sc):
+                            continue
+                        if exclude_local_ph and LOCAL_PH_AND_STUDENT_REGEX.search(sc):
+                            continue
+                        if not is_relevant_to_connext(sc, strict=strict_b2b):
+                            continue
                         seen.add(sc)
-                        rows.append({"Search Suggestion": sc, "Engine": "Google", "Intent": "Commercial / Pricing" if COMMERCIAL_MODIFIERS.search(sc) else "Question / Guide"})
-        except Exception:
-            continue
-    try:
-        with urllib.request.urlopen(urllib.request.Request(f"https://api.bing.com/osjson.aspx?query={urllib.parse.quote(seed_topic)}", headers={"User-Agent": "Mozilla/5.0"}), timeout=6) as resp:
-            b_data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-        if isinstance(b_data, list) and len(b_data) >= 2:
-            for s in b_data[1]:
-                sc = str(s).lower().strip()
-                if sc and sc not in seen and not STRICT_NON_INDUSTRY_REGEX.search(sc) and is_relevant_to_connext(sc, strict=strict_b2b):
-                    seen.add(sc)
-                    rows.append({"Search Suggestion": sc, "Engine": "Bing", "Intent": "Commercial / Pricing" if COMMERCIAL_MODIFIERS.search(sc) else "Question / Guide"})
-    except Exception:
-        pass
-    return pd.DataFrame(rows)
+                        f_stage, _ = classify_single_query_funnel(sc)
+                        rows.append({
+                            "Search Suggestion": sc,
+                            "Engine": "Google",
+                            "Intent": _classify_sugg_intent(sc),
+                            "Funnel": f_stage.split(" — ")[0],
+                        })
+            except Exception:
+                continue
+        for b_q in (base_q, f"how to {base_q}", f"{base_q} cost"):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(f"https://api.bing.com/osjson.aspx?query={urllib.parse.quote(b_q)}", headers={"User-Agent": "Mozilla/5.0"}), timeout=6) as resp:
+                    b_data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+                if isinstance(b_data, list) and len(b_data) >= 2:
+                    for s in b_data[1]:
+                        sc = str(s).lower().strip()
+                        if not sc or sc in seen:
+                            continue
+                        if STRICT_NON_INDUSTRY_REGEX.search(sc) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(sc):
+                            continue
+                        if AUTOCOMPLETE_EXTRA_NOISE_RE.search(sc):
+                            continue
+                        if exclude_local_ph and LOCAL_PH_AND_STUDENT_REGEX.search(sc):
+                            continue
+                        if not is_relevant_to_connext(sc, strict=strict_b2b):
+                            continue
+                        seen.add(sc)
+                        f_stage, _ = classify_single_query_funnel(sc)
+                        rows.append({
+                            "Search Suggestion": sc,
+                            "Engine": "Bing",
+                            "Intent": _classify_sugg_intent(sc),
+                            "Funnel": f_stage.split(" — ")[0],
+                        })
+            except Exception:
+                continue
+
+    _run_batch(clean_seed)
+    if len(rows) < 6 and core_seed and core_seed != clean_seed:
+        _run_batch(core_seed)
+        used_seed_note = f"{clean_seed} (auto-broadened to '{core_seed}')"
+
+    return pd.DataFrame(rows), used_seed_note
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def fetch_free_reddit_b2b_discussions(seed_topic: str) -> pd.DataFrame:
+def fetch_free_reddit_b2b_discussions(seed_topic: str, serpapi_key: str = "") -> tuple[pd.DataFrame, str]:
+    """3-tier $0 Reddit B2B pain-point fetcher (old.reddit JSON → Reddit Atom RSS → PullPush public archive) + optional SerpApi fallback."""
+    core_q = _extract_core_b2b_seed(seed_topic)
+    has_bpo_word = bool(re.search(r"\b(outsourc\w*|offshor\w*|nearshor\w*|bpo|staffing|virtual assistant)\b", core_q, re.I))
+    reddit_q = core_q if has_bpo_word else f"{core_q} outsourcing"
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "application/json, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+    }
+
+    # Tier 1: old.reddit.com JSON
     try:
-        url = f"https://www.reddit.com/search.json?q={urllib.parse.quote(f'{seed_topic} outsourcing OR offshore OR agency')}&sort=relevance&t=year&limit=10"
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ConnextTrendRadar/4.3"}), timeout=10) as resp:
+        u1 = f"https://old.reddit.com/search.json?q={urllib.parse.quote(reddit_q)}&sort=relevance&t=year&limit=15"
+        with urllib.request.urlopen(urllib.request.Request(u1, headers=headers), timeout=9) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="ignore"))
         rows = []
         for child in (data.get("data") or {}).get("children", []):
@@ -3025,14 +3262,96 @@ def fetch_free_reddit_b2b_discussions(seed_topic: str) -> pd.DataFrame:
             title = str(p.get("title") or "").strip()
             if title:
                 rows.append({
-                    "Community": f"r/{p.get('subreddit', '')}", "Buyer Question / Discussion": title,
+                    "Community": f"r/{p.get('subreddit', '')}",
+                    "Buyer Question / Discussion": title,
                     "Comments": int(p.get("num_comments") or 0),
                     "Date": datetime.fromtimestamp(float(p.get("created_utc") or 0), tz=timezone.utc).strftime("%Y-%m-%d"),
                     "Thread": f"https://www.reddit.com{p.get('permalink', '')}",
                 })
-        return pd.DataFrame(rows).sort_values("Comments", ascending=False).reset_index(drop=True) if rows else pd.DataFrame()
+        if rows:
+            return pd.DataFrame(rows).sort_values("Comments", ascending=False).head(12).reset_index(drop=True), f"Live Reddit JSON ('{reddit_q}')"
     except Exception:
-        return pd.DataFrame()
+        pass
+
+    # Tier 2: Reddit Atom RSS (often accessible when JSON endpoint rate-limits cloud IPs)
+    try:
+        u2 = f"https://www.reddit.com/search.rss?q={urllib.parse.quote(reddit_q)}&sort=relevance&t=year"
+        with urllib.request.urlopen(urllib.request.Request(u2, headers=headers), timeout=9) as resp:
+            root = ET.fromstring(resp.read())
+        rows = []
+        for entry in root.iter():
+            if not entry.tag.endswith("entry"):
+                continue
+            title_txt, link_href, upd_txt, sub_txt = "", "", "", "reddit"
+            for ch in entry:
+                if ch.tag.endswith("title") and ch.text:
+                    title_txt = html.unescape(ch.text.strip())
+                elif ch.tag.endswith("link") and ch.attrib.get("href"):
+                    link_href = ch.attrib["href"].strip()
+                elif ch.tag.endswith("updated") and ch.text:
+                    upd_txt = ch.text.strip()[:10]
+                elif ch.tag.endswith("category") and ch.attrib.get("term"):
+                    sub_txt = f"r/{ch.attrib['term']}"
+            if title_txt and link_href:
+                rows.append({
+                    "Community": sub_txt,
+                    "Buyer Question / Discussion": title_txt,
+                    "Comments": 0,
+                    "Date": upd_txt or "—",
+                    "Thread": link_href,
+                })
+            if len(rows) >= 12:
+                break
+        if rows:
+            return pd.DataFrame(rows), f"Live Reddit RSS ('{reddit_q}')"
+    except Exception:
+        pass
+
+    # Tier 3: PullPush Public Reddit Archive API ($0, cloud-IP friendly)
+    try:
+        u3 = f"https://api.pullpush.io/reddit/search/submission/?q={urllib.parse.quote(reddit_q)}&size=15&sort=desc&sort_type=num_comments"
+        with urllib.request.urlopen(urllib.request.Request(u3, headers={"User-Agent": "ConnextSEOSuite/5.0"}), timeout=10) as resp:
+            pp_data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        rows = []
+        for p in (pp_data.get("data") or []):
+            title = str(p.get("title") or "").strip()
+            perm = str(p.get("permalink") or "").strip()
+            if title and perm:
+                rows.append({
+                    "Community": f"r/{p.get('subreddit', '')}",
+                    "Buyer Question / Discussion": title,
+                    "Comments": int(p.get("num_comments") or 0),
+                    "Date": datetime.fromtimestamp(float(p.get("created_utc") or 0), tz=timezone.utc).strftime("%Y-%m-%d"),
+                    "Thread": f"https://www.reddit.com{perm}",
+                })
+        if rows:
+            return pd.DataFrame(rows).sort_values("Comments", ascending=False).head(12).reset_index(drop=True), f"Reddit Public Archive ('{reddit_q}')"
+    except Exception:
+        pass
+
+    # Tier 4: Optional SerpApi live site:reddit.com fallback (1 credit when explicitly opted in)
+    if serpapi_key:
+        try:
+            sdata = _serpapi_get({"engine": "google", "q": f'site:reddit.com {reddit_q}', "location": "United States", "hl": "en", "gl": "us", "num": 10}, serpapi_key)
+            rows = []
+            for res in (sdata.get("organic_results") or []):
+                link = str(res.get("link") or "")
+                title = str(res.get("title") or "").strip()
+                if "reddit.com/r/" in link and title:
+                    m_sub = re.search(r"reddit\.com/(r/[^/]+)", link, re.I)
+                    rows.append({
+                        "Community": m_sub.group(1) if m_sub else "r/reddit",
+                        "Buyer Question / Discussion": re.sub(r"\s*:\s*r/\w+$", "", title),
+                        "Comments": 0,
+                        "Date": str(res.get("date") or "—")[:12],
+                        "Thread": link,
+                    })
+            if rows:
+                return pd.DataFrame(rows).head(10), f"Live Google → Reddit Search ('{reddit_q}' • 1 SerpApi credit)"
+        except Exception:
+            pass
+
+    return pd.DataFrame(), f"Reddit rate-limited on cloud IP for '{reddit_q}' — use 'Open Live on Reddit ↗' or enable 1-credit SerpApi fallback."
 
 
 # ==============================================================================
@@ -3205,18 +3524,33 @@ def analyze_trends_and_decay(
         )
         if is_decaying:
             gsc_url_d = top_page_map.get(topic) or prior_page_map.get(topic, "")
+            d_page_type = classify_page_role(url_to_path(gsc_url_d), live_set) if gsc_url_d else "Unknown"
+            if avg_pos_now <= 0:
+                d_rank_chg = "Lost"
+            elif rank_slip > 0:
+                d_rank_chg = f"▼ {rank_slip:.1f}"
+            elif rank_slip < 0:
+                d_rank_chg = f"▲ {abs(rank_slip):.1f}"
+            else:
+                d_rank_chg = "0.0"
+            if d_page_type == "Archived / Historical URL":
+                d_rec_act = "Verify 301 redirect → live Webflow page (old URL dropping)"
+            elif avg_pos_prior <= 10.0:
+                d_rec_act = "Update H1/H2s, refresh stats & add internal links"
+            else:
+                d_rec_act = "Expand page depth & add supporting blog links"
             decay_results.append({
                 "Topic": topic,
                 "Vertical": classify_sector(f"{topic} {gsc_url_d}"),
-                "Page Type": classify_page_role(url_to_path(gsc_url_d), live_set) if gsc_url_d else "Unknown",
+                "Page Type": d_page_type,
                 "7d Impr.": imp_7d,
                 "7d Clicks": clicks_7d,
                 "Impr. Change": fmt_signed_pct(drop_pct_7d),
                 "Prior Rank": f"#{avg_pos_prior:.1f}",
                 "Current Rank": f"#{avg_pos_now:.1f}" if avg_pos_now > 0 else "Dropped",
-                "Rank Change": f"{rank_slip:+.1f}" if avg_pos_now > 0 else "Lost",
+                "Rank Change": d_rank_chg,
                 "Affected Page": gsc_url_d,
-                "Recommended Refresh": "Update H1/H2s, refresh stats & add internal links" if avg_pos_prior <= 10.0 else "Expand page depth & add supporting blog links",
+                "Recommended Refresh": d_rec_act,
             })
             continue
 
@@ -3234,7 +3568,21 @@ def analyze_trends_and_decay(
         sig_pages = int(significant_page_cnt_map.get(topic, 1))
         gsc_url = top_page_map.get(topic) or prior_page_map.get(topic, "")
         gsc_role = classify_page_role(url_to_path(gsc_url), live_set) if gsc_url else "Not Ranking"
-        sector = classify_sector(f"{joined_q} {gsc_url}")
+        _t_sec = classify_sector(topic)
+        if _t_sec != "General B2B Outsourcing & Staffing":
+            sector = _t_sec
+        else:
+            _u_sec = classify_sector(gsc_url)
+            if _u_sec != "General B2B Outsourcing & Staffing":
+                sector = _u_sec
+            else:
+                _sec_w = {}
+                for _q_txt, _q_imp in q_imp_pairs:
+                    _qs = classify_sector(_q_txt)
+                    _sec_w[_qs] = _sec_w.get(_qs, 0) + int(_q_imp)
+                _tot_sw = sum(_sec_w.values()) or 1
+                _best_qs, _best_qw = max(_sec_w.items(), key=lambda kv: kv[1])
+                sector = _best_qs if (_best_qs != "General B2B Outsourcing & Staffing" and (_best_qw / _tot_sw) >= 0.45) else "General B2B Outsourcing & Staffing"
         site_chk = check_topic_against_sitemap(
             topic, joined_q, sector, live_set, live_df, live_vec, live_mat,
             gsc_live_entries=live_gsc_entries_by_topic.get(topic, []),
@@ -3490,6 +3838,8 @@ def analyze_ai_overview_and_new_queries(
         return "Old / Recurring"
 
     merged["novelty"] = merged.apply(_novelty_label, axis=1)
+    _synth_re = re.compile(r"(?:\babout\s*me\s*:|\baudience\s*:|\bicp\s*description\s*:|\bpersona\s*:|\bquestion\s*:|\bprompt\s*:|series\s*a,\s*b)", re.I)
+    merged["is_synthetic_prompt"] = (merged["word_count"] >= 25) | merged["query"].str.contains(_synth_re, na=False)
     merged["is_brand_new"] = merged["prior_impr"] == 0
     merged["is_zero_click_aio"] = (merged["avg_pos"] > 0) & (merged["avg_pos"] <= 12.0) & (merged["recent_impr"] >= 10) & (merged["ctr_%"] < 2.0)
 
@@ -3608,34 +3958,49 @@ def cluster_ai_topics_weekly(
     return groups_df, work
 
 
+def _clean_topic_subject(topic: str) -> str:
+    t = str(topic or "").strip().rstrip("?!. ")
+    subj = re.sub(
+        r"^(?:what\s+trends\s+are\s+shaping\s+the\s+future\s+of|what\s+is\s+the\s+best|what\s+are\s+the\s+best|"
+        r"what\s+is|what\s+are|what's\s+the\s+best|how\s+to\s+choose|how\s+to\s+find|how\s+to|how\s+do\s+companies|"
+        r"how\s+does|why\s+outsource|why\s+do|which\s+companies\s+offer|which|are\s+there\s+risks\s+in\s+relying\s+on|can\s+you)\s+",
+        "",
+        t,
+        flags=re.I,
+    ).strip(" ?!.,:-")
+    return subj if len(subj) >= 4 else t
+
+
 def build_local_aeo_blueprint(topic: str, sector: str, funnel: str, queries_list: list[str], target_service_url: str, missing_gaps: str) -> str:
-    """Instant $0 AEO & Query Fan-Out Blueprint built strictly from real weekly GSC questions."""
-    top_qs = [q.strip() for q in queries_list[:8] if q.strip()]
+    """Instant $0 AEO & Query Fan-Out Blueprint built strictly from real weekly GSC questions (clean grammar)."""
+    clean_subj = _clean_topic_subject(topic)
+    subj_title = clean_subj.title()
+    top_qs = [q.strip().rstrip("?") for q in queries_list[:8] if q.strip()]
     h2_lines = "\n".join(
-        f"  - H2: **{q[0].upper() + q[1:] + ('?' if AIO_QUESTION_RE.search(q) and not q.endswith('?') else '')}**"
+        f"  - H2: **{q[0].upper() + q[1:] + ('?' if AIO_QUESTION_RE.search(q) else '')}**"
         for q in top_qs[:6]
     )
     gap_list = [g.strip() for g in str(missing_gaps).split(",") if g.strip() and g.strip() != "Full Fan-Out Covered"]
     fanout_prompts = []
     if "Pricing, Cost & ROI" in gap_list:
-        fanout_prompts.append(f"How much does {topic} cost compared to US in-house hiring?")
+        fanout_prompts.append(f"How much does {clean_subj} cost compared to US in-house hiring?")
     if "Comparison / Best-Of" in gap_list:
-        fanout_prompts.append(f"Co-managed {topic} vs. traditional BPO outsourcing: what is the difference?")
+        fanout_prompts.append(f"Co-managed {clean_subj} vs. traditional BPO outsourcing: what is the difference?")
     if "Process & Compliance" in gap_list:
-        fanout_prompts.append(f"How does Connext Global handle onboarding, SOC 2 / HIPAA compliance, and retention for {topic}?")
+        fanout_prompts.append(f"How does Connext Global handle onboarding, SOC 2 / HIPAA compliance, and retention for {clean_subj}?")
     if "Direct Question" in gap_list or not fanout_prompts:
-        fanout_prompts.append(f"What results and timeline should US businesses expect when scaling {topic}?")
+        fanout_prompts.append(f"What results and timeline should US businesses expect when scaling {clean_subj}?")
     fanout_md = "\n".join(f"  - `{fp}`" for fp in fanout_prompts)
 
-    return f"""### Instant AI Overview & Query Fan-Out Blueprint: `{topic.title()}`
-- **Vertical & Funnel:** {sector} • {funnel}
+    return f"""#### :material/auto_stories: Instant AI Overview & Query Fan-Out Blueprint
+- **Focus Subject:** **{subj_title}** ({sector} • {funnel})
 - **45-Word Citation-Ready Opening Block (Place Directly Under H1):**
-  > **{topic.title()}** enables US companies to build dedicated, co-managed offshore teams tailored to their existing workflows, tools, and compliance requirements. With Connext Global, organizations cut staffing overhead while retaining full operational control over hiring, training, and daily KPIs—supported by local HR, IT, and retention infrastructure.
+  > **For {clean_subj}**, US companies increasingly choose co-managed offshore and nearshore teams built around their existing workflows, tools, and compliance standards. With Connext Global, organizations lower staffing overhead while keeping full operational control over hiring, training, and daily KPIs—backed by local HR, IT, and retention support.
 - **Real Weekly GSC Questions & Long-Tail H2s to Answer Directly:**
 {h2_lines}
 - **Recommended Query Fan-Out Sub-Questions (Capture AI Mode Follow-Ups):**
 {fanout_md}
-- **Commercial Conversion Link:** Anchor `{topic}` inside the first 250 words pointing to `{target_service_url}`."""
+- **Commercial Conversion Link:** Anchor `{clean_subj}` inside the first 250 words pointing to `{target_service_url}`."""
 
 
 def resolve_gemini_api_key() -> tuple[str, str]:
@@ -4094,7 +4459,8 @@ def build_content_tables(trends_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
                 "Subheadings / Queries to Cover": r["top_rising_queries"],
             })
         elif "Blog" in r["closest_existing_role"] or r["closest_existing_role"] in {"Case Study", "White Paper", "One-Pager", "E-Book"}:
-            prio = "P1 — Quick Win (Rank #4–#15)" if r["is_striking_distance"] else "P2 — Keep Fresh"
+            _bpos = float(r.get("connext_org_pos", 0.0))
+            prio = "P1 — Quick Win (#4–#15)" if r["is_striking_distance"] else ("P3 — Defend Top 3" if (0 < _bpos <= 3.5) else "P2 — Boost Rank (Page 2+)")
             blog_updates.append({
                 "Priority": prio,
                 "Topic": r["topic"],
@@ -4107,7 +4473,8 @@ def build_content_tables(trends_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
                 "How to Improve This Blog": f"Add H2s for ({q_preview}), add FAQ schema & link to Service Page.",
             })
         else:
-            prio = "P1 — Quick Win (Rank #4–#15)" if r["is_striking_distance"] else "P2 — Defend Rank"
+            _spos = float(r.get("connext_org_pos", 0.0))
+            prio = "P1 — Quick Win (#4–#15)" if r["is_striking_distance"] else ("P3 — Defend Top 3" if (0 < _spos <= 3.5) else "P2 — Boost Visibility (Page 2+)")
             service_updates.append({
                 "Priority": prio,
                 "Topic": r["topic"],
@@ -4119,9 +4486,9 @@ def build_content_tables(trends_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
                 "Optimization Note": f"Add FAQPage JSON-LD schema & answer rising buyer queries ({q_preview}).",
             })
 
-    new_df = pd.DataFrame(new_ideas).sort_values("7d Impr.", ascending=False).reset_index(drop=True) if new_ideas else pd.DataFrame()
-    blog_df = pd.DataFrame(blog_updates).sort_values("7d Impr.", ascending=False).reset_index(drop=True) if blog_updates else pd.DataFrame()
-    svc_df = pd.DataFrame(service_updates).sort_values("7d Impr.", ascending=False).reset_index(drop=True) if service_updates else pd.DataFrame()
+    new_df = pd.DataFrame(new_ideas).sort_values(["Priority", "7d Impr."], ascending=[True, False]).reset_index(drop=True) if new_ideas else pd.DataFrame()
+    blog_df = pd.DataFrame(blog_updates).sort_values(["Priority", "7d Impr."], ascending=[True, False]).reset_index(drop=True) if blog_updates else pd.DataFrame()
+    svc_df = pd.DataFrame(service_updates).sort_values(["Priority", "7d Impr."], ascending=[True, False]).reset_index(drop=True) if service_updates else pd.DataFrame()
     return new_df, blog_df, svc_df
 
 
@@ -4544,7 +4911,12 @@ if not f_ai_weekly_preview.empty:
             )
         ]
 brand_new_ai_badge = int(
-    ((f_ai_weekly_preview["is_brand_new"]) & (f_ai_weekly_preview["aio_score"] >= 35)).sum()
+    (
+        (f_ai_weekly_preview["is_brand_new"])
+        & (f_ai_weekly_preview["aio_score"] >= 35)
+        & (f_ai_weekly_preview["word_count"] >= 4)
+        & (~f_ai_weekly_preview["is_synthetic_prompt"])
+    ).sum()
 ) if not f_ai_weekly_preview.empty else 0
 weighted_rank_kpi = compute_weighted_avg_rank(f_trends)
 
@@ -4673,7 +5045,7 @@ if active_module == "overview":
                     mode="lines", line=dict(color=CNXT_COLORS["sun"], width=2.2, shape="spline"),
                     fill="tozeroy", fillcolor="rgba(229, 139, 37, 0.08)",
                 ))
-                fig_bnb.update_layout(margin=dict(l=6, r=8, t=8, b=36), yaxis_title="Daily Impressions")
+                fig_bnb.update_layout(margin=dict(l=6, r=8, t=8, b=48), yaxis_title="Daily Impressions", xaxis=dict(tickformat="%b %d"))
                 st.plotly_chart(style_plotly_light(fig_bnb, height=270, legend_bottom=True, unified_hover=True), use_container_width=True)
 
         with h_c2:
@@ -4700,17 +5072,20 @@ if active_module == "overview":
                     custom_data=["google_rank_label", "clicks_7d", "funnel", "signed_growth"],
                     labels={"impressions_7d": "7-Day Impressions", "topic": "", "team_action": ""},
                 )
-                fig_t.update_traces(textposition="outside", hovertemplate="<b>%{y}</b><br>7d Impr: <b>%{x:,}</b><br>7d Clicks: <b>%{customdata[1]:,}</b><br>Surge: <b>%{customdata[3]}</b><br>Rank: <b>%{customdata[0]}</b><br>Funnel: %{customdata[2]}<extra></extra>")
-                fig_t.update_layout(margin=dict(l=5, r=62, t=8, b=42), yaxis=dict(autorange="reversed"))
+                fig_t.update_traces(textposition="outside", cliponaxis=False, hovertemplate="<b>%{y}</b><br>7d Impr: <b>%{x:,}</b><br>7d Clicks: <b>%{customdata[1]:,}</b><br>Surge: <b>%{customdata[3]}</b><br>Rank: <b>%{customdata[0]}</b><br>Funnel: %{customdata[2]}<extra></extra>")
+                _max_t = float(top_bar_df["impressions_7d"].max()) if not top_bar_df.empty else 100.0
+                fig_t.update_layout(margin=dict(l=5, r=85, t=8, b=46), yaxis=dict(autorange="reversed"), xaxis=dict(range=[0, _max_t * 1.24]))
                 st.plotly_chart(style_plotly_light(fig_t, height=345, legend_bottom=True), use_container_width=True)
 
         with c2:
             with st.container(border=True):
                 st.markdown("#### :material/business_center: 7-Day Impressions by Business Vertical")
                 sec_df = vdf.groupby("sector", as_index=False).agg(topics=("topic", "count"), impr=("impressions_7d", "sum")).sort_values("impr", ascending=True)
-                fig_s = px.bar(sec_df, x="impr", y="sector", orientation="h", text="topics", color_discrete_sequence=[CNXT_COLORS["twilight"]], labels={"impr": "7-Day Impressions", "sector": ""})
-                fig_s.update_traces(texttemplate="%{text} topics", textposition="outside")
-                fig_s.update_layout(margin=dict(l=5, r=55, t=8, b=42))
+                sec_df["lbl"] = sec_df["topics"].apply(lambda n: f"{n} topic" if int(n) == 1 else f"{n} topics")
+                fig_s = px.bar(sec_df, x="impr", y="sector", orientation="h", text="lbl", color_discrete_sequence=[CNXT_COLORS["twilight"]], labels={"impr": "7-Day Impressions", "sector": ""})
+                fig_s.update_traces(textposition="outside", cliponaxis=False)
+                _max_s = float(sec_df["impr"].max()) if not sec_df.empty else 100.0
+                fig_s.update_layout(margin=dict(l=5, r=78, t=8, b=46), xaxis=dict(range=[0, _max_s * 1.26]))
                 st.plotly_chart(style_plotly_light(fig_s, height=345), use_container_width=True)
 
         # Row 3: Topic Daily Trend Inspector Card
@@ -4740,7 +5115,7 @@ if active_module == "overview":
             fig_l = go.Figure()
             fig_l.add_trace(go.Bar(x=ts["date"], y=ts["impressions"], name="Daily Impressions", marker_color="rgba(0, 90, 172, 0.22)"))
             fig_l.add_trace(go.Scatter(x=ts["date"], y=ts["avg7"], mode="lines+markers", name="7-Day Rolling Avg", line=dict(color=CNXT_COLORS["blue"], width=2.6, shape="spline"), marker=dict(color=CNXT_COLORS["twilight"], size=4)))
-            fig_l.update_layout(margin=dict(l=8, r=8, t=8, b=36))
+            fig_l.update_layout(margin=dict(l=8, r=8, t=8, b=48), xaxis=dict(tickformat="%b %d"))
             st.plotly_chart(style_plotly_light(fig_l, height=245, legend_bottom=True, unified_hover=True), use_container_width=True)
 
         # Row 4: Full Surging Topics Explorer Table
@@ -4831,10 +5206,28 @@ elif active_module == "pages":
 
     with p_tab1:
         with st.container(border=True):
-            st.markdown(f"#### :material/trending_down: Content Decay Early Warning ({len(f_decay)} Slipping Topics)")
+            _dc_h1, _dc_h2 = st.columns([2.4, 1.4])
+            _dc_h1.markdown(f"#### :material/trending_down: Content Decay Early Warning ({len(f_decay)} Slipping Topics)")
             if not f_decay.empty:
-                st.dataframe(f_decay, use_container_width=True, hide_index=True, key="tbl_decay", column_config={"Affected Page": st.column_config.LinkColumn("Affected Page")})
-                st.download_button("Export Decay Alerts CSV", f_decay.to_csv(index=False).encode("utf-8"), file_name="connext_content_decay_alerts.csv", mime="text/csv", key="dl_decay_csv")
+                _live_d_cnt = int((f_decay["Page Type"] != "Archived / Historical URL").sum())
+                _arch_d_cnt = int((f_decay["Page Type"] == "Archived / Historical URL").sum())
+                _dec_scope = _dc_h2.selectbox(
+                    "Filter Decay Scope:",
+                    [f"All Decay Alerts ({len(f_decay)})", f"Live Webflow Pages Only ({_live_d_cnt})", f"Archived / Migrated URLs ({_arch_d_cnt})"],
+                    key="sel_decay_scope",
+                    label_visibility="collapsed",
+                )
+                _view_decay = f_decay[f_decay["Page Type"] != "Archived / Historical URL"] if "Live Webflow" in _dec_scope else (f_decay[f_decay["Page Type"] == "Archived / Historical URL"] if "Archived" in _dec_scope else f_decay)
+                st.dataframe(
+                    _view_decay,
+                    use_container_width=True,
+                    hide_index=True,
+                    key="tbl_decay",
+                    column_config={
+                        "Affected Page": st.column_config.LinkColumn("Affected Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
+                )
+                st.download_button("Export Decay Alerts CSV", _view_decay.to_csv(index=False).encode("utf-8"), file_name="connext_content_decay_alerts.csv", mime="text/csv", key="dl_decay_csv", icon=":material/download:")
             else:
                 st.success("No major content decay alerts detected under current filters over the last 7 days.")
 
@@ -4852,7 +5245,7 @@ elif active_module == "pages":
                         st.dataframe(
                             ctr_gap_df[["topic", "sector", "google_rank_label", "impressions_7d", "clicks_7d", "real_ctr_7d_%", "primary_page"]],
                             use_container_width=True, hide_index=True, key="tbl_ctr_gap",
-                            column_config={"real_ctr_7d_%": st.column_config.NumberColumn("7d CTR", format="%.2f%%"), "primary_page": st.column_config.LinkColumn("Ranking URL")},
+                            column_config={"real_ctr_7d_%": st.column_config.NumberColumn("7d CTR", format="%.2f%%"), "primary_page": st.column_config.LinkColumn("Ranking URL", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)")},
                         )
             with d_c2:
                 with st.container(border=True):
@@ -4864,7 +5257,7 @@ elif active_module == "pages":
                         st.dataframe(
                             cann_df[["topic", "ranking_pages_count", "google_rank_label", "impressions_7d", "primary_page", "recommended_money_page"]],
                             use_container_width=True, hide_index=True, key="tbl_cann",
-                            column_config={"primary_page": st.column_config.LinkColumn("Top Ranking URL"), "recommended_money_page": st.column_config.LinkColumn("Target Service Page")},
+                            column_config={"primary_page": st.column_config.LinkColumn("Top Ranking URL", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"), "recommended_money_page": st.column_config.LinkColumn("Target Service Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)")},
                         )
 
     with p_tab2:
@@ -4903,13 +5296,13 @@ elif active_module == "pages":
             p1, p2 = st.columns([1.25, 1])
             with p1:
                 with st.container(border=True):
-                    st.markdown("#### Ranking URLs on Google (Real GSC)")
+                    st.markdown("#### :material/language: Ranking URLs on Google (Real GSC)")
                     tp = f_pages[f_pages["topic"] == sel_c].sort_values("page_imp_7d", ascending=False).copy()
                     tp["rank_lbl"] = tp["page_org_pos"].apply(human_rank_label)
-                    st.dataframe(tp[["norm_page", "page_role", "page_imp_7d", "page_clicks_7d", "page_ctr_%", "rank_lbl"]], use_container_width=True, hide_index=True, key="tbl_tp", column_config={"norm_page": st.column_config.LinkColumn("Ranking URL"), "page_role": "Page Type", "page_imp_7d": "7d Impr.", "page_clicks_7d": "7d Clicks", "page_ctr_%": st.column_config.NumberColumn("7d CTR", format="%.2f%%"), "rank_lbl": "Rank"})
+                    st.dataframe(tp[["norm_page", "page_role", "page_imp_7d", "page_clicks_7d", "page_ctr_%", "rank_lbl"]], use_container_width=True, hide_index=True, key="tbl_tp", column_config={"norm_page": st.column_config.LinkColumn("Ranking Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"), "page_role": "Page Type", "page_imp_7d": "7d Impr.", "page_clicks_7d": "Clicks", "page_ctr_%": st.column_config.NumberColumn("CTR", format="%.2f%%"), "rank_lbl": "Rank"})
             with p2:
                 with st.container(border=True):
-                    st.markdown("#### Verified Matches in `sitemap.xml`")
+                    st.markdown("#### :material/verified: Verified Matches in `sitemap.xml`")
                     recs, seen = [], set()
                     cover_sources = []
                     if tm["already_exists_in_sitemap"]:
@@ -4920,13 +5313,24 @@ elif active_module == "pages":
                             if item["full_url"] not in seen:
                                 recs.append({"URL": item["full_url"], "Page Type": item["role"], "Role": lbl})
                                 seen.add(item["full_url"])
-                    st.dataframe(pd.DataFrame(recs), use_container_width=True, hide_index=True, key="tbl_sm_m", column_config={"URL": st.column_config.LinkColumn("Live Connext URL")})
+                    st.dataframe(pd.DataFrame(recs), use_container_width=True, hide_index=True, key="tbl_sm_m", column_config={"URL": st.column_config.LinkColumn("Live Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)")})
 
             with st.container(border=True):
                 st.markdown("#### Live On-Page SEO & AI-Readiness Grader ($0 On-Demand)")
+                _live_dec_urls = [u for u in (f_decay[f_decay["Page Type"] != "Archived / Historical URL"]["Affected Page"].dropna().unique().tolist() if not f_decay.empty else []) if str(u).startswith("https://")]
+                _default_au = tm["primary_page"] or tm["recommended_money_page"]
+                if _live_dec_urls:
+                    _pick_au = st.selectbox(
+                        "Quick-Pick URL to Audit (Selected Topic or Slipping Decay Page):",
+                        [f"Selected Topic: {url_to_path(_default_au)}"] + [f"Decay Alert: {url_to_path(u)}" for u in _live_dec_urls[:12]],
+                        key=f"qp_au_{make_stable_key('qp', sel_c)}",
+                    )
+                    if _pick_au.startswith("Decay Alert: "):
+                        _sel_path = _pick_au.replace("Decay Alert: ", "", 1)
+                        _default_au = next((u for u in _live_dec_urls if url_to_path(u) == _sel_path), _default_au)
                 audit_col1, audit_col2 = st.columns([2.4, 1])
-                safe_key = make_stable_key("audit", sel_c)
-                audit_url = audit_col1.text_input("URL to Audit (connextglobal.com):", value=tm["primary_page"] or tm["recommended_money_page"], key=f"in_{safe_key}").strip()
+                safe_key = make_stable_key("audit", sel_c, _default_au)
+                audit_url = audit_col1.text_input("URL to Audit (connextglobal.com):", value=_default_au, key=f"in_{safe_key}").strip()
                 if "onpage_audits" not in st.session_state:
                     st.session_state["onpage_audits"] = {}
                 if audit_col2.button("Run Live On-Page Audit", type="primary", key="btn_run_audit", use_container_width=True):
@@ -4981,29 +5385,40 @@ Provide copy-paste Webflow fixes:
                                     st.error(pf_mod)
 
             with st.container(border=True):
-                st.markdown("#### Exact Search Queries & AI Prompts in Cluster (Real GSC)")
+                st.markdown("#### :material/manage_search: Exact Search Queries & AI Prompts in Cluster (Real GSC)")
                 tqs = f_queries[f_queries["topic"] == sel_c].sort_values("imp_7d", ascending=False).copy()
                 if tqs.empty:
                     st.info("No 7-day query rows recorded for this topic.")
                 else:
                     tqs["growth"] = tqs["query_growth_pct"].apply(fmt_signed_pct)
                     tqs["rank"] = tqs["connext_org_pos"].apply(human_rank_label)
-                    st.dataframe(tqs[["query", "query_funnel", "is_ai_prompt", "imp_7d", "clicks_7d", "imp_30d", "clicks_30d", "real_ctr_30d_%", "growth", "rank", "top_page"]], use_container_width=True, hide_index=True, key="tbl_tqs", column_config={"query_funnel": "Funnel", "is_ai_prompt": st.column_config.CheckboxColumn("AI Prompt"), "real_ctr_30d_%": st.column_config.NumberColumn("30d CTR", format="%.2f%%"), "top_page": st.column_config.LinkColumn("Top Ranking URL")})
+                    st.dataframe(tqs[["query", "query_funnel", "is_ai_prompt", "imp_7d", "clicks_7d", "imp_30d", "clicks_30d", "real_ctr_30d_%", "growth", "rank", "top_page"]], use_container_width=True, hide_index=True, key="tbl_tqs", column_config={"query_funnel": "Funnel", "is_ai_prompt": st.column_config.CheckboxColumn("AI Prompt"), "real_ctr_30d_%": st.column_config.NumberColumn("30d CTR", format="%.2f%%"), "top_page": st.column_config.LinkColumn("Top Ranking Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)")})
 
     with p_tab3:
         with st.container(border=True):
-            st.markdown(f"#### Connext Live Sitemap Architecture ({len(live_df):,} URLs)")
+            st.markdown(f"#### :material/account_tree: Connext Live Sitemap Architecture ({len(live_df):,} URLs)")
             st.caption("Root-level blog posts without a `/blog/` folder are automatically separated as `Blog / Guide (Root URL)` so they are never treated as Service Pages.")
             role_counts = live_df["role"].value_counts().reset_index()
             role_counts.columns = ["Classified Page Role", "Live URL Count"]
-            rc_c1, rc_c2 = st.columns([1.2, 1])
+            role_counts["Share (%)"] = ((role_counts["Live URL Count"] / max(len(live_df), 1)) * 100).round(1)
+            rc_c1, rc_c2 = st.columns([1.25, 1])
             with rc_c1:
                 fig_roles = px.bar(role_counts.sort_values("Live URL Count", ascending=True), x="Live URL Count", y="Classified Page Role", orientation="h", text="Live URL Count", color_discrete_sequence=[CNXT_COLORS["blue"]], labels={"Live URL Count": "URLs", "Classified Page Role": ""})
-                fig_roles.update_traces(textposition="outside")
-                fig_roles.update_layout(margin=dict(l=5, r=45, t=8, b=20))
-                st.plotly_chart(style_plotly_light(fig_roles, height=340), use_container_width=True)
+                fig_roles.update_traces(texttemplate="%{text:,}", textposition="outside", cliponaxis=False)
+                _max_rc = float(role_counts["Live URL Count"].max()) if not role_counts.empty else 100.0
+                fig_roles.update_layout(margin=dict(l=5, r=65, t=8, b=20), xaxis=dict(range=[0, _max_rc * 1.22]))
+                st.plotly_chart(style_plotly_light(fig_roles, height=360), use_container_width=True)
             with rc_c2:
-                st.dataframe(role_counts, use_container_width=True, hide_index=True, key="tbl_site_roles")
+                st.dataframe(
+                    role_counts,
+                    use_container_width=True,
+                    hide_index=True,
+                    key="tbl_site_roles",
+                    column_config={
+                        "Live URL Count": st.column_config.NumberColumn("URLs", format="%d"),
+                        "Share (%)": st.column_config.NumberColumn("Site Share", format="%.1f%%"),
+                    },
+                )
 
 # ==============================================================================
 # TAB 3: GOOGLE & BING ADS BUILDER (100% REAL GSC + NON-LOOPING KEYWORD PLANNER)
@@ -5038,22 +5453,29 @@ elif active_module == "paid_ads":
             st.session_state.pop("kp_file_sig", None)
             st.rerun()
 
-    _bofu_cnt = int((f_trends["funnel"] == "BOFU — Ready to Buy").sum()) if not f_trends.empty else 0
-    _imp_30d = int(f_trends["impressions_30d"].sum()) if not f_trends.empty else 0
-    _clk_30d = int(f_trends["clicks_30d"].sum()) if not f_trends.empty else 0
-    render_kpi_strip([
-        {"label": "BOFU Buyer Topics", "value": f"{_bofu_cnt:,}", "pill": "HIGH INTENT", "tone": "warn", "sub": f"{len(rec_kws_df):,} eligible keywords"},
-        {"label": "30d Organic Impressions", "value": f"{_imp_30d:,}", "pill": "REAL GSC", "tone": "blue", "sub": "Active demand across filtered topics"},
-        {"label": "30d Organic Clicks", "value": f"{_clk_30d:,}", "pill": f"{len(harvested_neg_df)} NEGS", "tone": "ok", "sub": "Real wasted non-B2B terms harvested"},
-        {"label": "Keyword Planner CSV", "value": f"{len(kp_lookup_dict):,}" if kp_lookup_dict else "Standby", "pill": "LOADED" if kp_lookup_dict else "OPTIONAL", "tone": "ok" if kp_lookup_dict else "blue", "sub": "Real CPC bid ranges & monthly volume"},
-    ])
-
     only_bofu_ads = st.checkbox("Show BOFU Ready-to-Buy Topics & Exclude TOFU Definition Queries (Recommended for Paid Search)", value=True, key="chk_only_bofu_ads")
     view_ads_topics = (
         ads_topics_df[ads_topics_df["Funnel"] == "BOFU — Ready to Buy"].copy()
         if (only_bofu_ads and not ads_topics_df.empty)
         else ads_topics_df.copy()
     )
+    base_ads_kws_all = (
+        rec_kws_df[rec_kws_df["Funnel"] != "TOFU — Awareness"].copy()
+        if (only_bofu_ads and not rec_kws_df.empty)
+        else rec_kws_df.copy()
+    )
+
+    _bofu_cnt = int((f_trends["funnel"] == "BOFU — Ready to Buy").sum()) if not f_trends.empty else 0
+    _imp_30d = int(f_trends["impressions_30d"].sum()) if not f_trends.empty else 0
+    _clk_30d = int(f_trends["clicks_30d"].sum()) if not f_trends.empty else 0
+    _ctr_30d = round((_clk_30d / max(_imp_30d, 1)) * 100, 2) if _imp_30d > 0 else 0.0
+    _wasted_impr_kpi = int(harvested_neg_df.iloc[:, 1].sum()) if not harvested_neg_df.empty else 0
+    render_kpi_strip([
+        {"label": "BOFU Buyer Topics", "value": f"{_bofu_cnt:,}", "pill": "HIGH INTENT", "tone": "warn", "sub": f"{len(base_ads_kws_all):,} eligible paid keywords"},
+        {"label": "30d Organic Demand", "value": f"{_imp_30d:,}", "pill": f"{_clk_30d:,} CLICKS", "tone": "blue", "sub": f"Blended 30d organic CTR: {_ctr_30d:.2f}%"},
+        {"label": "Harvested Negatives", "value": f"{len(harvested_neg_df):,}", "pill": "WASTE SHIELD", "tone": "red" if len(harvested_neg_df) > 0 else "ok", "sub": f"{_wasted_impr_kpi:,} wasted GSC impr. blocked"},
+        {"label": "Keyword Planner CSV", "value": f"{len(kp_lookup_dict):,}" if kp_lookup_dict else "Standby", "pill": "LOADED" if kp_lookup_dict else "OPTIONAL", "tone": "ok" if kp_lookup_dict else "blue", "sub": "Real CPC bid ranges & monthly volume"},
+    ])
 
     # Pre-compute Day-of-Week rhythm for both AI insights and chart
     dow_scope_lbl = active_vertical_name or "All Connext Verticals"
@@ -5077,7 +5499,7 @@ elif active_module == "paid_ads":
 
     ad_t1, ad_t2, ad_t3 = st.tabs([
         f":material/campaign: Priority Ad Topics & Pacing ({len(view_ads_topics)})",
-        f":material/key: Keywords & Negatives ({len(rec_kws_df)})",
+        f":material/key: Keywords & Negatives ({len(base_ads_kws_all)})",
         ":material/auto_awesome: Ad Group & Gemini RSA Studio",
     ])
 
@@ -5087,19 +5509,30 @@ elif active_module == "paid_ads":
             if view_ads_topics.empty:
                 st.info("No BOFU topics in this narrow filter. Uncheck 'Show BOFU Ready-to-Buy Topics' above to view MOFU topics.")
             else:
+                _ads_t_view = view_ads_topics.drop(columns=["Funnel"], errors="ignore") if only_bofu_ads else view_ads_topics
                 st.dataframe(
-                    view_ads_topics, use_container_width=True, hide_index=True, key="tbl_ads_t",
+                    _ads_t_view, use_container_width=True, hide_index=True, key="tbl_ads_t",
                     column_config={
+                        "7d Impr. (GSC)": st.column_config.NumberColumn("7d Impr.", format="%d"),
+                        "30d Impr. (GSC)": st.column_config.NumberColumn("30d Impr.", format="%d"),
+                        "30d Clicks (GSC)": st.column_config.NumberColumn("30d Clicks", format="%d"),
                         "30d CTR (%)": st.column_config.NumberColumn("30d CTR", format="%.2f%%"),
-                        "Target Service Page": st.column_config.LinkColumn("Target Service Page"),
+                        "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
         with st.container(border=True):
             st.markdown(f"#### :material/schedule: Day-of-Week Search Rhythm ({dow_scope_lbl})")
-            fig_dow = px.bar(dow_agg, x="Day", y="impressions", text="impressions", color_discrete_sequence=[CNXT_COLORS["blue"]], labels={"impressions": "Avg Daily B2B Impr.", "Day": ""})
-            fig_dow.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
-            fig_dow.update_layout(margin=dict(l=10, r=10, t=18, b=18))
-            st.plotly_chart(style_plotly_light(fig_dow, height=285), use_container_width=True)
+            dow_plot = dow_agg.copy()
+            dow_plot["Period"] = dow_plot["Day"].apply(lambda d: "Weekend" if str(d) in ("Saturday", "Sunday") else "Weekday")
+            fig_dow = px.bar(
+                dow_plot, x="Day", y="impressions", text="impressions", color="Period",
+                color_discrete_map={"Weekday": CNXT_COLORS["blue"], "Weekend": "#94A3B8"},
+                labels={"impressions": "Avg Daily B2B Impr.", "Day": "", "Period": ""},
+            )
+            fig_dow.update_traces(texttemplate="%{text:,.0f}", textposition="outside", cliponaxis=False)
+            _max_dow = float(dow_plot["impressions"].max()) if not dow_plot.empty else 100.0
+            fig_dow.update_layout(margin=dict(l=10, r=10, t=22, b=36), yaxis=dict(range=[0, _max_dow * 1.18]))
+            st.plotly_chart(style_plotly_light(fig_dow, height=295, legend_bottom=True), use_container_width=True)
 
     with ad_t2:
         with st.container(border=True):
@@ -5107,51 +5540,74 @@ elif active_module == "paid_ads":
             if rec_kws_df.empty:
                 st.info("No individual keyword rows available for the current topic filters.")
             else:
-                base_ads_kws = rec_kws_df[rec_kws_df["Funnel"] != "TOFU — Awareness"].copy() if only_bofu_ads else rec_kws_df.copy()
+                base_ads_kws = base_ads_kws_all
                 kf1, kf2, kf3 = st.columns([1.8, 1.0, 0.8])
                 all_rec_topics = sorted(base_ads_kws["Topic"].unique().tolist())
-                avail_ad_topics = [t for t in sorted(view_ads_topics["Topic"].unique().tolist()) if t in all_rec_topics] if not view_ads_topics.empty else all_rec_topics
-                ms_kw_key = make_stable_key("ms_kw", sel_vert, sel_act, sel_funnel, search_box, only_bofu_ads)
-                kw_topics = kf1.multiselect("Filter by Topic:", all_rec_topics, default=avail_ad_topics, key=ms_kw_key)
+                ms_kw_key = make_stable_key("ms_kw_v2", sel_vert, sel_act, sel_funnel, search_box, only_bofu_ads)
+                kw_topics = kf1.multiselect(
+                    "Filter by Topic (leave empty for all):",
+                    all_rec_topics,
+                    default=[],
+                    placeholder="All eligible topics (click to narrow)...",
+                    key=ms_kw_key,
+                )
                 kw_inline_search = kf2.text_input("Search Keywords:", placeholder="e.g., cost, -free", key="in_ads_kw_search")
                 min_k_imp = kf3.number_input("Min 7d Impr.:", 1, 10000, 5, 5, key="num_min_kw")
-                scoped_kws = base_ads_kws[(base_ads_kws["Topic"].isin(kw_topics)) & (base_ads_kws["7d Impr. (GSC)"] >= min_k_imp)]
+                _eff_topics = kw_topics if kw_topics else all_rec_topics
+                scoped_kws = base_ads_kws[(base_ads_kws["Topic"].isin(_eff_topics)) & (base_ads_kws["7d Impr. (GSC)"] >= min_k_imp)]
                 if kw_inline_search.strip():
                     k_inc, k_exc = _parse_search_terms(kw_inline_search)
                     scoped_kws = scoped_kws[scoped_kws["Keyword"].apply(lambda k: _matches_search_terms(k, k_inc, k_exc))]
                 st.caption(f"Showing **{len(scoped_kws):,}** of **{len(base_ads_kws):,}** eligible keywords.")
 
                 if scoped_kws.empty:
-                    max_avail_imp = int(base_ads_kws[base_ads_kws["Topic"].isin(kw_topics)]["7d Impr. (GSC)"].max()) if (not base_ads_kws.empty and kw_topics and not base_ads_kws[base_ads_kws["Topic"].isin(kw_topics)].empty) else 0
+                    max_avail_imp = int(base_ads_kws[base_ads_kws["Topic"].isin(_eff_topics)]["7d Impr. (GSC)"].max()) if (not base_ads_kws.empty and _eff_topics and not base_ads_kws[base_ads_kws["Topic"].isin(_eff_topics)].empty) else 0
                     st.info(f"No keywords match those filters (highest 7d impressions in selected topics: **{max_avail_imp:,}**). Lower 'Min 7d Impr.' or broaden topic selection.")
                 else:
                     st.dataframe(
                         scoped_kws, use_container_width=True, hide_index=True, key="tbl_ads_k",
                         column_config={
+                            "7d Impr. (GSC)": st.column_config.NumberColumn("7d Impr.", format="%d"),
+                            "30d Impr. (GSC)": st.column_config.NumberColumn("30d Impr.", format="%d"),
+                            "30d Clicks (GSC)": st.column_config.NumberColumn("30d Clicks", format="%d"),
                             "30d CTR (%)": st.column_config.NumberColumn("30d CTR", format="%.2f%%"),
-                            "Target Service Page": st.column_config.LinkColumn("Target Service Page"),
+                            "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                         },
                     )
                     d1, d2 = st.columns(2)
-                    d1.download_button("Download Paid Keywords CSV", scoped_kws.to_csv(index=False).encode("utf-8"), file_name="connext_paid_keywords.csv", mime="text/csv", key="dl_pk")
-                    d2.download_button("Export Clean List for Google Keyword Planner (.txt)", "\n".join(scoped_kws["Keyword"].head(500).tolist()).encode("utf-8"), file_name="keywords_for_keyword_planner.txt", mime="text/plain", key="dl_kp")
+                    d1.download_button("Download Paid Keywords CSV", scoped_kws.to_csv(index=False).encode("utf-8"), file_name="connext_paid_keywords.csv", mime="text/csv", key="dl_pk", icon=":material/download:")
+                    d2.download_button("Export Clean List for Google Keyword Planner (.txt)", "\n".join(scoped_kws["Keyword"].head(500).tolist()).encode("utf-8"), file_name="keywords_for_keyword_planner.txt", mime="text/plain", key="dl_kp", icon=":material/download:")
 
         with st.container(border=True):
-            st.markdown(f"#### :material/block: Live Negative Keyword Harvester ({len(harvested_neg_df)} Real Non-B2B Terms)")
+            _nh1, _nh2 = st.columns([2.2, 1.1])
+            _nh1.markdown(f"#### :material/block: Live Negative Keyword Harvester ({len(harvested_neg_df)} Real Non-B2B Terms)")
             if not harvested_neg_df.empty:
-                st.caption("Actual job-seeker & non-B2B searches seen on connextglobal.com — apply as Negative Keywords in Google & Bing Ads.")
-                st.dataframe(harvested_neg_df.head(25), use_container_width=True, hide_index=True, key="tbl_neg_harv", height=250)
+                _neg_q = _nh2.text_input("Filter Negatives:", placeholder="e.g., careers, nursing, baguio", key="in_neg_search", label_visibility="collapsed")
+                _view_neg = harvested_neg_df.copy()
+                if _neg_q.strip():
+                    _n_inc, _n_exc = _parse_search_terms(_neg_q)
+                    _view_neg = _view_neg[_view_neg.iloc[:, 0].apply(lambda q: _matches_search_terms(q, _n_inc, _n_exc))]
+                st.caption(f"Showing **{min(len(_view_neg), 40)}** of **{len(_view_neg):,}** real job-seeker & non-B2B terms seen on connextglobal.com — apply as Negative Keywords in Google & Bing Ads.")
+                st.dataframe(
+                    _view_neg.head(40),
+                    use_container_width=True,
+                    hide_index=True,
+                    key="tbl_neg_harv",
+                    height=260,
+                    column_config={"Wasted GSC Impr.": st.column_config.NumberColumn("Wasted GSC Impr.", format="%d")},
+                )
                 neg_export_lines = [
                     f'"{str(q).replace(chr(34), "").strip()}"' if " " in str(q).strip() else str(q).strip()
-                    for q in harvested_neg_df.iloc[:, 0].tolist()
+                    for q in _view_neg.iloc[:, 0].tolist()
                     if str(q).strip()
                 ]
                 st.download_button(
-                    f"Export All {len(neg_export_lines)} Negative Keywords (.txt)",
+                    f"Export {len(neg_export_lines)} Negative Keywords (.txt)",
                     "\n".join(neg_export_lines).encode("utf-8"),
                     file_name="connext_gsc_negative_keywords.txt",
                     mime="text/plain",
                     key="dl_all_negs",
+                    icon=":material/download:",
                 )
             else:
                 st.info("No wasted non-B2B queries captured in this date range.")
@@ -5171,9 +5627,9 @@ elif active_module == "paid_ads":
                 st.markdown(f"<div class='cnxt-callout'><strong>Verified Landing Page ({html.escape(str(ad_row['best_money_role']))}):</strong> <code>{html.escape(str(ad_row['recommended_money_page']))}</code> • <strong>{html.escape(str(ad_row['sector']))}</strong> • <strong>{html.escape(str(ad_row['funnel']))}</strong></div>", unsafe_allow_html=True)
                 ce, cp, cn = st.columns(3)
                 ce.markdown("**[Exact Match]**")
-                ce.code("\n".join(f"[{q}]" for q in kws), language="text")
+                ce.code("\n".join(f"[{q}]" for q in kws), language="text", wrap_lines=True)
                 cp.markdown('**"Phrase Match"**')
-                cp.code("\n".join(f'"{q}"' for q in kws), language="text")
+                cp.code("\n".join(f'"{q}"' for q in kws), language="text", wrap_lines=True)
                 cn.markdown("**Negative Keywords**")
                 base_negs = ["jobs", "careers", "salary", "salaries", "internship", "resume", "glassdoor", "indeed", "free", "template"]
                 if not harvested_neg_df.empty:
@@ -5185,20 +5641,28 @@ elif active_module == "paid_ads":
                         formatted = f'"{q_safe}"' if " " in q_safe else q_safe
                         if formatted not in base_negs:
                             base_negs.append(formatted)
-                cn.code("\n".join(base_negs), language="text")
+                cn.code("\n".join(base_negs), language="text", wrap_lines=True)
                 hl, desc = build_rsa_assets(sel_ad)
-                ch, cd = st.columns(2)
+                ch, cd = st.columns([1.0, 1.15])
                 ch.markdown("**Baseline Headlines (≤ 30 chars)**")
-                for cat, h in hl:
-                    ch.text(f"[{cat}] {h} ({len(h)}/30)")
+                ch.dataframe(
+                    pd.DataFrame([{"Slot": cat, "Headline": h, "Chars": f"{len(h)}/30"} for cat, h in hl]),
+                    use_container_width=True,
+                    hide_index=True,
+                    key=make_stable_key("tbl_base_hl", sel_ad),
+                )
                 cd.markdown("**Baseline Descriptions (≤ 90 chars)**")
-                for d in desc:
-                    cd.text(f"{d} ({len(d)}/90)")
+                cd.dataframe(
+                    pd.DataFrame([{"Description": d, "Chars": f"{len(d)}/90"} for d in desc]),
+                    use_container_width=True,
+                    hide_index=True,
+                    key=make_stable_key("tbl_base_ds", sel_ad),
+                )
                 if gemini_secret_key:
                     st.markdown("---")
                     rsa_btn_key = make_stable_key("btn_gem_rsa", sel_ad)
                     rsa_state_key = make_stable_key("gem_rsa_out", sel_ad)
-                    if st.button(f"✦ Generate Custom B2B RSA Copy, Sitelinks & Smart Negatives with Gemini ({sel_ad})", type="primary", key=rsa_btn_key):
+                    if st.button(f"Generate Custom B2B RSA Copy, Sitelinks & Smart Negatives ({sel_ad})", icon=":material/auto_awesome:", type="primary", key=rsa_btn_key):
                         with st.spinner(f"Generating strictly character-validated B2B RSA copy for '{sel_ad}'..."):
                             rsa_data, rsa_mod = generate_gemini_rsa_json(
                                 sel_ad, ad_row["sector"], ad_row["funnel"], tuple(kws[:10]), ad_row["recommended_money_page"], gemini_secret_key
@@ -5266,9 +5730,13 @@ elif active_module == "content":
             else:
                 st.dataframe(
                     truly_new_df, use_container_width=True, hide_index=True, key="tbl_new_c",
-                    column_config={"Service Page to Link To": st.column_config.LinkColumn("Service Page to Link To")},
+                    column_config={
+                        "7d Impr.": st.column_config.NumberColumn("7d Impr.", format="%d"),
+                        "30d Impr.": st.column_config.NumberColumn("30d Impr.", format="%d"),
+                        "Service Page to Link To": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
                 )
-                st.download_button("Download New Blog Topics CSV", truly_new_df.to_csv(index=False).encode("utf-8"), file_name="connext_new_blog_topics.csv", mime="text/csv", key="dl_new_c")
+                st.download_button("Download New Blog Topics CSV", truly_new_df.to_csv(index=False).encode("utf-8"), file_name="connext_new_blog_topics.csv", mime="text/csv", key="dl_new_c", icon=":material/download:")
 
     with c_tab2:
         with st.container(border=True):
@@ -5309,14 +5777,31 @@ elif active_module == "content":
             if internal_links_df.empty:
                 st.info("No internal link additions needed under current filters.")
             else:
+                _il_c1, _il_c2 = st.columns([1.4, 1.0])
+                _tgt_opts = ["All Target Service Pages"] + sorted(internal_links_df["Target Service / Industry Page"].unique().tolist())
+                _sel_il_tgt = _il_c1.selectbox(
+                    "Filter by Target Service Page:",
+                    _tgt_opts,
+                    format_func=lambda u: u if u == "All Target Service Pages" else url_to_path(u),
+                    key="sel_il_tgt",
+                )
+                _il_search = _il_c2.text_input("Search Source Blog or Anchor:", placeholder="e.g., billing, payroll", key="in_il_search")
+                _view_il = internal_links_df.copy()
+                if _sel_il_tgt != "All Target Service Pages":
+                    _view_il = _view_il[_view_il["Target Service / Industry Page"] == _sel_il_tgt]
+                if _il_search.strip():
+                    _i_inc, _i_exc = _parse_search_terms(_il_search)
+                    _view_il = _view_il[_view_il.apply(lambda r: _matches_search_terms(f"{r['Source Blog Post (Edit This Post)']} {r['Anchor Text to Add']} {r['Target Service / Industry Page']}", _i_inc, _i_exc), axis=1)]
+                st.caption(f"Showing **{len(_view_il):,}** of **{len(internal_links_df):,}** internal link opportunities.")
                 st.dataframe(
-                    internal_links_df, use_container_width=True, hide_index=True, key="tbl_int_links",
+                    _view_il, use_container_width=True, hide_index=True, key="tbl_int_links",
                     column_config={
-                        "Source Blog Post (Edit This Post)": st.column_config.LinkColumn("Source Blog Post"),
-                        "Target Service / Industry Page": st.column_config.LinkColumn("Target Service Page"),
+                        "Source 30d Impr.": st.column_config.NumberColumn("Source 30d Impr.", format="%d"),
+                        "Source Blog Post (Edit This Post)": st.column_config.LinkColumn("Source Blog Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        "Target Service / Industry Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download Internal Linking Plan CSV", internal_links_df.to_csv(index=False).encode("utf-8"), file_name="connext_internal_linking_plan.csv", mime="text/csv", key="dl_int_links")
+                st.download_button("Download Internal Linking Plan CSV", _view_il.to_csv(index=False).encode("utf-8"), file_name="connext_internal_linking_plan.csv", mime="text/csv", key="dl_int_links", icon=":material/download:")
 
     with c_tab4:
         with st.container(border=True):
@@ -5344,7 +5829,39 @@ elif active_module == "content":
                     )
                 with bc2:
                     st.markdown("**Ready-to-Paste `FAQPage` JSON-LD Schema (For Webflow Custom Code)**")
-                    st.code(build_faq_jsonld(br["topic"], br["queries_list"]), language="html")
+                    _faq_code_str = build_faq_jsonld(br["topic"], br["queries_list"])
+                    try:
+                        st.code(_faq_code_str, language="html", wrap_lines=True)
+                    except TypeError:
+                        st.code(_faq_code_str, language="html")
+                if gemini_secret_key:
+                    st.markdown("---")
+                    _wb_k = make_stable_key("gem_wb", sel_b)
+                    if st.button(f"Generate Full Gemini Writer Brief & Custom FAQ Copy ({sel_b})", icon=":material/auto_awesome:", type="primary", key=f"btn_{_wb_k}"):
+                        with st.spinner(f"Drafting SEO/AEO writer brief for '{sel_b}'..."):
+                            _wb_prompt = f"""You are Head of Content & AEO at Connext Global Solutions (US-focused co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Build a ready-to-assign SEO & AEO Writer Brief based ONLY on these real GSC metrics:
+- Topic: {br['topic']} ({br['sector']} • {br['funnel']})
+- Action: {'New Blog Post' if is_new_post else 'Refresh ' + br['closest_existing_role'] + ' (' + br['closest_existing_url'] + ')'}
+- Current Rank & 7d Demand: {br['google_rank_label']} | {br['impressions_7d']:,} impr. | {br['clicks_7d']:,} clicks
+- Target Commercial Service Page to Link To: {br['recommended_money_page']}
+- Exact Rising GSC Queries to Cover: {json.dumps((br['long_tail_list'] or br['queries_list'])[:10])}
+
+Deliver:
+1. **SEO Title (50–60 chars)** & **Meta Description (140–155 chars)**
+2. **45-Word Citation-Ready Opening Block** (neutral, authoritative for Google AI Overviews)
+3. **Structured H2/H3 Outline (6–8 headings)** integrating the exact GSC queries
+4. **3 Custom FAQ Questions & Concise 2-Sentence Answers** tailored to Connext's co-management model
+5. **Exact Internal Link Placement & Anchor Text** pointing to `{br['recommended_money_page']}`."""
+                            _wb_txt, _wb_mod = query_gemini_deep_ai(_wb_prompt, gemini_secret_key, mode="balanced")
+                            st.session_state[_wb_k] = (_wb_txt, _wb_mod)
+                    if _wb_k in st.session_state:
+                        _wb_txt, _wb_mod = st.session_state[_wb_k]
+                        if _wb_txt:
+                            st.success(f"Gemini Writer Brief generated via `{_wb_mod}` (cached 24h)")
+                            st.markdown(_wb_txt)
+                        else:
+                            st.error(_wb_mod)
 
 # ==============================================================================
 # TAB 5: DEEP AI TOPICS, NEW WEEKLY LONG-TAIL QUERIES & AI OVERVIEW STRATEGIST
@@ -5415,20 +5932,26 @@ elif active_module == "ai_topics":
             help="Comma or pipe-separated terms to hide strictly inside this AI Topics tab.",
         )
 
-        ai_c1, ai_c2 = st.columns([1.8, 2.2])
-        only_zero_click_aio = ai_c1.checkbox(
-            "Zero-Click / Low-CTR AI Overview Risk Only (Rank #1–#12 & CTR < 2%)",
-            value=False,
-            key="chk_ai_zc",
-            help="Isolates Page 1–2 queries with >= 10 impressions and < 2% CTR where Google AI Overviews are likely absorbing clicks.",
-        )
-
         ai_base_df, ai_meta = (
             (ai_weekly_all_df, ai_weekly_meta)
             if ai_win_days == 7
             else analyze_ai_overview_and_new_queries(raw_df, tuple(sorted(live_set)), new_window_days=ai_win_days)
         )
-        ai_c2.caption(
+        _synth_cnt = int(ai_base_df["is_synthetic_prompt"].sum()) if (not ai_base_df.empty and "is_synthetic_prompt" in ai_base_df.columns) else 0
+        ai_c1, ai_c2 = st.columns([1.5, 1.5])
+        hide_synthetic_prompts = ai_c1.checkbox(
+            f"Hide Synthetic Bot / Persona Prompts ({_synth_cnt} detected — e.g., 'about me:', 25+ words)",
+            value=True,
+            key="chk_ai_synth",
+            help="Filters out automated GEO/AEO persona-testing prompts leaking into GSC so only real human buyer queries appear.",
+        )
+        only_zero_click_aio = ai_c2.checkbox(
+            "Zero-Click / Low-CTR AI Overview Risk Only (Rank #1–#12 & CTR < 2%)",
+            value=False,
+            key="chk_ai_zc",
+            help="Isolates Page 1–2 queries with >= 10 impressions and < 2% CTR where Google AI Overviews are likely absorbing clicks.",
+        )
+        st.caption(
             f"Comparing **{ai_meta['new_start']} – {ai_meta['new_end']}** against **{ai_meta['prior_days']} prior days** • "
             f"**{ai_meta['brand_new_count']:,}** brand-new B2B queries out of **{ai_meta['total_recent_queries']:,}** active queries."
         )
@@ -5456,6 +5979,8 @@ elif active_module == "ai_topics":
         if ai_pattern_filter != "All AI Patterns":
             f_ai = f_ai[f_ai["ai_pattern"] == ai_pattern_filter]
         f_ai = f_ai[(f_ai["word_count"] >= ai_min_words) & (f_ai["aio_score"] >= ai_min_score)]
+        if hide_synthetic_prompts and "is_synthetic_prompt" in f_ai.columns:
+            f_ai = f_ai[~f_ai["is_synthetic_prompt"]]
         if only_zero_click_aio:
             f_ai = f_ai[f_ai["is_zero_click_aio"]]
         if ai_extra_exclude.strip():
@@ -5488,40 +6013,49 @@ elif active_module == "ai_topics":
         ])
 
         with ai_t1:
-            ai_ch1, ai_ch2 = st.columns([1.25, 1])
+            ai_ch1, ai_ch2 = st.columns([1.3, 1])
             with ai_ch1:
                 with st.container(border=True):
-                    st.markdown("#### Top Weekly AI Topic Groups by Impressions")
-                    top_ai_g = ai_groups_df.sort_values("Recent Impr.", ascending=False).head(10)
+                    st.markdown("#### :material/bar_chart: Top Weekly AI Topic Groups by Impressions")
+                    top_ai_g = ai_groups_df.sort_values("Recent Impr.", ascending=False).head(10).copy()
+                    top_ai_g["short_topic"] = top_ai_g["AI Topic Group"].apply(lambda s: trunc_text(s, 36))
+                    top_ai_g["q_lbl"] = top_ai_g["Brand-New Queries"].apply(lambda n: f"{n} new Q" if int(n) == 1 else f"{n} new Qs")
                     fig_aig = px.bar(
                         top_ai_g,
                         x="Recent Impr.",
-                        y="AI Topic Group",
+                        y="short_topic",
                         orientation="h",
                         color="Funnel",
-                        text="Brand-New Queries",
+                        text="q_lbl",
+                        custom_data=["AI Topic Group", "Brand-New Queries", "Avg AIO Score", "Avg Rank"],
                         color_discrete_map={"BOFU — Ready to Buy": CNXT_COLORS["sun"], "MOFU — Evaluating": CNXT_COLORS["blue"], "TOFU — Awareness": CNXT_COLORS["teal"]},
-                        labels={"Recent Impr.": f"{ai_win_days}d Impressions", "AI Topic Group": "", "Funnel": ""},
+                        labels={"Recent Impr.": f"{ai_win_days}d Impressions", "short_topic": "", "Funnel": ""},
                     )
-                    fig_aig.update_traces(texttemplate="%{text} new Qs", textposition="outside")
-                    fig_aig.update_layout(margin=dict(l=5, r=65, t=10, b=45), yaxis=dict(autorange="reversed"))
-                    st.plotly_chart(style_plotly_light(fig_aig, height=330, legend_bottom=True), use_container_width=True)
+                    fig_aig.update_traces(
+                        textposition="outside",
+                        cliponaxis=False,
+                        hovertemplate="<b>%{customdata[0]}</b><br>Impressions: <b>%{x:,}</b><br>Brand-New Queries: <b>%{customdata[1]}</b><br>Avg AIO Score: <b>%{customdata[2]}/100</b><br>Rank: %{customdata[3]}<extra></extra>",
+                    )
+                    _max_aig = float(top_ai_g["Recent Impr."].max()) if not top_ai_g.empty else 10.0
+                    fig_aig.update_layout(margin=dict(l=5, r=80, t=8, b=48), yaxis=dict(autorange="reversed"), xaxis=dict(range=[0, _max_aig * 1.32]))
+                    st.plotly_chart(style_plotly_light(fig_aig, height=345, legend_bottom=True), use_container_width=True)
 
             with ai_ch2:
                 with st.container(border=True):
-                    st.markdown("#### New Weekly Queries by AI Pattern")
+                    st.markdown("#### :material/category: New Weekly Queries by AI Pattern")
                     pat_agg = f_ai.groupby("ai_pattern", as_index=False).agg(queries=("query", "count"), impr=("recent_impr", "sum")).sort_values("queries", ascending=True)
                     fig_aip = px.bar(
                         pat_agg, x="queries", y="ai_pattern", orientation="h", text="impr",
                         color_discrete_sequence=[CNXT_COLORS["twilight"]],
                         labels={"queries": "Unique Queries", "ai_pattern": ""},
                     )
-                    fig_aip.update_traces(texttemplate="%{text:,} impr.", textposition="outside")
-                    fig_aip.update_layout(margin=dict(l=5, r=65, t=10, b=45))
-                    st.plotly_chart(style_plotly_light(fig_aip, height=330), use_container_width=True)
+                    fig_aip.update_traces(texttemplate="%{text:,} impr.", textposition="outside", cliponaxis=False)
+                    _max_aip = float(pat_agg["queries"].max()) if not pat_agg.empty else 10.0
+                    fig_aip.update_layout(margin=dict(l=5, r=85, t=8, b=48), xaxis=dict(range=[0, _max_aip * 1.32]))
+                    st.plotly_chart(style_plotly_light(fig_aip, height=345), use_container_width=True)
 
             with st.container(border=True):
-                st.markdown(f"#### Weekly AI Topic Groups & Query Fan-Out Coverage ({len(ai_groups_df)})")
+                st.markdown(f"#### :material/workspaces: Weekly AI Topic Groups & Query Fan-Out Coverage ({len(ai_groups_df)})")
                 display_ai_groups = ai_groups_df.drop(columns=["_queries_list", "_top_page"], errors="ignore")
                 st.dataframe(
                     display_ai_groups,
@@ -5532,8 +6066,8 @@ elif active_module == "ai_topics":
                         "Avg AIO Score": st.column_config.ProgressColumn("AIO Score", min_value=0, max_value=100, format="%d"),
                         "CTR (%)": st.column_config.NumberColumn("CTR", format="%.2f%%"),
                         "Top New Prompts & Questions": st.column_config.TextColumn("Top New Prompts & Questions", width="large"),
-                        "Closest Existing URL": st.column_config.LinkColumn("Existing Connext Page"),
-                        "Target Service Page": st.column_config.LinkColumn("Target Service Page"),
+                        "Closest Existing URL": st.column_config.LinkColumn("Existing Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        "Target Service Page": st.column_config.LinkColumn("Target Service Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
                 st.download_button(
@@ -5546,7 +6080,7 @@ elif active_module == "ai_topics":
 
         with ai_t2:
             with st.container(border=True):
-                st.markdown(f"#### Brand-New Long-Tail Keywords & Questions Explorer ({len(f_ai):,})")
+                st.markdown(f"#### :material/manage_search: Brand-New Long-Tail Keywords & Questions Explorer ({len(f_ai):,})")
                 q_cols_ai = [
                     "query", "novelty", "first_seen", "prior_impr", "word_count", "aio_score",
                     "ai_pattern", "aio_signals", "vertical", "funnel", "recent_impr",
@@ -5573,7 +6107,7 @@ elif active_module == "ai_topics":
                         "ctr_%": st.column_config.NumberColumn("CTR", format="%.2f%%"),
                         "rank_label": "Google Rank",
                         "rec_ai_format": "Best AI Content Format",
-                        "top_page": st.column_config.LinkColumn("Ranking URL"),
+                        "top_page": st.column_config.LinkColumn("Ranking Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
                 st.download_button(
@@ -5782,48 +6316,86 @@ elif active_module == "comp_ads":
     _active_us_adv = int((_us_t_df["Active US Creatives"] > 0).sum()) if not _us_t_df.empty else 0
     _rival_auc_cnt = int((_us_p_df["Tracked 12 Rival?"] == "Yes (Tracked Rival)").sum()) if not _us_p_df.empty else 0
     render_kpi_strip([
-        {"label": "Tracked BPO Rivals", "value": f"{len(COMPETITORS_REGISTRY)}", "pill": "US REGION", "tone": "blue", "sub": "Direct Google Ads Transparency links"},
-        {"label": "Active US Search Rivals", "value": f"{_active_us_adv} / 12" if not _us_t_df.empty else "On-Demand", "pill": "TRANSPARENCY", "tone": "warn" if _active_us_adv > 0 else "blue", "sub": "Run scan below to count active creatives"},
-        {"label": "Live Rival Auction Hits", "value": f"{_rival_auc_cnt:,}" if not _us_p_df.empty else "On-Demand", "pill": "BOFU SERP", "tone": "red" if _rival_auc_cnt > 0 else "ok", "sub": "Tracked rivals bidding on BOFU keywords"},
-        {"label": "SerpApi Connector", "value": "Ready" if has_serpapi_secret else "Manual $0", "pill": "7D CACHE", "tone": "ok" if has_serpapi_secret else "blue", "sub": "Never runs automatically on load"},
+        {"label": "Tracked BPO Rivals", "icon": "globe", "value": f"{len(COMPETITORS_REGISTRY)}", "pill": "US REGION", "tone": "blue", "sub": "Google, LinkedIn & Meta Ad Libraries"},
+        {"label": "Active US Search Rivals", "icon": "megaphone", "value": f"{_active_us_adv} / 12" if not _us_t_df.empty else "On-Demand", "pill": "TRANSPARENCY", "tone": "warn" if _active_us_adv > 0 else "blue", "sub": "Run scan below to count active creatives"},
+        {"label": "Live Rival Auction Hits", "icon": "target", "value": f"{_rival_auc_cnt:,}" if not _us_p_df.empty else "On-Demand", "pill": "BOFU SERP", "tone": "red" if _rival_auc_cnt > 0 else "ok", "sub": "Tracked rivals bidding on BOFU keywords"},
+        {"label": "SerpApi Connector", "icon": "zap", "value": "Ready" if has_serpapi_secret else "Manual $0", "pill": "7D CACHE", "tone": "ok" if has_serpapi_secret else "blue", "sub": "Never runs automatically on load"},
     ])
 
     ca_findings, ca_ctx = build_comp_ads_insights(_us_t_df, _us_p_df, f_trends, f_queries)
     render_ai_insights_panel("comp_ads", "Competitor US Paid Search Findings", ca_findings, ca_ctx, gemini_secret_key, auto_run_gemini_insights)
 
     with st.container(border=True):
-        st.markdown("#### :material/ads_click: 1. Direct US Google Ads Transparency Center Directory ($0)")
-        st.caption("Click **Open US Ads ↗** next to any competitor to open their verified US advertiser hub across Search, Display, and YouTube.")
+        st.markdown("#### :material/public: 1. Direct Multi-Channel US Ad Library Directory ($0 Free)")
+        st.caption("All 12 tracked BPO rivals — inspect live US Google Search/Display/YouTube creatives, B2B LinkedIn ads (last 30d), and Meta ads with zero API credits.")
+        _rival_focus_map = {
+            "Solvo": "LATAM Nearshore Staffing",
+            "Genius": "Global Recruiting / Headhunting",
+            "Microsourcing": "Philippines Offshore BPO",
+            "Emapta": "Dedicated Offshore Teams",
+            "Outsourced": "Philippines Remote Staffing",
+            "OP360": "CX, Back Office & Healthcare BPO",
+            "Lean Solutions": "Nearshore Logistics & BPO",
+            "TaskUs": "Enterprise CX & AI Ops",
+            "TOA Global": "Accounting & Finance BPO",
+            "Cloudstaff": "Philippines Managed Staffing",
+            "Near": "LATAM Nearshore Recruiting",
+            "BairesDev": "LATAM Nearshore Software Dev",
+        }
         dir_df = pd.DataFrame([
             {
                 "Competitor": cname,
                 "Domain": dom,
-                "Google Ads Transparency (US)": f"https://adstransparency.google.com/?region=US&domain={dom}",
+                "Market Focus": _rival_focus_map.get(cname, "B2B Outsourcing & Staffing"),
+                "Google Ads (US)": f"https://adstransparency.google.com/?region=US&domain={dom}",
+                "LinkedIn Ads (US)": f"https://www.linkedin.com/ad-library/search?accountOwner={urllib.parse.quote(cname)}&countries=US&dateOption=last-30-days",
+                "Meta Ads (US)": f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={urllib.parse.quote(dom)}&search_type=keyword_unordered",
             }
             for cname, dom, _ in COMPETITORS_REGISTRY
         ])
         st.dataframe(
-            dir_df, use_container_width=True, hide_index=True, key="tbl_ad_dir_main",
+            dir_df,
+            use_container_width=True,
+            hide_index=True,
+            height=458,
+            key="tbl_ad_dir_main",
             column_config={
-                "Google Ads Transparency (US)": st.column_config.LinkColumn("Google Ads Transparency (US)", display_text="Open US Ads ↗"),
+                "Google Ads (US)": st.column_config.LinkColumn("Google Ads (US)", display_text="Google Ads ↗"),
+                "LinkedIn Ads (US)": st.column_config.LinkColumn("LinkedIn Ads (US)", display_text="LinkedIn Ads ↗"),
+                "Meta Ads (US)": st.column_config.LinkColumn("Meta Ads (US)", display_text="Meta Ads ↗"),
             },
         )
 
     with st.container(border=True):
-        st.markdown("#### :material/travel_explore: 2. Automated US Ads Transparency & Live Auction Scan")
+        st.markdown("#### :material/radar: 2. Automated US Ads Transparency & Live Auction Scan")
         if has_serpapi_secret:
             st.caption("Button-triggered only (cached 7 days to protect your 1,000 monthly SerpApi credits).")
-            sc1, sc2 = st.columns([1.4, 1])
+            sc1, sc2 = st.columns([1.35, 1.15])
             num_kw_ads = sc1.slider("Top BOFU Surging Keywords to Check for Live US Google Ads:", 0, 10, 5, step=1, key="sl_us_ad_kws")
-            chk_12_trans = sc2.checkbox("Check All 12 Competitors in Google Ads Transparency (+12 credits)", value=True, key="chk_12_trans")
-            bofu_kws = f_queries[f_queries["is_commercial"]]["query"].head(num_kw_ads).tolist() if (num_kw_ads > 0 and not f_queries.empty) else []
-            if num_kw_ads > 0 and len(bofu_kws) < num_kw_ads:
-                st.caption(f"Note: {len(bofu_kws)} BOFU keyword(s) match your current top filters.")
+            with sc2:
+                st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
+                chk_12_trans = st.checkbox("Check All 12 Competitors in Google Ads Transparency (+12 credits)", value=True, key="chk_12_trans")
+            custom_ad_kws_raw = st.text_input(
+                "Optional: Override With Custom US Auction Keywords (comma-separated, max 10):",
+                placeholder="Leave blank to auto-check your top BOFU GSC keywords above...",
+                key="in_custom_ad_kws",
+            )
+            if custom_ad_kws_raw.strip():
+                bofu_kws = [k.strip().lower() for k in custom_ad_kws_raw.split(",") if k.strip()][:10]
+            else:
+                bofu_kws = f_queries[f_queries["is_commercial"]]["query"].head(num_kw_ads).tolist() if (num_kw_ads > 0 and not f_queries.empty) else []
+
+            if bofu_kws:
+                _kw_chips = " ".join(f'<span class="cnxt-chip cnxt-chip-blue">{html.escape(k)}</span>' for k in bofu_kws)
+                st.markdown(
+                    f'<div class="cnxt-callout" style="padding:9px 13px;"><strong>Queued for Live US Auction Check ({len(bofu_kws)}):</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">{_kw_chips}</div></div>',
+                    unsafe_allow_html=True,
+                )
             est_c = (12 if chk_12_trans else 0) + len(bofu_kws)
 
-            b_ad1, b_ad2 = st.columns([2, 1])
+            b_ad1, b_ad2 = st.columns([2.2, 1.0])
             with b_ad1:
-                if st.button(f"Run On-Demand US Google Ads Transparency Scan ({est_c} credits, cached 7d)", type="primary", disabled=(est_c == 0), key="btn_run_us_ads"):
+                if st.button(f"Run On-Demand US Ads Scan ({est_c} credits, cached 7d)", icon=":material/radar:", type="primary", disabled=(est_c == 0), key="btn_run_us_ads", use_container_width=True):
                     with st.spinner("Scanning Google Ads Transparency Center (US) & live US Google Ads..."):
                         t_df, p_df, s_msg = run_on_demand_us_ads_transparency_scan(
                             str(st.secrets["serpapi"]["api_key"]).strip(),
@@ -5835,11 +6407,10 @@ elif active_module == "comp_ads":
                         st.session_state["us_ads_msg"] = s_msg
                         st.rerun()
             with b_ad2:
-                if st.button("Clear 7-Day Ad Cache", key="btn_clr_us_ads"):
+                if st.button("Clear 7-Day Ad Cache", icon=":material/delete_sweep:", key="btn_clr_us_ads", use_container_width=True):
                     run_on_demand_us_ads_transparency_scan.clear()
-                    st.session_state.pop("us_trans_df", None)
-                    st.session_state.pop("us_paid_df", None)
-                    st.session_state.pop("us_ads_msg", None)
+                    for _kpop in ("us_trans_df", "us_paid_df", "us_ads_msg", "gem_ad_counter"):
+                        st.session_state.pop(_kpop, None)
                     st.rerun()
 
             if "us_ads_msg" in st.session_state:
@@ -5848,13 +6419,58 @@ elif active_module == "comp_ads":
                 else:
                     st.success(st.session_state["us_ads_msg"])
             if not _us_t_df.empty:
-                st.markdown("**Competitor US Google Search Ads Status (Ads Transparency Center)**")
-                st.dataframe(_us_t_df, use_container_width=True, hide_index=True, key="tbl_us_trans", column_config={"Google Ads Transparency (US)": st.column_config.LinkColumn("View US Ads", display_text="Open US Ads ↗")})
-                st.download_button("Download Competitor Transparency Status CSV", _us_t_df.to_csv(index=False).encode("utf-8"), file_name="connext_competitor_us_ads_transparency.csv", mime="text/csv", key="dl_us_trans")
+                st.markdown("##### :material/bar_chart: Competitor US Google Search Ads Activity (Ads Transparency Center)")
+                _active_plot = _us_t_df[_us_t_df["Active US Creatives"] > 0].sort_values("Active US Creatives", ascending=True)
+                if not _active_plot.empty:
+                    fig_us_ad = px.bar(
+                        _active_plot,
+                        x="Active US Creatives",
+                        y="Competitor",
+                        orientation="h",
+                        text="Active US Creatives",
+                        color_discrete_sequence=[CNXT_COLORS["sun"]],
+                        labels={"Active US Creatives": "Active US Creatives", "Competitor": ""},
+                    )
+                    fig_us_ad.update_traces(texttemplate="%{text:,}+", textposition="outside", cliponaxis=False)
+                    _max_ac = float(_active_plot["Active US Creatives"].max())
+                    fig_us_ad.update_layout(margin=dict(l=5, r=65, t=8, b=24), xaxis=dict(range=[0, _max_ac * 1.24]))
+                    st.plotly_chart(style_plotly_light(fig_us_ad, height=max(220, len(_active_plot) * 32 + 60)), use_container_width=True)
+                st.dataframe(
+                    _us_t_df,
+                    use_container_width=True,
+                    hide_index=True,
+                    key="tbl_us_trans",
+                    column_config={
+                        "Active US Creatives": st.column_config.NumberColumn("Active Creatives", format="%d"),
+                        "Google Ads Transparency (US)": st.column_config.LinkColumn("View US Ads", display_text="Open US Ads ↗"),
+                    },
+                )
+                st.download_button("Download Competitor Transparency Status CSV", _us_t_df.to_csv(index=False).encode("utf-8"), file_name="connext_competitor_us_ads_transparency.csv", mime="text/csv", key="dl_us_trans", icon=":material/download:")
             if not _us_p_df.empty:
-                st.markdown("**Live US Google Paid Search Ads Detected on Trending Keywords**")
+                st.markdown("##### :material/ads_click: Live US Google Paid Search Ads Detected on Trending Keywords")
                 st.dataframe(_us_p_df, use_container_width=True, hide_index=True, key="tbl_us_paid", column_config={"Landing Page": st.column_config.LinkColumn("Ad Landing Page")})
-                st.download_button("Download Live US Paid Ads CSV", _us_p_df.to_csv(index=False).encode("utf-8"), file_name="connext_live_us_paid_ads.csv", mime="text/csv", key="dl_us_paid")
+                _pdl1, _pdl2 = st.columns([1.2, 1.4])
+                _pdl1.download_button("Download Live US Paid Ads CSV", _us_p_df.to_csv(index=False).encode("utf-8"), file_name="connext_live_us_paid_ads.csv", mime="text/csv", key="dl_us_paid", icon=":material/download:")
+                if gemini_secret_key and _pdl2.button("Generate Gemini Paid Ad Counter-Strategy", icon=":material/auto_awesome:", type="primary", key="btn_gem_ad_counter"):
+                    with st.spinner("Analyzing competitor US ad headlines & drafting Connext counter-angles..."):
+                        _ad_snap = _us_p_df.head(18)[["Trending Keyword", "Advertiser", "Ad Headline", "Ad Description"]].to_dict(orient="records")
+                        _ad_prompt = f"""You are Head of Paid Search for Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Analyze these LIVE US Google Search ads captured from competitors on Connext's trending BOFU keywords:
+{json.dumps(_ad_snap, indent=2)}
+
+Return a sharp competitive counter-strategy:
+1. **Rival Messaging Patterns (2–3 bullets):** What promises/hooks rivals repeat (e.g., speed, price %, talent guarantees).
+2. **Connext Differentiation Angles (3 bullets):** How to beat them using Connext's co-management, high retention, transparent pricing & compliance.
+3. **5 Counter-Headlines (<= 30 chars each, show char count)** & **2 Counter-Descriptions (<= 90 chars each)** ready for Google/Bing RSAs."""
+                        _ac_txt, _ac_mod = query_gemini_deep_ai(_ad_prompt, gemini_secret_key, mode="balanced")
+                        st.session_state["gem_ad_counter"] = (_ac_txt, _ac_mod)
+                if "gem_ad_counter" in st.session_state:
+                    _ac_txt, _ac_mod = st.session_state["gem_ad_counter"]
+                    if _ac_txt:
+                        st.success(f"Paid Ad Counter-Strategy generated via `{_ac_mod}` (cached 24h)")
+                        st.markdown(_ac_txt)
+                    else:
+                        st.error(_ac_mod)
         else:
             st.info("Add `[serpapi] api_key` in Streamlit Secrets to run automated US Google Ads Transparency checks here.")
 
@@ -5879,40 +6495,45 @@ elif active_module == "comp_blogs":
     ])
 
     with r_sub1:
-        b_top1, b_top2, b_top3 = st.columns([2.2, 1.1, 0.9])
-        blog_days = b_top1.slider("Competitor Blogs & Pages Published / Updated Within (Days):", 14, 90, 45, key="sl_blog_days")
-        if b_top2.button("Scan 12 Competitors' Sitemaps & Blogs", type="primary", key="btn_scan_blogs"):
-            with st.spinner("Auditing 12 competitor robots.txt + XML sitemaps, scraping new B2B blogs, H2 outlines, word counts & schemas (~15–25s)..."):
-                bdf, sm_df, comm_df, bnotes = scan_competitor_new_blogs_auto(lookback_days=blog_days)
-                if not bdf.empty:
-                    cov_l, cls_l, svc_l = [], [], []
-                    for _, row in bdf.iterrows():
-                        chk = check_topic_against_sitemap(row["Main Target Keywords"], row["Blog Headline"], row["Vertical"], live_set, live_df, live_vec, live_mat)
-                        is_cov = chk["already_exists_in_sitemap"]
-                        cov_l.append("Connext Covers" if is_cov else "Content Gap")
-                        cls_l.append(chk["closest_existing_url"] if is_cov else "")
-                        svc_l.append(chk["best_money_url"])
-                    bdf["Connext Status"] = cov_l
-                    bdf["Connext Existing Match"] = cls_l
-                    bdf["Connext Service Page"] = svc_l
-                st.session_state["comp_blogs_df"] = bdf
-                st.session_state["comp_sitemap_df"] = sm_df
-                st.session_state["comp_comm_pages_df"] = comm_df
-                st.session_state["comp_blog_notes"] = bnotes
-                st.session_state["comp_blog_days_used"] = blog_days
-                st.session_state["comp_blog_scan_id"] = datetime.now(timezone.utc).strftime("%H%M%S")
-        if b_top3.button("Clear Cache", key="btn_clr_blogs"):
-            scan_competitor_new_blogs_auto.clear()
-            for k_pop in ("comp_blogs_df", "comp_sitemap_df", "comp_comm_pages_df", "comp_blog_notes", "comp_counter_brief"):
-                st.session_state.pop(k_pop, None)
+        with st.container(border=True):
+            b_top1, b_top2, b_top3 = st.columns([2.2, 1.35, 0.8])
+            blog_days = b_top1.slider("Competitor Blogs & Pages Published / Updated Within (Days):", 14, 90, 45, key="sl_blog_days")
+            with b_top2:
+                st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
+                _do_scan_b = st.button("Scan 12 Competitors' Sitemaps & Blogs", icon=":material/travel_explore:", type="primary", key="btn_scan_blogs", use_container_width=True)
+            with b_top3:
+                st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
+                _do_clr_b = st.button("Clear Cache", icon=":material/delete_sweep:", key="btn_clr_blogs", use_container_width=True)
+
+            if _do_scan_b:
+                with st.spinner("Auditing 12 competitor robots.txt + XML sitemaps, scraping new B2B blogs, H2 outlines, word counts & schemas (~15–25s)..."):
+                    bdf, sm_df, comm_df, bnotes = scan_competitor_new_blogs_auto(lookback_days=blog_days)
+                    if not bdf.empty:
+                        cov_l, cls_l, svc_l = [], [], []
+                        for _, row in bdf.iterrows():
+                            chk = check_topic_against_sitemap(row["Main Target Keywords"], row["Blog Headline"], row["Vertical"], live_set, live_df, live_vec, live_mat)
+                            is_cov = chk["already_exists_in_sitemap"]
+                            cov_l.append("Connext Covers" if is_cov else "Content Gap")
+                            cls_l.append(chk["closest_existing_url"] if is_cov else "")
+                            svc_l.append(chk["best_money_url"])
+                        bdf["Connext Status"] = cov_l
+                        bdf["Connext Existing Match"] = cls_l
+                        bdf["Connext Service Page"] = svc_l
+                    st.session_state["comp_blogs_df"] = bdf
+                    st.session_state["comp_sitemap_df"] = sm_df
+                    st.session_state["comp_comm_pages_df"] = comm_df
+                    st.session_state["comp_blog_notes"] = bnotes
+                    st.session_state["comp_blog_days_used"] = blog_days
+                    st.session_state["comp_blog_scan_id"] = datetime.now(timezone.utc).strftime("%H%M%S")
+            if _do_clr_b:
+                scan_competitor_new_blogs_auto.clear()
+                for k_pop in ("comp_blogs_df", "comp_sitemap_df", "comp_comm_pages_df", "comp_blog_notes", "comp_counter_brief"):
+                    st.session_state.pop(k_pop, None)
 
         comp_sitemap_df = st.session_state.get("comp_sitemap_df", pd.DataFrame())
         comp_blogs_df = st.session_state.get("comp_blogs_df", pd.DataFrame())
         comp_comm_df = st.session_state.get("comp_comm_pages_df", pd.DataFrame())
         used_days = st.session_state.get("comp_blog_days_used", blog_days)
-
-        if "comp_blog_notes" in st.session_state:
-            st.caption("Sitemap scan summary: " + " • ".join(st.session_state["comp_blog_notes"]))
 
         if comp_sitemap_df.empty and comp_blogs_df.empty:
             st.info("Click **Scan 12 Competitors' Sitemaps & Blogs** above to audit all 12 competitors' XML sitemaps, blog archive sizes, publishing velocity, AI bot policies, new commercial pages, and new blog content (cached 24 hours, $0).")
@@ -5930,50 +6551,58 @@ elif active_module == "comp_blogs":
                 avg_rival_vel = round(float(comp_sitemap_df["Velocity (Posts/Mo)"].mean()), 1)
                 ai_blocked_cnt = int(comp_sitemap_df["AI Bots (robots.txt)"].str.contains("Blocked", na=False).sum())
                 render_kpi_strip([
-                    {"label": "Accessible Rival Sitemaps", "value": f"{active_sm_cnt} / {len(comp_sitemap_df)}", "pill": "XML AUDIT", "tone": "blue", "sub": f"Connext index: {len(live_df):,} URLs"},
-                    {"label": "Combined Rival Blog Archive", "value": f"{tot_rival_archive:,}", "pill": "POSTS", "tone": "ok", "sub": f"Connext editorial: {connext_blog_cnt:,}"},
-                    {"label": "Avg Rival Velocity", "value": f"{avg_rival_vel}/mo", "pill": f"{used_days}D PACE", "tone": "warn", "sub": "Normalized monthly publishing rate"},
-                    {"label": "Rivals Blocking AI Bots", "value": f"{ai_blocked_cnt} / {len(comp_sitemap_df)}", "pill": "ROBOTS.TXT", "tone": "ai", "sub": "GPTBot / ClaudeBot / PerplexityBot"},
+                    {"label": "Accessible Rival Sitemaps", "icon": "sitemap", "value": f"{active_sm_cnt} / {len(comp_sitemap_df)}", "pill": "XML AUDIT", "tone": "blue", "sub": f"Connext index: {len(live_df):,} URLs"},
+                    {"label": "Combined Rival Blog Archive", "icon": "file", "value": f"{tot_rival_archive:,}", "pill": "POSTS", "tone": "ok", "sub": f"Connext editorial: {connext_blog_cnt:,}"},
+                    {"label": "Avg Rival Velocity", "icon": "trending", "value": f"{avg_rival_vel}/mo", "pill": f"{used_days}D PACE", "tone": "warn", "sub": "Normalized monthly publishing rate"},
+                    {"label": "Rivals Blocking AI Bots", "icon": "alert", "value": f"{ai_blocked_cnt} / {len(comp_sitemap_df)}", "pill": "ROBOTS.TXT", "tone": "ai", "sub": "GPTBot / ClaudeBot / PerplexityBot"},
                 ])
                 cb_findings, cb_ctx = build_comp_blogs_insights(comp_sitemap_df, comp_blogs_df, comp_comm_df, live_df, used_days)
                 render_ai_insights_panel("comp_blogs", f"Competitor Sitemap & Content Findings ({used_days}d)", cb_findings, cb_ctx, gemini_secret_key, auto_run_gemini_insights)
 
-                st.dataframe(
-                    comp_sitemap_df,
-                    use_container_width=True,
-                    hide_index=True,
-                    key="tbl_comp_sitemaps",
-                    column_config={
-                        "Total Sitemap URLs": st.column_config.NumberColumn("Total URLs", format="%d"),
-                        "Total Blog Archive": st.column_config.NumberColumn("Blog Archive", format="%d"),
-                        "Velocity (Posts/Mo)": st.column_config.NumberColumn("Posts/Mo", format="%.1f"),
-                        "Root Sitemap URL": st.column_config.LinkColumn("XML Sitemap", display_text="Open XML ↗"),
-                    },
-                )
-                st.download_button(
-                    "Download Competitor Sitemap Intelligence CSV",
-                    comp_sitemap_df.to_csv(index=False).encode("utf-8"),
-                    file_name=f"connext_competitor_sitemap_intel_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
-                    mime="text/csv",
-                    key="dl_comp_sitemaps",
-                )
+                with st.container(border=True):
+                    st.dataframe(
+                        comp_sitemap_df,
+                        use_container_width=True,
+                        hide_index=True,
+                        height=458,
+                        key="tbl_comp_sitemaps",
+                        column_config={
+                            "Total Sitemap URLs": st.column_config.NumberColumn("Total URLs", format="%d"),
+                            "Total Blog Archive": st.column_config.NumberColumn("Blog Archive", format="%d"),
+                            "Velocity (Posts/Mo)": st.column_config.NumberColumn("Posts/Mo", format="%.1f"),
+                            "Root Sitemap URL": st.column_config.LinkColumn("XML Sitemap", display_text="Open XML ↗"),
+                        },
+                    )
+                    st.download_button(
+                        "Download Competitor Sitemap Intelligence CSV",
+                        comp_sitemap_df.to_csv(index=False).encode("utf-8"),
+                        file_name=f"connext_competitor_sitemap_intel_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
+                        mime="text/csv",
+                        key="dl_comp_sitemaps",
+                        icon=":material/download:",
+                    )
 
             if not comp_comm_df.empty:
-                with st.expander(f"New / Updated Competitor Commercial & Solution Pages ({len(comp_comm_df)} Non-Blog URLs in Last {used_days}d)", expanded=False):
-                    st.caption("Non-blog commercial, service, industry, location, or tool URLs added or updated in competitors' XML sitemaps—watch for rival launches.")
+                with st.expander(f"New / Updated Competitor Commercial & Solution Pages ({len(comp_comm_df)} Non-Blog URLs in Last {used_days}d)", icon=":material/new_releases:", expanded=False):
+                    _cm_c1, _cm_c2 = st.columns([1.8, 1.0])
+                    _cm_c1.caption("Non-blog commercial, service, industry, location, or tool URLs added or updated in competitors' XML sitemaps—watch for rival launches.")
+                    _cm_rivals = ["All Competitors"] + sorted(comp_comm_df["Competitor"].unique().tolist())
+                    _cm_pick = _cm_c2.selectbox("Filter Rival:", _cm_rivals, key="sel_comm_rival", label_visibility="collapsed")
+                    _cm_view = comp_comm_df[comp_comm_df["Competitor"] == _cm_pick] if _cm_pick != "All Competitors" else comp_comm_df
                     st.dataframe(
-                        comp_comm_df,
+                        _cm_view,
                         use_container_width=True,
                         hide_index=True,
                         key="tbl_comp_comm_pages",
-                        column_config={"Page URL": st.column_config.LinkColumn("Inspect Competitor Page")},
+                        column_config={"Page URL": st.column_config.LinkColumn("Inspect Page", display_text="Open Page ↗")},
                     )
                     st.download_button(
                         "Download Competitor New Commercial Pages CSV",
-                        comp_comm_df.to_csv(index=False).encode("utf-8"),
+                        _cm_view.to_csv(index=False).encode("utf-8"),
                         file_name="connext_competitor_new_commercial_pages.csv",
                         mime="text/csv",
                         key="dl_comp_comm_pages",
+                        icon=":material/download:",
                     )
 
             st.divider()
@@ -5993,13 +6622,15 @@ elif active_module == "comp_blogs":
                     all_bc = sorted(base_blogs["Competitor"].unique().tolist())
                     all_bv = sorted(base_blogs["Vertical"].unique().tolist())
                     all_bfmt = ["All Formats"] + sorted(base_blogs["Content Format"].unique().tolist()) if "Content Format" in base_blogs.columns else ["All Formats"]
-                    b_comps = bf1.multiselect("Competitor:", all_bc, default=all_bc, key=make_stable_key("ms_bc", scan_id, only_b2b_blogs))
-                    b_verts = bf2.multiselect("Vertical:", all_bv, default=all_bv, key=make_stable_key("ms_bv", scan_id, only_b2b_blogs))
+                    b_comps = bf1.multiselect("Competitor:", all_bc, default=[], placeholder="All competitors...", key=make_stable_key("ms_bc_v2", scan_id, only_b2b_blogs))
+                    b_verts = bf2.multiselect("Vertical:", all_bv, default=[], placeholder="All verticals...", key=make_stable_key("ms_bv_v2", scan_id, only_b2b_blogs))
                     b_fmt = bf3.selectbox("Content Format:", all_bfmt, key="sel_b_fmt")
                     b_gap = bf4.selectbox("Connext Coverage:", ["All New Blogs", "Content Gaps Only", "Already Covered"], key="sel_b_gap")
                     b_kw_q = bf5.text_input("Search Blogs:", placeholder="e.g., hipaa, pricing, -culture", key="in_comp_blog_search")
 
-                    bview = base_blogs[(base_blogs["Competitor"].isin(b_comps)) & (base_blogs["Vertical"].isin(b_verts))].copy()
+                    _eff_bc = b_comps if b_comps else all_bc
+                    _eff_bv = b_verts if b_verts else all_bv
+                    bview = base_blogs[(base_blogs["Competitor"].isin(_eff_bc)) & (base_blogs["Vertical"].isin(_eff_bv))].copy()
                     if b_fmt != "All Formats" and "Content Format" in bview.columns:
                         bview = bview[bview["Content Format"] == b_fmt]
                     if b_gap == "Content Gaps Only":
@@ -6025,10 +6656,10 @@ elif active_module == "comp_blogs":
                     avg_bw = int(round(bview[bview["Est. Words"] > 0]["Est. Words"].mean())) if (not bview.empty and "Est. Words" in bview.columns and (bview["Est. Words"] > 0).any()) else 0
                     faq_pct = int(round(bview["Has FAQ?"].mean() * 100)) if (not bview.empty and "Has FAQ?" in bview.columns) else 0
                     render_kpi_strip([
-                        {"label": "Filtered Rival Blogs", "value": f"{len(bview):,}", "pill": f"{_act_riv_cnt} RIVALS", "tone": "blue", "sub": "Newly published / updated posts"},
-                        {"label": "True Content Gaps", "value": f"{_gap_b_cnt:,}", "pill": "OPPORTUNITY", "tone": "warn", "sub": "Topics missing from Connext"},
-                        {"label": "Avg Rival Depth", "value": f"{avg_bw:,}w" if avg_bw > 0 else "—", "pill": "BENCHMARK", "tone": "ok", "sub": "Estimated body word count"},
-                        {"label": "FAQ / Q&A Adoption", "value": f"{faq_pct}%", "pill": "AEO SIGNAL", "tone": "ai", "sub": "Posts with FAQPage or Q&A H2s"},
+                        {"label": "Filtered Rival Blogs", "icon": "file", "value": f"{len(bview):,}", "pill": f"{_act_riv_cnt} RIVALS", "tone": "blue", "sub": "Newly published / updated posts"},
+                        {"label": "True Content Gaps", "icon": "zap", "value": f"{_gap_b_cnt:,}", "pill": "OPPORTUNITY", "tone": "warn", "sub": "Topics missing from Connext"},
+                        {"label": "Avg Rival Depth", "icon": "rank", "value": f"{avg_bw:,}w" if avg_bw > 0 else "—", "pill": "BENCHMARK", "tone": "ok", "sub": "Estimated body word count"},
+                        {"label": "FAQ / Q&A Adoption", "icon": "sparkles", "value": f"{faq_pct}%", "pill": "AEO SIGNAL", "tone": "ai", "sub": "Posts with FAQPage or Q&A H2s"},
                     ])
 
                     if bview.empty:
@@ -6036,58 +6667,62 @@ elif active_module == "comp_blogs":
                     else:
                         bc_ch1, bc_ch2 = st.columns([1.05, 1.15])
                         with bc_ch1:
-                            st.markdown("##### Publishing Activity by Competitor")
-                            c_pub = bview.groupby(["Competitor", "Connext Status"], as_index=False).size().rename(columns={"size": "Posts"})
-                            fig_cpub = px.bar(
-                                c_pub, x="Posts", y="Competitor", color="Connext Status", orientation="h",
-                                color_discrete_map={"Content Gap": CNXT_COLORS["sun"], "Connext Covers": CNXT_COLORS["blue"]},
-                                labels={"Posts": "New Blogs", "Competitor": "", "Connext Status": ""},
-                            )
-                            fig_cpub.update_layout(margin=dict(l=5, r=20, t=10, b=40), yaxis=dict(categoryorder="total ascending"))
-                            st.plotly_chart(style_plotly_light(fig_cpub, height=300, legend_bottom=True), use_container_width=True)
+                            with st.container(border=True):
+                                st.markdown("##### :material/bar_chart: Publishing Activity by Competitor")
+                                c_pub = bview.groupby(["Competitor", "Connext Status"], as_index=False).size().rename(columns={"size": "Posts"})
+                                fig_cpub = px.bar(
+                                    c_pub, x="Posts", y="Competitor", color="Connext Status", orientation="h",
+                                    color_discrete_map={"Content Gap": CNXT_COLORS["sun"], "Connext Covers": CNXT_COLORS["blue"]},
+                                    labels={"Posts": "New Blogs", "Competitor": "", "Connext Status": ""},
+                                )
+                                fig_cpub.update_layout(margin=dict(l=5, r=20, t=8, b=42), yaxis=dict(categoryorder="total ascending"))
+                                st.plotly_chart(style_plotly_light(fig_cpub, height=300, legend_bottom=True), use_container_width=True)
                         with bc_ch2:
-                            st.markdown("##### Competitor Blog Focus by Vertical")
-                            v_pub = bview.groupby(["Vertical", "Connext Status"], as_index=False).size().rename(columns={"size": "Posts"})
-                            fig_vpub = px.bar(
-                                v_pub, x="Posts", y="Vertical", color="Connext Status", orientation="h",
-                                color_discrete_map={"Content Gap": CNXT_COLORS["sun"], "Connext Covers": CNXT_COLORS["blue"]},
-                                labels={"Posts": "New Blogs", "Vertical": "", "Connext Status": ""},
-                            )
-                            fig_vpub.update_layout(margin=dict(l=5, r=20, t=10, b=40), yaxis=dict(categoryorder="total ascending"))
-                            st.plotly_chart(style_plotly_light(fig_vpub, height=300, legend_bottom=True), use_container_width=True)
+                            with st.container(border=True):
+                                st.markdown("##### :material/business_center: Competitor Blog Focus by Vertical")
+                                v_pub = bview.groupby(["Vertical", "Connext Status"], as_index=False).size().rename(columns={"size": "Posts"})
+                                fig_vpub = px.bar(
+                                    v_pub, x="Posts", y="Vertical", color="Connext Status", orientation="h",
+                                    color_discrete_map={"Content Gap": CNXT_COLORS["sun"], "Connext Covers": CNXT_COLORS["blue"]},
+                                    labels={"Posts": "New Blogs", "Vertical": "", "Connext Status": ""},
+                                )
+                                fig_vpub.update_layout(margin=dict(l=5, r=20, t=8, b=42), yaxis=dict(categoryorder="total ascending"))
+                                st.plotly_chart(style_plotly_light(fig_vpub, height=300, legend_bottom=True), use_container_width=True)
 
                         blog_display_cols = [
                             c for c in [
-                                "Competitor", "Published", "Blog Headline", "Main Target Keywords",
-                                "Vertical", "Funnel", "Content Format", "Est. Words", "H2 Count",
-                                "Schemas", "Has FAQ?", "H2 Outline Preview", "Meta Summary",
-                                "Blog Folder", "Source Sitemap", "Connext Status",
-                                "Connext Existing Match", "Connext Service Page", "Blog URL",
+                                "Competitor", "Published", "Connext Status", "Blog Headline",
+                                "Vertical", "Est. Words", "Has FAQ?", "Blog URL",
+                                "Main Target Keywords", "Content Format", "Funnel", "H2 Count",
+                                "Schemas", "Connext Service Page", "Connext Existing Match",
+                                "H2 Outline Preview", "Meta Summary", "Source Sitemap",
                             ] if c in bview.columns
                         ]
-                        st.dataframe(
-                            bview[blog_display_cols],
-                            use_container_width=True, hide_index=True, key="tbl_comp_blogs",
-                            column_config={
-                                "Blog Headline": st.column_config.TextColumn("Blog Headline", width="large"),
-                                "Main Target Keywords": st.column_config.TextColumn("Main Target Keywords", width="medium"),
-                                "Est. Words": st.column_config.NumberColumn("Words", format="%d"),
-                                "H2 Count": st.column_config.NumberColumn("H2s", format="%d"),
-                                "Has FAQ?": st.column_config.CheckboxColumn("FAQ?"),
-                                "H2 Outline Preview": st.column_config.TextColumn("H2 Subheadings", width="large"),
-                                "Meta Summary": st.column_config.TextColumn("Meta Summary", width="large"),
-                                "Connext Existing Match": st.column_config.LinkColumn("Existing Connext Match"),
-                                "Connext Service Page": st.column_config.LinkColumn("Matching Connext Service Page"),
-                                "Blog URL": st.column_config.LinkColumn("Read Competitor Blog"),
-                            },
-                        )
-                        st.download_button(
-                            "Download Competitor New Blogs & Full Metadata CSV",
-                            bview[blog_display_cols].to_csv(index=False).encode("utf-8"),
-                            file_name="connext_competitor_new_blogs_keywords.csv",
-                            mime="text/csv",
-                            key="dl_comp_blogs",
-                        )
+                        with st.container(border=True):
+                            st.dataframe(
+                                bview[blog_display_cols],
+                                use_container_width=True, hide_index=True, key="tbl_comp_blogs",
+                                column_config={
+                                    "Blog Headline": st.column_config.TextColumn("Blog Headline", width="large"),
+                                    "Main Target Keywords": st.column_config.TextColumn("Main Target Keywords", width="medium"),
+                                    "Est. Words": st.column_config.NumberColumn("Words", format="%d"),
+                                    "H2 Count": st.column_config.NumberColumn("H2s", format="%d"),
+                                    "Has FAQ?": st.column_config.CheckboxColumn("FAQ?"),
+                                    "Blog URL": st.column_config.LinkColumn("Post", display_text="Read ↗"),
+                                    "H2 Outline Preview": st.column_config.TextColumn("H2 Subheadings", width="large"),
+                                    "Meta Summary": st.column_config.TextColumn("Meta Summary", width="large"),
+                                    "Connext Existing Match": st.column_config.LinkColumn("Connext Match", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                                    "Connext Service Page": st.column_config.LinkColumn("Target Service Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                                },
+                            )
+                            st.download_button(
+                                "Download Competitor New Blogs & Full Metadata CSV",
+                                bview[blog_display_cols].to_csv(index=False).encode("utf-8"),
+                                file_name="connext_competitor_new_blogs_keywords.csv",
+                                mime="text/csv",
+                                key="dl_comp_blogs",
+                                icon=":material/download:",
+                            )
 
                         # --- SECTION 3: COMPETITOR BLOG DEEP-DIVE & GEMINI COUNTER-ARTICLE BRIEF ---
                         st.divider()
@@ -6118,7 +6753,7 @@ elif active_module == "comp_blogs":
                                 st.caption("No H2 subheadings extracted (page may render content via JS or block direct scraping).")
 
                         if gemini_secret_key:
-                            if st.button("Generate Superior Connext Counter-Article AEO Brief (Gemini AI)", type="primary", key="btn_comp_counter_brief"):
+                            if st.button("Generate Superior Connext Counter-Article AEO Brief (Gemini AI)", icon=":material/auto_awesome:", type="primary", key="btn_comp_counter_brief"):
                                 with st.spinner(f"Building Connext counter-article AEO brief to beat {cb['Competitor']}..."):
                                     counter_prompt = f"""You are Head of SEO & AEO Content Strategy at Connext Global Solutions (US-focused co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
 A tracked competitor just published/updated this blog post:
@@ -6153,17 +6788,68 @@ Create a crisp Counter-Article AEO Brief so Connext outranks {cb['Competitor']} 
                             st.caption("Connect your Google AI Studio Gemini key in Streamlit Secrets to unlock 1-Click Counter-Article AEO Briefs.")
 
     with r_sub2:
-        tc1, tc2, tc3 = st.columns([2.2, 0.9, 0.9])
-        gt_seeds = tc1.text_input("Compare up to 5 B2B Topics in Google Trends:", value="medical billing outsourcing, offshore accounting, virtual assistant outsourcing, nearshore software developers, bpo outsourcing", key="gt_in")
-        gt_geo = tc2.selectbox("Region:", ["US", "CA", "AU", "GB"], index=0, key="gt_geo")
-        gt_tf = tc3.selectbox("Window:", ["today 1-m", "today 3-m", "today 12-m"], index=0, key="gt_tf")
+        _gt_tf_labels = {
+            "Last 30 Days": "today 1-m",
+            "Last 90 Days": "today 3-m",
+            "Last 12 Months": "today 12-m",
+        }
+        with st.container(border=True):
+            st.markdown("#### :material/trending_up: Google Trends Comparison & B2B Industry Radar")
+            tc1, tc2, tc3 = st.columns([2.2, 0.85, 0.95])
+            gt_seeds = tc1.text_input(
+                "Compare up to 5 B2B Topics in Google Trends:",
+                value="medical billing outsourcing, offshore accounting, virtual assistant outsourcing, nearshore software developers, bpo outsourcing",
+                key="gt_in",
+            )
+            gt_geo = tc2.selectbox("Region:", ["US", "CA", "AU", "GB"], index=0, key="gt_geo")
+            gt_tf_lbl = tc3.selectbox("Window:", list(_gt_tf_labels.keys()), index=0, key="gt_tf_lbl")
+            gt_tf = _gt_tf_labels[gt_tf_lbl]
 
-        news_vert = st.selectbox("B2B Industry News Feed (Last 14 Days):", list(INDUSTRY_NEWS_FEEDS.keys()), index=0, key="sel_news_vert")
-        if st.button("Load B2B Google Trends & Industry Headlines", type="primary", key="btn_load_gt"):
+            nf1, nf2 = st.columns([1.8, 1.2])
+            news_vert = nf1.selectbox("B2B Industry News Feed (Last 14 Days):", list(INDUSTRY_NEWS_FEEDS.keys()), index=0, key="sel_news_vert")
+            with nf2:
+                st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+                hide_news_spam = st.checkbox("Filter Press-Release & Directory Spam (e.g., yespress.io)", value=True, key="chk_hide_news_spam")
+
+            use_serpapi_trends = False
+            if has_serpapi_secret:
+                use_serpapi_trends = st.checkbox(
+                    "Auto-Fallback to SerpApi Google Trends if Cloud IP Is Rate-Limited (2 credits • cached 7 days)",
+                    value=True,
+                    key="chk_serpapi_gt",
+                    help="Cloud IPs (Streamlit Cloud) are frequently rate-limited by free Google Trends. Enabling this automatically falls back to your SerpApi key for the 5-topic chart & rising queries (cached 7 days).",
+                )
+
+            seed_preview_list = [s.strip() for s in gt_seeds.split(",") if s.strip()][:5]
+            gt_explore_url = f"https://trends.google.com/trends/explore?date={urllib.parse.quote(gt_tf)}&geo={urllib.parse.quote(gt_geo)}&q={urllib.parse.quote(','.join(seed_preview_list))}"
+
+            gb1, gb2, gb3 = st.columns([1.65, 1.25, 0.75])
+            _do_load_gt = gb1.button("Load Trends & Industry Headlines", icon=":material/trending_up:", type="primary", key="btn_load_gt", use_container_width=True)
+            gb2.link_button("Open Live in Google Trends ↗", gt_explore_url, icon=":material/open_in_new:", use_container_width=True)
+            _do_clr_gt = gb3.button("Clear Cache", icon=":material/delete_sweep:", key="btn_clr_gt", use_container_width=True)
+
+        if _do_clr_gt:
+            fetch_free_google_trends_b2b.clear()
+            fetch_serpapi_google_trends_b2b.clear()
+            fetch_b2b_industry_trending_feed.clear()
+            for _kpop in ("gt_iot_df", "gt_ris_df", "gt_notes", "b2b_news_df", "gt_loaded", "gem_news_angles"):
+                st.session_state.pop(_kpop, None)
+            st.rerun()
+
+        if _do_load_gt:
             seed_tup = tuple(s.strip().lower() for s in gt_seeds.split(",") if s.strip())[:5]
-            with st.spinner("Fetching B2B Google Trends & industry headlines (~10s)..."):
+            with st.spinner("Fetching B2B Google Trends & filtered industry headlines (~10s)..."):
                 if seed_tup:
                     iot_d, ris_d, g_n = fetch_free_google_trends_b2b(seed_tup, geo=gt_geo, timeframe=gt_tf, strict_b2b=strict_b2b_filter)
+                    if iot_d.empty and has_serpapi_secret and use_serpapi_trends:
+                        iot_d, ris_d, s_notes = fetch_serpapi_google_trends_b2b(
+                            str(st.secrets["serpapi"]["api_key"]).strip(),
+                            seed_tup,
+                            geo=gt_geo,
+                            timeframe=gt_tf,
+                            strict_b2b=strict_b2b_filter,
+                        )
+                        g_n = s_notes or g_n
                 else:
                     iot_d, ris_d, g_n = pd.DataFrame(), pd.DataFrame(), ["Enter at least one B2B topic above to chart Google Trends."]
                 if not ris_d.empty:
@@ -6178,181 +6864,562 @@ Create a crisp Counter-Article AEO Brief so Connext outranks {cb['Competitor']} 
                 st.session_state["gt_iot_df"] = iot_d
                 st.session_state["gt_ris_df"] = ris_d
                 st.session_state["gt_notes"] = g_n
-                st.session_state["b2b_news_df"] = fetch_b2b_industry_trending_feed(news_vert)
+                st.session_state["b2b_news_df"] = fetch_b2b_industry_trending_feed(news_vert, hide_pr_spam=hide_news_spam)
                 st.session_state["b2b_news_vert_lbl"] = news_vert
                 st.session_state["gt_loaded"] = True
 
         if not st.session_state.get("gt_loaded"):
-            st.info("Click **Load B2B Google Trends & Industry Headlines** above to pull 0–100 search interest curves, rising B2B queries, and 14-day industry news ($0).")
+            st.info("Click **Load Trends & Industry Headlines** above to pull 0–100 search interest curves, rising B2B queries, and spam-filtered 14-day industry news.")
         else:
-            if st.session_state.get("gt_notes"):
-                st.caption(" • ".join(st.session_state["gt_notes"]))
             iot_df = st.session_state.get("gt_iot_df", pd.DataFrame())
             ris_df = st.session_state.get("gt_ris_df", pd.DataFrame())
             b2b_news_df = st.session_state.get("b2b_news_df", pd.DataFrame())
+            gt_notes_list = st.session_state.get("gt_notes") or []
 
-            if iot_df.empty and ris_df.empty and b2b_news_df.empty:
-                st.info("No Google Trends or industry news rows were returned right now. Try again in a minute or adjust the seed terms above.")
+            _lead_gt_kw, _lead_gt_avg = "—", 0
             if not iot_df.empty:
-                fig_gt = px.line(iot_df, x="date", y="interest_score", color="keyword", color_discrete_sequence=[CNXT_COLORS["blue"], CNXT_COLORS["sun"], CNXT_COLORS["teal"], CNXT_COLORS["twilight"], CNXT_COLORS["red"]], labels={"date": "", "interest_score": "Search Interest (0–100)", "keyword": ""})
-                fig_gt.update_layout(margin=dict(l=10, r=10, t=10, b=40))
-                st.plotly_chart(style_plotly_light(fig_gt, height=310, legend_bottom=True, unified_hover=True), use_container_width=True)
-            if not ris_df.empty:
-                st.markdown("**Rising B2B Queries (Google Trends)**")
-                st.dataframe(ris_df, use_container_width=True, hide_index=True, key="tbl_gt_r", column_config={"Target Service Page": st.column_config.LinkColumn("Target Service Page")})
+                _gt_avgs = iot_df.groupby("keyword")["interest_score"].mean().sort_values(ascending=False)
+                _lead_gt_kw = trunc_text(str(_gt_avgs.index[0]).title(), 26)
+                _lead_gt_avg = int(round(float(_gt_avgs.iloc[0])))
+            _news_cnt = len(b2b_news_df)
+            _news_srcs = int(b2b_news_df["Source"].nunique()) if not b2b_news_df.empty else 0
+            _gt_gaps_cnt = int((ris_df["Connext Status"] == "New Topic Gap").sum()) if (not ris_df.empty and "Connext Status" in ris_df.columns) else 0
+            render_kpi_strip([
+                {"label": "Google Trends Chart", "icon": "trending", "value": f"{_lead_gt_avg}/100" if not iot_df.empty else "Rate-Limited", "pill": gt_geo, "tone": "ok" if not iot_df.empty else "warn", "sub": f"Lead topic: {_lead_gt_kw}" if not iot_df.empty else "Enable SerpApi fallback or open live ↗"},
+                {"label": "Rising Breakout Queries", "icon": "sparkles", "value": f"{len(ris_df):,}", "pill": f"{_gt_gaps_cnt} GAPS", "tone": "ai" if _gt_gaps_cnt > 0 else "blue", "sub": "Related B2B searches checked vs. sitemap"},
+                {"label": "Verified B2B Headlines", "icon": "file", "value": f"{_news_cnt:,}", "pill": "LAST 14D", "tone": "blue", "sub": f"Across {_news_srcs} news sources (spam filtered)"},
+                {"label": "Active Vertical Focus", "icon": "globe", "value": f"{b2b_news_df['Vertical'].nunique() if not b2b_news_df.empty else 0}", "pill": "VERTICALS", "tone": "ok", "sub": trunc_text(st.session_state.get("b2b_news_vert_lbl", news_vert), 30)},
+            ])
+
+            _gt_findings = []
+            if not iot_df.empty:
+                _gt_avgs = iot_df.groupby("keyword")["interest_score"].mean().sort_values(ascending=False)
+                _top_k = str(_gt_avgs.index[0])
+                _gt_findings.append({
+                    "tag": "TRENDS LEADER",
+                    "tone": "ok",
+                    "title": f"Highest Search Interest ({gt_geo}): {trunc_text(_top_k.title(), 36)}",
+                    "body_html": f"Averaged <strong>{int(round(float(_gt_avgs.iloc[0])))}/100</strong> relative interest over <strong>{html.escape(gt_tf_lbl)}</strong> across your compared B2B topics.",
+                    "action": "Align paid search budgets & editorial calendar toward peak demand",
+                })
+            else:
+                _gt_findings.append({
+                    "tag": "CLOUD IP LIMIT",
+                    "tone": "warn",
+                    "title": "Free Google Trends Rate-Limited on Cloud IP",
+                    "body_html": "Streamlit Cloud shared IPs often hit Google's 429 limit. Enable the <strong>SerpApi Google Trends fallback</strong> above (2 credits, cached 7d) or click <strong>Open Live in Google Trends ↗</strong>.",
+                    "action": "Check the SerpApi fallback toggle & click Load Trends to render the live chart",
+                })
             if not b2b_news_df.empty:
-                st.markdown(f"**Live B2B Industry Trend Headlines — {st.session_state.get('b2b_news_vert_lbl', news_vert)}**")
-                st.dataframe(b2b_news_df, use_container_width=True, hide_index=True, key="tbl_b2b_news", column_config={"Article Link": st.column_config.LinkColumn("Read Article")})
+                _n0 = b2b_news_df.iloc[0]
+                _top_nv = b2b_news_df["Vertical"].value_counts().index[0]
+                _gt_findings.append({
+                    "tag": "INDUSTRY PULSE",
+                    "tone": "blue",
+                    "title": f"Latest Story ({_n0['Date']}) • Top Vertical: {trunc_text(str(_top_nv), 24)}",
+                    "body_html": f"Newest headline from <strong>{html.escape(str(_n0['Source']))}</strong>: <em>&ldquo;{html.escape(trunc_text(str(_n0['Trending B2B Headline']), 65))}&rdquo;</em>.",
+                    "action": "Generate timely LinkedIn/blog commentary angles with Gemini below",
+                })
+            _gt_ctx = {
+                "region": gt_geo,
+                "window": gt_tf_lbl,
+                "feed": st.session_state.get("b2b_news_vert_lbl", news_vert),
+                "top_headlines": b2b_news_df.head(8)[["Date", "Trending B2B Headline", "Vertical", "Source"]].to_dict(orient="records") if not b2b_news_df.empty else [],
+                "rising_queries": ris_df.head(8).to_dict(orient="records") if not ris_df.empty else [],
+            }
+            render_ai_insights_panel("gt_news", "Google Trends & B2B Industry Findings", _gt_findings, _gt_ctx, gemini_secret_key, auto_run_gemini_insights)
+
+            if gt_notes_list:
+                st.caption(" • ".join(gt_notes_list))
+
+            if not iot_df.empty:
+                with st.container(border=True):
+                    st.markdown(f"#### :material/show_chart: Relative Search Interest ({gt_geo} • {gt_tf_lbl})")
+                    fig_gt = px.line(
+                        iot_df, x="date", y="interest_score", color="keyword",
+                        color_discrete_sequence=[CNXT_COLORS["blue"], CNXT_COLORS["sun"], CNXT_COLORS["teal"], CNXT_COLORS["twilight"], CNXT_COLORS["red"]],
+                        labels={"date": "", "interest_score": "Search Interest (0–100)", "keyword": ""},
+                    )
+                    fig_gt.update_traces(line=dict(width=2.4))
+                    fig_gt.update_layout(margin=dict(l=10, r=10, t=10, b=48), xaxis=dict(tickformat="%b %d"))
+                    st.plotly_chart(style_plotly_light(fig_gt, height=320, legend_bottom=True, unified_hover=True), use_container_width=True)
+
+            if not ris_df.empty:
+                with st.container(border=True):
+                    st.markdown(f"#### :material/bolt: Rising B2B Queries ({len(ris_df)})")
+                    st.dataframe(
+                        ris_df,
+                        use_container_width=True,
+                        hide_index=True,
+                        key="tbl_gt_r",
+                        column_config={
+                            "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        },
+                    )
+
+            if not b2b_news_df.empty:
+                with st.container(border=True):
+                    st.markdown(f"#### :material/newspaper: Live B2B Industry Trend Headlines — {st.session_state.get('b2b_news_vert_lbl', news_vert)} ({len(b2b_news_df)})")
+                    st.dataframe(
+                        b2b_news_df,
+                        use_container_width=True,
+                        hide_index=True,
+                        key="tbl_b2b_news",
+                        column_config={
+                            "Trending B2B Headline": st.column_config.TextColumn("Trending B2B Headline", width="large"),
+                            "Article Link": st.column_config.LinkColumn("Article", display_text="Read ↗"),
+                        },
+                    )
+                    _nb1, _nb2 = st.columns([1.1, 1.5])
+                    _nb1.download_button(
+                        "Download B2B Industry News CSV",
+                        b2b_news_df.to_csv(index=False).encode("utf-8"),
+                        file_name="connext_b2b_industry_news.csv",
+                        mime="text/csv",
+                        key="dl_b2b_news",
+                        icon=":material/download:",
+                    )
+                    if gemini_secret_key and _nb2.button("Generate 3 Timely Blog & LinkedIn Angles from News (Gemini AI)", icon=":material/auto_awesome:", type="primary", key="btn_gem_news_angles"):
+                        with st.spinner("Turning latest B2B industry headlines into Connext thought-leadership angles..."):
+                            _nh_snap = b2b_news_df.head(10)[["Date", "Trending B2B Headline", "Vertical", "Source"]].to_dict(orient="records")
+                            _nh_prompt = f"""You are Content Strategy Lead at Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Review these real B2B outsourcing headlines from the last 14 days:
+{json.dumps(_nh_snap, indent=2)}
+
+Propose **3 timely Newsjacking Content Angles** (for Connext's Blog & LinkedIn):
+For each angle, provide:
+- **Working Headline**
+- **News Hook** (which headline/trend it ties to)
+- **Connext Co-Management POV** (2 concise sentences)
+- **Best Commercial Service Page CTA**"""
+                            _na_txt, _na_mod = query_gemini_deep_ai(_nh_prompt, gemini_secret_key, mode="balanced")
+                            st.session_state["gem_news_angles"] = (_na_txt, _na_mod)
+                    if "gem_news_angles" in st.session_state:
+                        _na_txt, _na_mod = st.session_state["gem_news_angles"]
+                        if _na_txt:
+                            st.success(f"Newsjacking Angles generated via `{_na_mod}` (cached 24h)")
+                            st.markdown(_na_txt)
+                        else:
+                            st.error(_na_mod)
+            elif iot_df.empty and ris_df.empty:
+                st.info("No Google Trends or industry news rows were returned right now. Try adjusting your seed terms or unchecking the press-release filter.")
 
     with r_sub3:
         if has_bing_secret:
-            if st.button("Load / Refresh Bing Webmaster Queries", type="primary", key="btn_ref_bing"):
+            with st.container(border=True):
+                _b_top1, _b_top2, _b_top3 = st.columns([2.2, 1.35, 0.8])
+                _b_top1.markdown("#### :material/language: Bing & ChatGPT / Copilot Search Performance ($0)")
+                _b_top1.caption("Bing Webmaster Tools powers Microsoft Copilot & ChatGPT Search discovery. Spot Bing-unique queries & Top-3 citation wins.")
+                _do_ref_bing = _b_top2.button("Load / Refresh Bing Queries", icon=":material/sync:", type="primary", key="btn_ref_bing", use_container_width=True)
+                _do_clr_bing = _b_top3.button("Clear Cache", icon=":material/delete_sweep:", key="btn_clr_bing", use_container_width=True)
+
+            if _do_clr_bing:
+                fetch_free_bing_webmaster_queries.clear()
+                for _kpop in ("bing_wmt_df", "bing_wmt_stat"):
+                    st.session_state.pop(_kpop, None)
+                st.rerun()
+
+            if _do_ref_bing:
                 with st.spinner("Syncing Bing Webmaster Tools (~8s)..."):
-                    bdf, b_stat = fetch_free_bing_webmaster_queries(str(st.secrets["bing"]["api_key"]), st.secrets["bing"].get("site_url", "https://connextglobal.com/"), brand_regex, exclude_local_ph, custom_negatives, strict_b2b_filter)
+                    bdf, b_stat = fetch_free_bing_webmaster_queries(
+                        str(st.secrets["bing"]["api_key"]),
+                        st.secrets["bing"].get("site_url", "https://connextglobal.com/"),
+                        brand_regex,
+                        exclude_local_ph,
+                        custom_negatives,
+                        strict_b2b_filter,
+                    )
+                    if not bdf.empty:
+                        _gsc_q_set = set(raw_df["query"].unique().tolist()) if not raw_df.empty else set()
+                        bdf["In Google GSC?"] = bdf["query"].apply(lambda q: "Also in GSC" if q in _gsc_q_set else "Bing-Unique")
+                        bdf["Target Service Page"] = bdf.apply(
+                            lambda r: check_topic_against_sitemap(r["query"], "", r["vertical"], live_set, live_df, live_vec, live_mat)["best_money_url"],
+                            axis=1,
+                        )
                     st.session_state["bing_wmt_df"] = bdf
                     st.session_state["bing_wmt_stat"] = b_stat
+
             if "bing_wmt_stat" not in st.session_state:
-                st.info("Click **Load / Refresh Bing Webmaster Queries** above to pull real Bing Search impressions, clicks, and rankings ($0).")
+                st.info("Click **Load / Refresh Bing Queries** above to pull real Bing Search impressions, clicks, rankings, and Bing-unique Copilot/ChatGPT queries ($0).")
             else:
-                st.caption(st.session_state["bing_wmt_stat"])
                 bing_df = st.session_state.get("bing_wmt_df", pd.DataFrame())
-                if not bing_df.empty:
-                    bing_df["Growth"] = bing_df["growth_pct"].apply(fmt_signed_pct)
-                    st.dataframe(bing_df[["query", "vertical", "bing_impr_recent", "bing_clicks", "Growth", "bing_rank_label"]], use_container_width=True, hide_index=True, key="tbl_bing", column_config={"query": "Bing Query", "vertical": "Vertical", "bing_impr_recent": "Recent Impr.", "bing_clicks": "Clicks", "bing_rank_label": "Bing Rank"})
-                    st.download_button("Download Bing Search Queries CSV", bing_df[["query", "vertical", "bing_impr_recent", "bing_clicks", "Growth", "bing_rank_label"]].to_csv(index=False).encode("utf-8"), file_name="connext_bing_search_queries.csv", mime="text/csv", key="dl_bing")
+                if bing_df.empty:
+                    st.warning(st.session_state["bing_wmt_stat"])
+                else:
+                    _b_impr = int(bing_df["bing_impr_recent"].sum())
+                    _b_clks = int(bing_df["bing_clicks"].sum())
+                    _b_top3 = int(((bing_df["bing_rank"] > 0) & (bing_df["bing_rank"] <= 3.0)).sum())
+                    _b_sd = int(((bing_df["bing_rank"] > 3.0) & (bing_df["bing_rank"] <= 15.0)).sum())
+                    _b_uniq = int((bing_df["In Google GSC?"] == "Bing-Unique").sum()) if "In Google GSC?" in bing_df.columns else 0
+                    render_kpi_strip([
+                        {"label": "B2B Bing Queries", "icon": "globe", "value": f"{len(bing_df):,}", "pill": "BING WMT", "tone": "blue", "sub": f"{_b_uniq} Bing-unique (not seen in Google GSC)"},
+                        {"label": "Recent Bing Impressions", "icon": "eye", "value": f"{_b_impr:,}", "pill": f"{_b_clks:,} CLICKS", "tone": "ok", "sub": f"Blended Bing CTR: {round((_b_clks / max(_b_impr, 1)) * 100, 2):.2f}%"},
+                        {"label": "Top 3 Bing Rankings", "icon": "rank", "value": f"{_b_top3:,}", "pill": "COPILOT / GPT", "tone": "ai", "sub": "High citation probability in ChatGPT Search"},
+                        {"label": "Striking Distance (#4–15)", "icon": "zap", "value": f"{_b_sd:,}", "pill": "QUICK WINS", "tone": "warn", "sub": "Push to Top 3 for Bing & Copilot visibility"},
+                    ])
+
+                    _bf_list = []
+                    _b0 = bing_df.iloc[0]
+                    _bf_list.append({
+                        "tag": "TOP BING DEMAND",
+                        "tone": "blue",
+                        "title": f"Lead Bing Query: {trunc_text(str(_b0['query']).title(), 38)}",
+                        "body_html": f"<strong>{int(_b0['bing_impr_recent']):,}</strong> recent impr., <strong>{int(_b0['bing_clicks']):,}</strong> clicks ({fmt_signed_pct(_b0['growth_pct'])}) at <strong>{html.escape(str(_b0['bing_rank_label']))}</strong> in <strong>{html.escape(str(_b0['vertical']))}</strong>.",
+                        "action": f"Reinforce page depth & Bing Ads coverage for {url_to_path(str(_b0.get('Target Service Page', '/our-service-model')))}",
+                    })
+                    if _b_uniq > 0:
+                        _u0 = bing_df[bing_df["In Google GSC?"] == "Bing-Unique"].iloc[0]
+                        _bf_list.append({
+                            "tag": "BING-UNIQUE SIGNAL",
+                            "tone": "ai",
+                            "title": f"{_b_uniq} Queries Seen Only on Bing / Copilot",
+                            "body_html": f"Top Bing-only query missing from your Google GSC window: <strong>&ldquo;{html.escape(str(_u0['query']))}&rdquo;</strong> ({int(_u0['bing_impr_recent']):,} impr., {html.escape(str(_u0['bing_rank_label']))}).",
+                            "action": "Add these Bing-unique phrases to Microsoft Ads & AEO FAQ sections",
+                        })
+                    _b_ctx = {
+                        "total_bing_queries": len(bing_df),
+                        "top3_count": _b_top3,
+                        "bing_unique_count": _b_uniq,
+                        "top_10_bing": bing_df.head(10)[["query", "vertical", "bing_impr_recent", "bing_clicks", "growth_pct", "bing_rank_label"]].to_dict(orient="records"),
+                    }
+                    render_ai_insights_panel("bing_wmt", "Bing & ChatGPT Search Findings", _bf_list, _b_ctx, gemini_secret_key, auto_run_gemini_insights)
+
+                    with st.container(border=True):
+                        _bf1, _bf2, _bf3 = st.columns([1.2, 1.0, 1.1])
+                        _b_verts = ["All Verticals"] + sorted(bing_df["vertical"].unique().tolist())
+                        _sel_bv = _bf1.selectbox("Vertical:", _b_verts, key="sel_bing_vert")
+                        _sel_buniq = _bf2.selectbox("GSC Overlap:", ["All Bing Queries", "Bing-Unique Only", "Also in Google GSC"], key="sel_bing_uniq")
+                        _b_q_in = _bf3.text_input("Search Bing Queries:", placeholder="e.g., call center, -meaning", key="in_bing_search")
+
+                        _bview = bing_df.copy()
+                        if _sel_bv != "All Verticals":
+                            _bview = _bview[_bview["vertical"] == _sel_bv]
+                        if _sel_buniq == "Bing-Unique Only" and "In Google GSC?" in _bview.columns:
+                            _bview = _bview[_bview["In Google GSC?"] == "Bing-Unique"]
+                        elif _sel_buniq == "Also in Google GSC" and "In Google GSC?" in _bview.columns:
+                            _bview = _bview[_bview["In Google GSC?"] == "Also in GSC"]
+                        if _b_q_in.strip():
+                            _bi, _be = _parse_search_terms(_b_q_in)
+                            _bview = _bview[_bview["query"].apply(lambda q: _matches_search_terms(q, _bi, _be))]
+
+                        _bview["Growth"] = _bview["growth_pct"].apply(fmt_signed_pct)
+                        st.caption(f"Showing **{len(_bview):,}** of **{len(bing_df):,}** non-branded B2B Bing queries.")
+                        _b_cols = [c for c in ["query", "vertical", "funnel", "In Google GSC?", "bing_impr_recent", "bing_clicks", "Growth", "bing_rank_label", "Target Service Page"] if c in _bview.columns]
+                        st.dataframe(
+                            _bview[_b_cols],
+                            use_container_width=True,
+                            hide_index=True,
+                            key="tbl_bing",
+                            column_config={
+                                "query": st.column_config.TextColumn("Bing Query", width="medium"),
+                                "vertical": "Vertical",
+                                "funnel": "Funnel",
+                                "bing_impr_recent": st.column_config.NumberColumn("Recent Impr.", format="%d"),
+                                "bing_clicks": st.column_config.NumberColumn("Clicks", format="%d"),
+                                "bing_rank_label": "Bing Rank",
+                                "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                            },
+                        )
+                        st.download_button(
+                            "Download Bing Search Queries CSV",
+                            _bview[_b_cols].to_csv(index=False).encode("utf-8"),
+                            file_name="connext_bing_search_queries.csv",
+                            mime="text/csv",
+                            key="dl_bing",
+                            icon=":material/download:",
+                        )
         else:
             st.markdown("""<div class="cnxt-callout"><strong>Connect Free Bing Webmaster Tools ($0):</strong> Go to <strong>bing.com/webmasters → Settings → API Access → Generate API Key</strong>, then add <code>[bing]</code> with <code>api_key</code> and <code>site_url = "https://connextglobal.com/"</code> in Streamlit Secrets.</div>""", unsafe_allow_html=True)
 
     with r_sub4:
-        rc1, rc2, rc3 = st.columns([1.2, 1.4, 0.8])
-        seed_options = f_trends["topic"].tolist() if not f_trends.empty else ["medical billing outsourcing", "offshore accounting", "virtual assistant outsourcing", "nearshore software developers"]
-        picked_seed = rc1.selectbox("Pick Surging GSC Topic:", seed_options, key="sel_res_seed")
-        custom_seed = rc2.text_input("Or Type Custom B2B Topic:", placeholder="e.g., dental billing outsourcing", key="in_res_seed")
-        active_seed = (custom_seed.strip() or picked_seed or "").strip()
-        if rc3.button("Mine Questions & Reddit", type="primary", disabled=not bool(active_seed), key="btn_mine_res"):
-            with st.spinner(f"Mining Google/Bing Autocomplete & Reddit for '{active_seed}' (~10s)..."):
-                s_df = fetch_free_google_and_bing_suggestions(active_seed, strict_b2b=strict_b2b_filter)
+        with st.container(border=True):
+            st.markdown("#### :material/forum: Autocomplete Question Miner & Reddit B2B Pain-Point Finder")
+            rc1, rc2, rc3 = st.columns([1.3, 1.3, 0.9])
+            seed_options = f_trends["topic"].tolist() if not f_trends.empty else ["medical billing outsourcing", "offshore accounting", "virtual assistant outsourcing", "nearshore software developers"]
+            picked_seed = rc1.selectbox("Pick Surging GSC Topic:", seed_options, key="sel_res_seed")
+            custom_seed = rc2.text_input("Or Type Custom B2B Topic:", placeholder="e.g., dental billing outsourcing", key="in_res_seed")
+            active_seed = (custom_seed.strip() or picked_seed or "").strip()
+            with rc3:
+                st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+                _do_mine = st.button("Mine Questions & Reddit", icon=":material/forum:", type="primary", disabled=not bool(active_seed), key="btn_mine_res", use_container_width=True)
+
+            _opt_c1, _opt_c2 = st.columns([1.8, 1.0])
+            _use_serp_reddit = False
+            if has_serpapi_secret:
+                _use_serp_reddit = _opt_c1.checkbox(
+                    "Auto-Fallback to SerpApi `site:reddit.com` if Reddit Blocks Cloud IP (1 credit • cached 24h)",
+                    value=True,
+                    key="chk_serp_reddit",
+                )
+            _core_preview = _extract_core_b2b_seed(active_seed)
+            _reddit_live_url = f"https://www.reddit.com/search/?q={urllib.parse.quote(_core_preview + ' outsourcing')}&sort=relevance&t=year"
+            _opt_c2.link_button("Open Live on Reddit ↗", _reddit_live_url, icon=":material/open_in_new:", use_container_width=True)
+
+        if _do_mine:
+            with st.spinner(f"Mining cleaned Google/Bing Autocomplete & Reddit discussions for '{active_seed}' (~10s)..."):
+                s_df, s_note = fetch_free_google_and_bing_suggestions(active_seed, strict_b2b=strict_b2b_filter, exclude_local_ph=exclude_local_ph)
                 if not s_df.empty:
-                    s_df["Connext Status"] = ["Already Covered" if check_topic_against_sitemap(q, "", classify_sector(q), live_set, live_df, live_vec, live_mat)["already_exists_in_sitemap"] else "New Gap" for q in s_df["Search Suggestion"]]
+                    s_df["Status"] = [
+                        "Covered" if check_topic_against_sitemap(q, "", classify_sector(q), live_set, live_df, live_vec, live_mat)["already_exists_in_sitemap"] else "New Gap"
+                        for q in s_df["Search Suggestion"]
+                    ]
+                r_df, r_note = fetch_free_reddit_b2b_discussions(
+                    active_seed,
+                    serpapi_key=(str(st.secrets["serpapi"]["api_key"]).strip() if (has_serpapi_secret and _use_serp_reddit) else ""),
+                )
                 st.session_state["res_sugg_df"] = s_df
-                st.session_state["res_red_df"] = fetch_free_reddit_b2b_discussions(active_seed)
+                st.session_state["res_sugg_note"] = s_note
+                st.session_state["res_red_df"] = r_df
+                st.session_state["res_red_note"] = r_note
                 st.session_state["res_seed_lbl"] = active_seed
+                st.session_state.pop("gem_pain_brief", None)
 
         if "res_seed_lbl" not in st.session_state:
-            st.info("Pick a topic above and click **Mine Questions & Reddit** to discover real Google/Bing autocomplete queries and Reddit buyer pain points ($0).")
+            st.info("Pick a topic above and click **Mine Questions & Reddit** to discover cleaned Google/Bing autocomplete queries (job-seeker spam removed) and real Reddit buyer pain points.")
         else:
-            col_sugg, col_red = st.columns(2)
+            sdf = st.session_state.get("res_sugg_df", pd.DataFrame())
+            rdf = st.session_state.get("res_red_df", pd.DataFrame())
+            s_lbl = st.session_state["res_seed_lbl"]
+            _s_gaps = int((sdf["Status"] == "New Gap").sum()) if (not sdf.empty and "Status" in sdf.columns) else 0
+            _s_qcnt = int((sdf["Intent"] == "Question / AEO").sum()) if (not sdf.empty and "Intent" in sdf.columns) else 0
+            render_kpi_strip([
+                {"label": "Clean B2B Suggestions", "icon": "sparkles", "value": f"{len(sdf):,}", "pill": "GOOGLE + BING", "tone": "blue", "sub": "Job-seeker & student spam filtered"},
+                {"label": "New Content Gaps", "icon": "zap", "value": f"{_s_gaps:,}", "pill": "MISSING", "tone": "warn" if _s_gaps > 0 else "ok", "sub": "Not yet covered in connextglobal.com"},
+                {"label": "Question / AEO Prompts", "icon": "file", "value": f"{_s_qcnt:,}", "pill": "FAQ READY", "tone": "ai", "sub": "Direct buyer questions for H2s & schema"},
+                {"label": "Reddit Buyer Threads", "icon": "globe", "value": f"{len(rdf):,}", "pill": "PAIN POINTS", "tone": "ok" if not rdf.empty else "warn", "sub": trunc_text(st.session_state.get("res_red_note", ""), 42)},
+            ])
+
+            _ar_findings = []
+            if not sdf.empty:
+                _gap_rows = sdf[sdf["Status"] == "New Gap"] if "Status" in sdf.columns else sdf
+                _top_s = _gap_rows.iloc[0]["Search Suggestion"] if not _gap_rows.empty else sdf.iloc[0]["Search Suggestion"]
+                _ar_findings.append({
+                    "tag": "AUTOCOMPLETE GAP",
+                    "tone": "ai",
+                    "title": f"{len(sdf)} Clean Suggestions ({_s_gaps} New Gaps)",
+                    "body_html": f"Top uncaptured B2B autocomplete suggestion for <strong>{html.escape(s_lbl)}</strong>: <code>{html.escape(str(_top_s))}</code>.",
+                    "action": "Add top Question/Pricing suggestions as H2 FAQs on your target page",
+                })
+            if not rdf.empty:
+                _r0 = rdf.iloc[0]
+                _ar_findings.append({
+                    "tag": "BUYER PAIN POINT",
+                    "tone": "warn",
+                    "title": f"{len(rdf)} Real Reddit Buyer Discussions Found",
+                    "body_html": f"Top thread in <strong>{html.escape(str(_r0['Community']))}</strong>: <em>&ldquo;{html.escape(trunc_text(str(_r0['Buyer Question / Discussion']), 64))}&rdquo;</em>.",
+                    "action": "Synthesize real buyer objections into sales/content copy with Gemini below",
+                })
+            if _ar_findings:
+                _ar_ctx = {
+                    "seed": s_lbl,
+                    "suggestions": sdf.head(15).to_dict(orient="records") if not sdf.empty else [],
+                    "reddit_threads": rdf.head(8)[["Community", "Buyer Question / Discussion", "Comments"]].to_dict(orient="records") if not rdf.empty else [],
+                }
+                render_ai_insights_panel("auto_reddit", f"Autocomplete & Reddit Findings ({s_lbl})", _ar_findings, _ar_ctx, gemini_secret_key, auto_run_gemini_insights)
+
+            col_sugg, col_red = st.columns([1.1, 1.0])
             with col_sugg:
-                st.markdown(f"**Google & Bing Autocomplete for `{st.session_state['res_seed_lbl']}`**")
-                sdf = st.session_state.get("res_sugg_df", pd.DataFrame())
-                if sdf.empty:
-                    st.info("No B2B autocomplete suggestions returned.")
-                else:
-                    st.dataframe(sdf, use_container_width=True, hide_index=True, key="tbl_sugg")
-                    st.download_button("Download Autocomplete Ideas CSV", sdf.to_csv(index=False).encode("utf-8"), file_name="connext_autocomplete_ideas.csv", mime="text/csv", key="dl_sugg")
+                with st.container(border=True):
+                    st.markdown(f"#### :material/manage_search: Google & Bing Autocomplete ({len(sdf)})")
+                    st.caption(f"Query scope: `{st.session_state.get('res_sugg_note', s_lbl)}`")
+                    if sdf.empty:
+                        st.info("No B2B autocomplete suggestions returned—try a shorter 2-word topic like `offshore staffing` or `medical billing`.")
+                    else:
+                        st.dataframe(
+                            sdf,
+                            use_container_width=True,
+                            hide_index=True,
+                            key="tbl_sugg",
+                            column_config={
+                                "Search Suggestion": st.column_config.TextColumn("Suggestion", width="medium"),
+                                "Engine": st.column_config.TextColumn("Src", width="small"),
+                                "Intent": st.column_config.TextColumn("Intent", width="small"),
+                                "Funnel": st.column_config.TextColumn("Funnel", width="small"),
+                                "Status": st.column_config.TextColumn("Connext", width="small"),
+                            },
+                        )
+                        st.download_button("Download Autocomplete Ideas CSV", sdf.to_csv(index=False).encode("utf-8"), file_name="connext_autocomplete_ideas.csv", mime="text/csv", key="dl_sugg", icon=":material/download:")
             with col_red:
-                st.markdown(f"**Reddit B2B Buyer Discussions for `{st.session_state['res_seed_lbl']}`**")
-                rdf = st.session_state.get("res_red_df", pd.DataFrame())
-                if rdf.empty:
-                    st.info("No recent Reddit threads matched—try a shorter 2-word topic.")
-                else:
-                    st.dataframe(rdf, use_container_width=True, hide_index=True, key="tbl_reddit", column_config={"Thread": st.column_config.LinkColumn("Open Thread")})
+                with st.container(border=True):
+                    st.markdown(f"#### :material/forum: Reddit B2B Buyer Discussions ({len(rdf)})")
+                    st.caption(st.session_state.get("res_red_note", ""))
+                    if rdf.empty:
+                        st.info("No threads returned automatically. Click **Open Live on Reddit ↗** above or enable the 1-credit SerpApi fallback.")
+                    else:
+                        st.dataframe(
+                            rdf,
+                            use_container_width=True,
+                            hide_index=True,
+                            key="tbl_reddit",
+                            column_config={
+                                "Buyer Question / Discussion": st.column_config.TextColumn("Buyer Question / Thread", width="large"),
+                                "Comments": st.column_config.NumberColumn("Replies", format="%d"),
+                                "Thread": st.column_config.LinkColumn("Link", display_text="Open ↗"),
+                            },
+                        )
+                        st.download_button("Download Reddit Discussions CSV", rdf.to_csv(index=False).encode("utf-8"), file_name="connext_reddit_discussions.csv", mime="text/csv", key="dl_reddit", icon=":material/download:")
+
+            if gemini_secret_key and (not sdf.empty or not rdf.empty):
+                if st.button(f"Synthesize Buyer Objections & FAQ Copy from Autocomplete + Reddit ({s_lbl})", icon=":material/auto_awesome:", type="primary", key="btn_gem_pain_brief"):
+                    with st.spinner("Turning real autocomplete queries & Reddit buyer discussions into AEO FAQ copy..."):
+                        _pb_prompt = f"""You are AEO & B2B Messaging Strategist for Connext Global Solutions (US co-managed offshore & nearshore staffing).
+Topic: {s_lbl}
+Real Google/Bing Autocomplete Queries: {json.dumps(sdf['Search Suggestion'].head(15).tolist() if not sdf.empty else [])}
+Real Reddit Buyer Discussions: {json.dumps(rdf['Buyer Question / Discussion'].head(10).tolist() if not rdf.empty else [])}
+
+Deliver:
+1. **Top 3 Real Buyer Objections / Pain Points** revealed by these questions.
+2. **4 Ready-to-Publish FAQ Questions & Concise 2-Sentence Answers** tailored to Connext's co-management, compliance, and retention model.
+3. **2 High-Converting LinkedIn / Paid Ad Hooks** addressing the #1 buyer fear."""
+                        _pb_txt, _pb_mod = query_gemini_deep_ai(_pb_prompt, gemini_secret_key, mode="balanced")
+                        st.session_state["gem_pain_brief"] = (_pb_txt, _pb_mod)
+                if "gem_pain_brief" in st.session_state:
+                    _pb_txt, _pb_mod = st.session_state["gem_pain_brief"]
+                    if _pb_txt:
+                        with st.container(border=True):
+                            st.markdown(f"##### :material/auto_awesome: Buyer Objections & FAQ Copy (`{_pb_mod}` • cached 24h)")
+                            st.markdown(_pb_txt)
+                    else:
+                        st.error(_pb_mod)
 
 # ==============================================================================
-# TAB 7: COMPLETE USER GUIDE, PLAIN-ENGLISH GLOSSARY & TEAM PLAYBOOKS
+# TAB 8: COMPLETE USER GUIDE, SYSTEM HEALTH, GLOSSARY & TEAM PLAYBOOKS
 # ==============================================================================
 elif active_module == "guide":
     render_workspace_header(
         "WORKSPACE / DOCUMENTATION",
         "User Guide, Metrics Glossary & Weekly Playbooks",
-        "Plain-English explanations of every SEO/AEO metric, data source guarantee, and role-based weekly operating workflows.",
-        "Complete onboarding documentation for SEO, Content, Paid Media, and Leadership reviewers.",
-        "Plain-English definitions with zero jargon plus 10–15 minute weekly playbooks.",
-        "Share with new team members or reference any metric definition during weekly growth standups.",
+        "Live connector status, plain-English SEO/AEO metric definitions, and role-based weekly operating workflows.",
+        "Complete onboarding documentation and system health overview for SEO, Content, Paid Media, and Leadership.",
+        "Live connector telemetry, searchable plain-English glossary, and 10–15 minute weekly operating playbooks.",
+        "Share with new team members, verify connected APIs, or reference exact metric formulas during weekly standups.",
     )
 
-    g_row1_c1, g_row1_c2 = st.columns(2)
-    with g_row1_c1:
-        st.markdown(
-            """<div class="cnxt-info-card">
-<h3>1. What to Expect (Speed &amp; 100% Real Data)</h3>
-<ul>
-<li><strong>Initial Login Load (30–60 seconds):</strong> After unlocking, the app pulls up to 45–90 days of live Google Search Console rows, filters out job-seeker and off-topic searches, groups queries into Connext B2B topics, and indexes <code>connextglobal.com/sitemap.xml</code>.</li>
-<li><strong>Instant Sidebar Filtering:</strong> Once synced, every sidebar toggle (Strict B2B Filter, PH Noise, Glossary Toggle, Extra Excluded Words) updates instantaneously in memory without re-fetching Google Search Console.</li>
-<li><strong>Zero Invented Numbers:</strong> Every impression, click, CTR, and Google rank comes directly from Google Search Console. Keyword Planner search volumes and bid ranges appear only when you upload an actual Keyword Planner CSV.</li>
-<li><strong>On-Demand AI &amp; Competitor Scans:</strong> Deep Gemini AI Strategist briefs, Live Google Search Grounding, Live Google AI Overview checks, Competitor US Google Ads Transparency Scans, Competitor XML Sitemap &amp; Blog Scans, On-Page Audits, Google Trends, Bing, and Reddit run only when you click their button (typically 10–20 seconds).</li>
-</ul>
-</div>""",
-            unsafe_allow_html=True,
-        )
-    with g_row1_c2:
-        st.markdown(
-            """<div class="cnxt-info-card">
-<h3>2. Step-by-Step: How to Use the Tool in 5 Minutes</h3>
-<ul>
-<li><strong>Step 1 — Switch Workspaces via Left Rail:</strong> Navigate between Organic Research, AI Overviews, Content &amp; Links, Paid Search, and Competitor Intelligence using the left sidebar menu.</li>
-<li><strong>Step 2 — Spot Priorities (Overview &amp; Demand Radar):</strong> Check the SERP Position Distribution bar, filter by Vertical or Funnel, and inspect daily trend curves.</li>
-<li><strong>Step 3 — Protect Existing Rankings (Pages, Decay &amp; Site Audit):</strong> Review <strong>Content Decay Alerts</strong>, run the <strong>Live On-Page Audit</strong>, and generate Gemini Webflow page rewrites.</li>
-<li><strong>Step 4 — Mine Brand-New Weekly AI Questions (AI Overview &amp; New Queries):</strong> Keep <em>Brand-New Only</em> active to exclude old queries, run Live Google Search Grounding, and audit Query Fan-Out gaps.</li>
-<li><strong>Step 5 — Execute Content &amp; Paid Ads:</strong> Use <strong>Content Gaps &amp; Internal Links</strong> for writers/Webflow and <strong>Paid Search &amp; PPC Builder</strong> for Google &amp; Bing Ads.</li>
-<li><strong>Step 6 — Benchmark All 12 Rivals:</strong> Open <strong>Competitor US Google Ads</strong> and <strong>Competitor Sitemaps &amp; Blogs</strong> for XML sitemap telemetry, new commercial launches, and Counter-Article AEO Briefs.</li>
-</ul>
-</div>""",
-            unsafe_allow_html=True,
-        )
-
-    st.markdown("### 3. Plain-English Metrics Glossary (No SEO Jargon)")
-    glossary_df = pd.DataFrame([
-        {"Metric / Term": "Impressions (7d / 30d)", "Plain-English Meaning": "Real Google Search Console count of how many times a connextglobal.com link appeared on a searcher's screen."},
-        {"Metric / Term": "Clicks (7d / 30d) & CTR (%)", "Plain-English Meaning": "Actual organic clicks from Google Search and the exact Click-Through Rate (Clicks ÷ Impressions) for that same time window (7d CTR in Tab 1, 30d CTR in Tab 3)."},
-        {"Metric / Term": "Google Rank (Top 3 / Page 1 / Page 2)", "Plain-English Meaning": "Where Connext appears organically (unpaid). Top 3 (#1–3) gets the highest CTR; #4–#15 ('Striking Distance') are quick wins; Page 2+ (#11+) needs Ads or a page refresh."},
-        {"Metric / Term": "Peak Surge / 3d / 7d / 30d Growth (%)", "Plain-English Meaning": "How much faster daily impressions grew compared to the prior 2-week baseline. Under 'All Surging', the label shows which timeframe drove the surge (e.g., +65% (3d))."},
-        {"Metric / Term": "Priority Score (0–100)", "Plain-English Meaning": "Combines buyer intent (BOFU/MOFU/TOFU), real search volume, surge speed, and rank gap into a single score so you know what matters most first."},
-        {"Metric / Term": "Funnel Stage (BOFU / MOFU / TOFU)", "Plain-English Meaning": "BOFU = Ready to buy ('pricing', 'hire', 'outsourcing company'); MOFU = Comparing options ('best', 'vs', 'dedicated team', 'employee rebadging'); TOFU = Early awareness/definitions ('what is', 'meaning', 'trends')."},
-        {"Metric / Term": "Content Decay Alert", "Plain-English Meaning": "Early warning for topics (mutually exclusive from Surging Topics) where Connext lost >=22% of real impressions or slipped >=2.5 rank spots. Refreshing these pages protects existing organic traffic."},
-        {"Metric / Term": "Blog / Guide (Root URL)", "Plain-English Meaning": "Editorial articles on connextglobal.com that live directly at the root domain without '/blog/' in the URL—kept strictly separate from commercial Service Pages."},
-        {"Metric / Term": "Internal Linking (Blogs → Service Pages)", "Plain-English Meaning": "Adding a hyperlink inside a live blog post pointing to a commercial Service/Industry page (whenever that Service Page isn't already Top 3) so Google ranks the Service Page higher."},
-        {"Metric / Term": "New Weekly AI Queries (Tab 5)", "Plain-English Meaning": "Real non-branded B2B queries that appeared in the last 7 days with 0 prior impressions in earlier GSC history—scored 0–100 for Google AI Overview / AI Mode likelihood."},
-        {"Metric / Term": "Query Fan-Out Gaps (Tab 5)", "Plain-English Meaning": "Sub-question angles (Cost, Comparison, Process/Compliance, Direct Question) that Google AI Mode generates around a topic so writers can cover every follow-up question on one authoritative page."},
+    _opt_conn_cnt = int(bool(has_serpapi_secret)) + int(bool(has_bing_secret))
+    render_kpi_strip([
+        {"label": "Google Search Console", "icon": "check", "value": f"{len(raw_df):,}", "pill": "LIVE 1H", "tone": "ok", "sub": f"B2B rows active ({_gsc_win_lbl})"},
+        {"label": "Sitemap & Crawl Index", "icon": "sitemap", "value": f"{len(live_df):,}", "pill": "INDEXED", "tone": "blue", "sub": f"{int(live_df['is_money_page'].sum())} commercial • {int(live_df['is_content_page'].sum())} editorial"},
+        {"label": "Gemini AI Analyst", "icon": "sparkles", "value": "Connected" if gemini_secret_key else "Standby", "pill": "24H CACHE" if gemini_secret_key else "OPTIONAL", "tone": "ai" if gemini_secret_key else "warn", "sub": f"Source: {gemini_secret_source}" if gemini_secret_key else "Add GEMINI_API_KEY in Secrets"},
+        {"label": "External Connectors", "icon": "zap", "value": f"{_opt_conn_cnt} / 2", "pill": "SERPAPI + BING", "tone": "ok" if _opt_conn_cnt == 2 else "blue", "sub": f"SerpApi: {'Ready' if has_serpapi_secret else 'Off'} • Bing WMT: {'Ready' if has_bing_secret else 'Off'}"},
     ])
-    st.dataframe(glossary_df, use_container_width=True, hide_index=True, key="tbl_glossary")
 
-    st.markdown("### 4. Role-Based Weekly Playbooks (How to Use the Results)")
-    pb1, pb2, pb3 = st.columns(3)
-    with pb1:
+    g_tab1, g_tab2, g_tab3 = st.tabs([
+        ":material/rocket_launch: Quick Start & Data Guarantees",
+        ":material/menu_book: Searchable Metrics Glossary",
+        ":material/assignment_turned_in: Role-Based Weekly Playbooks",
+    ])
+
+    with g_tab1:
+        _ico_zap = svg_icon("zap", size=16, color="#005AAC", stroke=2.0)
+        _ico_rad = svg_icon("radar", size=16, color="#005AAC", stroke=2.0)
         st.markdown(
-            """<div class="cnxt-info-card">
-<h3>Content &amp; SEO Team</h3>
+            f"""<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;align-items:stretch;margin-bottom:14px;">
+<div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
+<h3 style="display:flex;align-items:center;gap:8px;">{_ico_zap}<span>1. What to Expect (Speed &amp; 100% Real Data)</span></h3>
 <ul>
-<li><strong>Monday (10 min):</strong> Open <strong>Tab 2</strong> → check <em>Content Decay Alerts</em> and run the <em>Live On-Page Audit</em> on any slipping Page-1 URL.</li>
-<li><strong>Tuesday (15 min):</strong> Open <strong>Tab 4</strong> → pick new topics from <em>1. New Content to Write</em>, refresh blogs in <em>2. Existing Blog Posts to Refresh</em>, add the <em>4. Internal Links</em> in Webflow, and paste the <em>FAQPage JSON-LD</em> schema.</li>
-<li><strong>Thursday (10 min):</strong> Open <strong>Tab 7</strong> → audit all 12 competitors' XML sitemaps &amp; new blogs, filter to <em>Content Gaps Only</em>, and generate Counter-Article AEO Briefs.</li>
+<li><strong>Initial Login Load (30–60 seconds):</strong> Pulls up to 45–90 days of live Google Search Console rows, filters out job-seeker and off-topic noise, clusters Connext B2B topics, and indexes <code>connextglobal.com/sitemap.xml</code>.</li>
+<li><strong>Instant In-Memory Filtering:</strong> Every sidebar toggle under <em>B2B Scope &amp; Noise Filters</em> (Strict B2B Relevance, Local PH Noise, Glossary Toggle, Extra Excluded Words) updates instantaneously without re-calling GSC.</li>
+<li><strong>Zero Invented Numbers:</strong> Every impression, click, CTR, and Google rank comes directly from Google Search Console. Keyword Planner search volumes and bid ranges appear only when you upload a real Keyword Planner CSV.</li>
+<li><strong>On-Demand AI &amp; Competitive Scans:</strong> Deep Gemini AI synthesis, Live Google Search Grounding, US Ads Transparency scans, 12-Rival XML Sitemap audits, On-Page HTML audits, Google Trends, Bing WMT, and Reddit run only when clicked (cached 24h–7d).</li>
 </ul>
+</div>
+<div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
+<h3 style="display:flex;align-items:center;gap:8px;">{_ico_rad}<span>2. Step-by-Step: How to Use the Suite in 5 Minutes</span></h3>
+<ul>
+<li><strong>Step 1 — Navigate via the Left Rail:</strong> Jump across <em>Organic &amp; AI</em>, <em>Growth Execution</em>, and <em>Competitive Intel</em> workspaces—live badge counts update automatically with your filters.</li>
+<li><strong>Step 2 — Spot Momentum (Overview &amp; Demand):</strong> Check the SERP Position Distribution bar, review auto-generated <em>AI Insights &amp; Findings</em>, and inspect daily trend curves.</li>
+<li><strong>Step 3 — Protect Rankings (Pages, Decay &amp; Audit):</strong> Filter Decay Alerts to Live Webflow pages vs. Archived 301 redirects, run the <em>Live On-Page Audit</em>, and ship Gemini rewrites.</li>
+<li><strong>Step 4 — Mine Fresh Prompts (AI Overview &amp; New Qs):</strong> Keep <em>Brand-New Only</em> and <em>Hide Synthetic Bot Prompts</em> active to isolate human weekly prompts, run Live Google Search Grounding, and close Query Fan-Out gaps.</li>
+<li><strong>Step 5 — Execute Growth (Content Gaps &amp; Paid Search):</strong> Assign sitemap-verified gaps, refreshes, and internal links in <em>Content Gaps &amp; Links</em>; export BOFU Exact/Phrase lists and negatives in <em>Paid Search &amp; PPC</em>.</li>
+<li><strong>Step 6 — Benchmark 12 Rivals (Competitive Intel):</strong> Inspect multi-channel US Ad Libraries in <em>Competitor US Ads</em> and audit rival XML sitemaps, blogs, Trends, Bing, and Reddit in <em>Rival Sitemaps &amp; Blogs</em>.</li>
+</ul>
+</div>
 </div>""",
             unsafe_allow_html=True,
         )
-    with pb2:
+
+        with st.container(border=True):
+            st.markdown("#### :material/tune: Cache Windows & Data Governance Reference")
+            gov_df = pd.DataFrame([
+                {"Data Source": "Google Search Console (API)", "Cost": "$0", "Cache TTL": "1 Hour", "Notes": "Excludes incomplete latest day automatically; force refresh available in Sidebar."},
+                {"Data Source": "Connext Live sitemap.xml & On-Page Audit", "Cost": "$0", "Cache TTL": "1 Hour", "Notes": "Separates root-level migrated blogs from commercial Industry/Team/Service pages."},
+                {"Data Source": "Gemini AI Synthesis, Grounding & Copy Studios", "Cost": "AI Studio Key", "Cache TTL": "24 Hours", "Notes": "Strictly button-triggered (unless Auto-Run is toggled on in AI Analyst Settings)."},
+                {"Data Source": "12-Rival XML Sitemaps, Blogs, Bing WMT & Reddit", "Cost": "$0", "Cache TTL": "24 Hours", "Notes": "Audits robots.txt AI crawler rules, uncapped blog velocity, H2s, word count & schemas."},
+                {"Data Source": "SerpApi (US Ads Transparency, Live AIO, Trends Fallback)", "Cost": "SerpApi Credits", "Cache TTL": "7 Days", "Notes": "Never runs on page load; displays exact credit count & queued keywords before scanning."},
+            ])
+            st.dataframe(gov_df, use_container_width=True, hide_index=True, key="tbl_data_gov")
+
+    with g_tab2:
+        with st.container(border=True):
+            _gl_h1, _gl_h2 = st.columns([2.2, 1.1])
+            _gl_h1.markdown("#### :material/menu_book: Plain-English Metrics Glossary (No SEO Jargon)")
+            _gl_q = _gl_h2.text_input("Search Glossary:", placeholder="e.g., BOFU, decay, fan-out, CTR", key="in_glossary_search", label_visibility="collapsed")
+            glossary_df = pd.DataFrame([
+                {"Metric / Term": "Impressions (7d / 30d)", "Workspace": "All Organic & Paid", "Plain-English Meaning": "Real Google Search Console count of how many times a connextglobal.com URL appeared on a searcher's screen."},
+                {"Metric / Term": "Clicks & CTR (%)", "Workspace": "Overview, Site Audit, PPC", "Plain-English Meaning": "Actual organic clicks from Google Search divided by impressions for that exact window (7d CTR in Overview/Audit, 30d CTR in Paid Search)."},
+                {"Metric / Term": "Google Rank & Striking Distance", "Workspace": "Overview & Site Audit", "Plain-English Meaning": "Unpaid organic position. Top 3 (#1–3) earns peak CTR; #4–#15 ('Striking Distance') are fastest SEO wins; Page 2+ (#11+) needs Paid Search or a content refresh."},
+                {"Metric / Term": "Peak Surge / 3d / 7d / 30d Growth", "Workspace": "Overview & Demand", "Plain-English Meaning": "How fast daily impressions accelerated vs. the prior baseline. Under 'All Surging', the tag shows which horizon drove the spike—e.g. +190% (3d)."},
+                {"Metric / Term": "Priority Score (0–100)", "Workspace": "Overview & Demand", "Plain-English Meaning": "Combines buyer funnel intent (BOFU/MOFU/TOFU), real search volume, surge speed, and organic rank gap so highest-ROI opportunities rise to the top."},
+                {"Metric / Term": "Funnel Stage (BOFU / MOFU / TOFU)", "Workspace": "All Workspaces", "Plain-English Meaning": "BOFU = Ready to buy ('pricing', 'hire', 'outsourcing company'); MOFU = Comparing options ('best', 'vs', 'dedicated team'); TOFU = Early awareness/definitions ('what is', 'meaning', 'trends')."},
+                {"Metric / Term": "Content Decay & Rank Arrows (▼ / ▲)", "Workspace": "Pages, Decay & Audit", "Plain-English Meaning": "Topics losing >=22% real impressions or slipping >=2.5 rank spots. ▼ shows positions dropped; ▲ shows positions improved. Archived URLs flag 301 redirect checks instead of Webflow edits."},
+                {"Metric / Term": "Blog / Guide (Root URL)", "Workspace": "Pages & Content Gaps", "Plain-English Meaning": "Migrated editorial articles published directly at connextglobal.com/<slug> without '/blog/'—automatically separated so they are never treated as commercial Service Pages."},
+                {"Metric / Term": "Internal Linking (Blogs → Service Pages)", "Workspace": "Content Gaps & Links", "Plain-English Meaning": "Contextual links placed inside live blog posts pointing to verified commercial Service/Industry pages not yet in Top 3 to pass ranking equity and drive consultations."},
+                {"Metric / Term": "New Weekly AI Queries & AIO Score", "Workspace": "AI Overview & New Qs", "Plain-English Meaning": "Brand-new non-branded B2B queries with 0 prior impressions in earlier GSC history, scored 0–100 on Google AI Overview likelihood (word length, question/comparison syntax, low-CTR risk)."},
+                {"Metric / Term": "Synthetic Bot / Persona Prompts", "Workspace": "AI Overview & New Qs", "Plain-English Meaning": "Automated 25+ word GEO rank-tracker prompts (e.g., 'about me:mid-market...') leaking into GSC—hidden by default so only real human buyer queries surface."},
+                {"Metric / Term": "Query Fan-Out Gaps", "Workspace": "AI Overview & New Qs", "Plain-English Meaning": "Follow-up sub-question angles (Cost/ROI, Comparison, Process/Compliance, Direct Question) Google AI Mode expands into so writers cover every angle on one authoritative page."},
+                {"Metric / Term": "Dual-Layer AI Insights & Findings", "Workspace": "All 7 Data Modules", "Plain-English Meaning": "Layer 1 auto-detects live data anomalies instantaneously ($0); Layer 2 ('Deepen with Gemini AI') synthesizes executive strategy cached 24h per filter state."},
+                {"Metric / Term": "Bing-Unique Queries", "Workspace": "Rival Sitemaps → Bing", "Plain-English Meaning": "Real non-branded B2B queries generating visibility on Bing (which powers Microsoft Copilot & ChatGPT Search) that did not appear in your recent Google GSC window."},
+            ])
+            _gview = glossary_df.copy()
+            if _gl_q.strip():
+                _gi, _ge = _parse_search_terms(_gl_q)
+                _gview = _gview[_gview.apply(lambda r: _matches_search_terms(f"{r['Metric / Term']} {r['Workspace']} {r['Plain-English Meaning']}", _gi, _ge), axis=1)]
+            st.caption(f"Showing **{len(_gview)}** of **{len(glossary_df)}** terms.")
+            st.dataframe(
+                _gview,
+                use_container_width=True,
+                hide_index=True,
+                key="tbl_glossary",
+                column_config={
+                    "Metric / Term": st.column_config.TextColumn("Metric / Term", width="medium"),
+                    "Workspace": st.column_config.TextColumn("Workspace", width="small"),
+                    "Plain-English Meaning": st.column_config.TextColumn("Plain-English Meaning", width="large"),
+                },
+            )
+
+    with g_tab3:
+        _ico_seo = svg_icon("layers", size=16, color="#005AAC", stroke=2.0)
+        _ico_ppc = svg_icon("target", size=16, color="#D97706", stroke=2.0)
+        _ico_ldr = svg_icon("trending", size=16, color="#059669", stroke=2.0)
         st.markdown(
-            """<div class="cnxt-info-card">
-<h3>Paid Media (Google &amp; Bing Ads)</h3>
+            f"""<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;align-items:stretch;">
+<div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
+<h3 style="display:flex;align-items:center;gap:8px;">{_ico_seo}<span>Content &amp; SEO / AEO Team</span></h3>
 <ul>
-<li><strong>Find High-ROI Campaigns:</strong> Set <em>Funnel Stage</em> to <strong>BOFU — Ready to Buy</strong> and open <strong>Tab 3</strong>. Focus on <em>P0 / P1</em> topics where Connext ranks below #5 organically.</li>
-<li><strong>Verify Real CPC Bids ($0):</strong> Click <em>Export Clean List for Google Keyword Planner (.txt)</em>, paste into Google Keyword Planner, download the forecast CSV, and upload it back into Tab 3.</li>
-<li><strong>Cut Wasted Spend:</strong> Copy the <em>Negative Keywords</em> list and check the <em>Day-of-Week Chart</em> to weight ad budgets toward peak Mon–Fri B2B search days.</li>
-<li><strong>Spy on Rival US Ads:</strong> Open <strong>Tab 6 (Competitor US Google Ads)</strong> for direct US Google Ads Transparency links and optional US auction checks.</li>
+<li><strong>Monday (10 min):</strong> Open <strong>Pages, Decay &amp; Audit</strong> → filter Decay Alerts to <em>Live Webflow Pages Only</em> (and verify 301s on Archived URLs), then run the <em>Live On-Page Audit</em> + Gemini Rewrite on slipping Page-1 URLs.</li>
+<li><strong>Tuesday (15 min):</strong> Open <strong>Content Gaps &amp; Links</strong> → assign <em>True Content Gaps</em>, prioritize <em>P1 Quick Win</em> blog refreshes, add <em>Internal Links</em> to target Service Pages in Webflow, and paste <em>FAQPage JSON-LD</em>.</li>
+<li><strong>Wednesday (10 min):</strong> Open <strong>AI Overview &amp; New Qs</strong> → inspect brand-new weekly buyer questions, run <em>Live Google Search Grounding</em> to check citations, and close <em>Query Fan-Out Gaps</em>.</li>
+<li><strong>Thursday (10 min):</strong> Open <strong>Rival Sitemaps &amp; Blogs</strong> → scan all 12 competitors' XML sitemaps, filter to <em>Content Gaps Only</em>, and generate Gemini Counter-Article AEO Briefs.</li>
 </ul>
-</div>""",
-            unsafe_allow_html=True,
-        )
-    with pb3:
-        st.markdown(
-            """<div class="cnxt-info-card">
-<h3>Leadership &amp; Marketing Managers</h3>
+</div>
+<div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
+<h3 style="display:flex;align-items:center;gap:8px;">{_ico_ppc}<span>Paid Media (Google, Bing &amp; LinkedIn Ads)</span></h3>
 <ul>
-<li><strong>Weekly Pulse Check:</strong> Open <strong>Tab 1 (Executive Overview)</strong> to see total surging B2B topics, real 7d impressions &amp; clicks, and Content Decay count.</li>
-<li><strong>Brand vs. Acquisition Health:</strong> Check the <em>Branded vs. Non-Branded</em> chart to verify new-buyer search demand is growing alongside brand awareness.</li>
-<li><strong>Share in 10 Seconds:</strong> Expand <em>1-Click Teams Executive Summary</em> to copy a clean bulleted update into Microsoft Teams, or click <em>Download Full Filtered Report (.xlsx)</em> for leadership decks.</li>
+<li><strong>Build High-ROI Ad Groups:</strong> Open <strong>Paid Search &amp; PPC</strong> with <em>BOFU Ready-to-Buy</em> checked. Target <em>P0 / P1</em> topics where Connext ranks below #5 organically and copy validated Exact/Phrase + Gemini RSA packages.</li>
+<li><strong>Verify Real CPC Bids ($0):</strong> In <em>Keywords &amp; Negatives</em>, click <em>Export Clean List for Google Keyword Planner (.txt)</em>, pull real forecasts in Google Ads, and upload the CSV back into Paid Search &amp; PPC.</li>
+<li><strong>Eliminate Wasted Spend:</strong> Export the harvested <em>Negative Keywords (.txt)</em> list and check the <em>Day-of-Week Search Rhythm</em> chart to tune weekday vs. weekend bid adjustments.</li>
+<li><strong>Audit Rival US Creatives:</strong> Open <strong>Competitor US Ads</strong> for $0 Google, LinkedIn, and Meta Ad Libraries across all 12 rivals—plus optional 7-day cached US auction checks and Gemini Counter-Headlines.</li>
 </ul>
+</div>
+<div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
+<h3 style="display:flex;align-items:center;gap:8px;">{_ico_ldr}<span>Leadership &amp; Marketing Managers</span></h3>
+<ul>
+<li><strong>Weekly Pulse Check:</strong> Open <strong>Overview &amp; Demand</strong> to review Surging B2B Topics, New Weekly AI Queries, Content Decay count, 7d Organic Impressions/Clicks, and SERP Position Distribution.</li>
+<li><strong>Acquisition Mix Health:</strong> Review the <em>Organic Search Visibility (Branded vs. Non-Branded)</em> curve and <em>Demand by Buyer Funnel Stage</em> donut to verify non-branded BOFU demand growth.</li>
+<li><strong>AI Executive Synthesis:</strong> Scan the auto-generated <em>AI Insights &amp; Findings</em> cards on any module—or click <em>Deepen with Gemini AI</em> for a 1-click executive memo grounded strictly in your live filter view.</li>
+<li><strong>Share in 10 Seconds:</strong> Expand <em>1-Click Teams Executive Summary &amp; Gemini Leadership Brief</em> to paste into Microsoft Teams, or click <em>Export Full Workbook (.xlsx)</em> for leadership decks.</li>
+</ul>
+</div>
 </div>""",
             unsafe_allow_html=True,
         )
