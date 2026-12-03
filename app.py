@@ -225,7 +225,16 @@ def inject_connext_brand_css():
         ".cnxt-chip-red { background: #FEF2F2; border-color: #FECACA; color: #991B1B; }",
         ".cnxt-chip-blue { background: #EFF6FF; border-color: #BFDBFE; color: #1E40AF; }",
         # Unified SaaS Workspace Page Header
-        ".cnxt-page-hdr { margin-bottom: 12px; }",
+        ".cnxt-page-hdr { margin-bottom: 12px; display: flex; align-items: flex-start; gap: 13px; }",
+        ".cnxt-hdr-icon { width: 40px; height: 40px; min-width: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; margin-top: 2px; border: 1px solid #E2E8F0; box-shadow: 0 1px 2px rgba(15,23,42,0.05); }",
+        ".cnxt-kpi-lbl-left { display: inline-flex; align-items: center; gap: 6px; }",
+        ".cnxt-kpi-ico { color: #64748B; display: inline-flex; align-items: center; }",
+        ".cnxt-ai-card-ico { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-width: 22px; border-radius: 6px; margin-right: 6px; }",
+        'section[data-testid="stSidebar"] .stButton > button [data-testid="stIconMaterial"] { font-size: 1.05rem !important; color: #94A3B8 !important; }',
+        'section[data-testid="stSidebar"] .stButton > button:hover [data-testid="stIconMaterial"] { color: #E2E8F0 !important; }',
+        'section[data-testid="stSidebar"] .stButton > button[kind="primary"] [data-testid="stIconMaterial"] { color: #38BDF8 !important; }',
+        '.stTabs [data-baseweb="tab"] [data-testid="stIconMaterial"] { font-size: 0.98rem !important; vertical-align: -2px; margin-right: 2px; }',
+        '.stApp .main h4 [data-testid="stIconMaterial"], .stApp .main h5 [data-testid="stIconMaterial"] { color: #005AAC !important; font-size: 1.08rem !important; vertical-align: -3px; margin-right: 4px; }',
         ".cnxt-breadcrumb { font-family: var(--font-mono); font-size: 0.69rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.11em; color: #005AAC; margin-bottom: 2px; }",
         ".cnxt-page-title { font-size: 1.38rem; font-weight: 700; color: #0F172A; letter-spacing: -0.025em; margin: 0; line-height: 1.25; }",
         ".cnxt-page-sub { font-size: 0.85rem; color: #64748B; margin: 3px 0 0 0; line-height: 1.45; }",
@@ -295,6 +304,83 @@ def style_plotly_light(fig: go.Figure, height: int = 340, legend_bottom: bool = 
     return fig
 
 
+
+# ==============================================================================
+# ENTERPRISE INLINE SVG ICON SYSTEM (MONOCHROME LUCIDE-STYLE, ZERO EMOJIS)
+# ==============================================================================
+_SVG_PATHS = {
+    "radar": '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6 3"/><circle cx="12" cy="12" r="4"/>',
+    "audit": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+    "sparkles": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 3v4M21 5h-4M5 17v3M6.5 18.5h-3"/>',
+    "layers": '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+    "target": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+    "megaphone": '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M16 8.8a4 4 0 0 1 0 6.4"/><path d="M19 6a8 8 0 0 1 0 12"/>',
+    "sitemap": '<rect x="9" y="3" width="6" height="4" rx="1"/><rect x="2" y="17" width="6" height="4" rx="1"/><rect x="9" y="17" width="6" height="4" rx="1"/><rect x="16" y="17" width="6" height="4" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/>',
+    "book": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+    "trending": '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',
+    "alert": '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+    "check": '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+    "zap": '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    "eye": '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+    "rank": '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+    "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    "globe": '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+    "file": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+    "sliders": '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+}
+
+
+def svg_icon(name: str, size: int = 16, color: str = "currentColor", stroke: float = 1.9) -> str:
+    body = _SVG_PATHS.get(name, _SVG_PATHS["radar"])
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24" '
+        f'fill="none" stroke="{color}" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round" '
+        f'style="flex-shrink:0;display:inline-block;">{body}</svg>'
+    )
+
+
+def _infer_kpi_icon(label: str) -> str:
+    low = str(label or "").lower()
+    if any(k in low for k in ("decay", "risk", "split", "block")):
+        return "alert"
+    if any(k in low for k in ("ai ", "aio", "faq", "new weekly", "prompt")):
+        return "sparkles"
+    if any(k in low for k in ("rank", "position", "ctr")):
+        return "rank"
+    if any(k in low for k in ("impr", "click", "visibility")):
+        return "eye"
+    if any(k in low for k in ("link",)):
+        return "link"
+    if any(k in low for k in ("sitemap", "index", "archive")):
+        return "sitemap"
+    if any(k in low for k in ("ad", "bofu", "rival", "auction", "serpapi")):
+        return "megaphone"
+    if any(k in low for k in ("gap", "blog", "page", "refresh", "depth")):
+        return "file"
+    if any(k in low for k in ("velocity", "surge", "surging")):
+        return "trending"
+    return "target"
+
+
+def _infer_header_icon(breadcrumb: str) -> tuple[str, str, str]:
+    b = str(breadcrumb or "").upper()
+    if "OVERVIEW" in b:
+        return "radar", "#EFF6FF", "#005AAC"
+    if "SITE AUDIT" in b:
+        return "audit", "#FEF2F2", "#DC2626"
+    if "AI & AEO" in b:
+        return "sparkles", "#EEF2FF", "#4F46E5"
+    if "CONTENT" in b and "COMPETITIVE" not in b:
+        return "layers", "#ECFDF5", "#059669"
+    if "PPC BUILDER" in b:
+        return "target", "#FFFBEB", "#D97706"
+    if "COMPETITIVE INTEL / PAID" in b:
+        return "megaphone", "#FFF7ED", "#EA580C"
+    if "SITEMAPS" in b:
+        return "sitemap", "#EFF6FF", "#005AAC"
+    return "book", "#F1F5F9", "#334155"
+
+
 def render_kpi_strip(items: list[dict]):
     """Renders a unified, connected SaaS KPI metric bar (Ahrefs / Semrush style)."""
     cells = []
@@ -311,9 +397,11 @@ def render_kpi_strip(items: list[dict]):
             }.get(tone, "cnxt-chip")
             pill_html = f'<span class="{pill_cls}">{html.escape(str(it["pill"]))}</span>'
         sub_html = f'<div class="cnxt-kpi-sub">{html.escape(str(it["sub"]))}</div>' if it.get("sub") else ""
+        ico_name = it.get("icon") or _infer_kpi_icon(it["label"])
+        ico_html = f'<span class="cnxt-kpi-ico">{svg_icon(ico_name, size=14, color="#64748B")}</span>'
         cells.append(
             f'<div class="cnxt-kpi-cell">'
-            f'<div class="cnxt-kpi-lbl"><span>{html.escape(str(it["label"]))}</span>{pill_html}</div>'
+            f'<div class="cnxt-kpi-lbl"><span class="cnxt-kpi-lbl-left">{ico_html}<span>{html.escape(str(it["label"]))}</span></span>{pill_html}</div>'
             f'<div class="cnxt-kpi-val">{html.escape(str(it["value"]))}</div>'
             f'{sub_html}'
             f'</div>'
@@ -361,21 +449,25 @@ def render_serp_distribution_bar(trends_df: pd.DataFrame):
 
 
 def render_workspace_header(breadcrumb: str, title: str, subtitle: str, guide_what: str, guide_expect: str, guide_act: str):
-    """Renders a sleek SaaS workspace header with breadcrumb, title, subtitle & compact Guide popover."""
-    hc1, hc2 = st.columns([5.2, 0.95])
+    """Renders an enterprise SaaS workspace header with a 40x40 tinted SVG icon tile, breadcrumb, title & Guide popover."""
+    ico_key, bg_hex, fg_hex = _infer_header_icon(breadcrumb)
+    hc1, hc2 = st.columns([5.0, 1.1])
     with hc1:
         st.markdown(
             f'<div class="cnxt-page-hdr">'
+            f'<div class="cnxt-hdr-icon" style="background:{bg_hex};border-color:{fg_hex}28;">{svg_icon(ico_key, size=20, color=fg_hex, stroke=2.0)}</div>'
+            f'<div>'
             f'<div class="cnxt-breadcrumb">{html.escape(breadcrumb)}</div>'
             f'<div class="cnxt-page-title">{html.escape(title)}</div>'
             f'<div class="cnxt-page-sub">{html.escape(subtitle)}</div>'
+            f'</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
     with hc2:
         st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
         if hasattr(st, "popover"):
-            with st.popover("Module Guide", use_container_width=True):
+            with st.popover("Module Guide", icon=":material/menu_book:", use_container_width=True):
                 st.markdown(f"**What You Are Looking At**\n\n{guide_what}")
                 st.markdown(f"**What to Expect**\n\n{guide_expect}")
                 st.markdown(f"**How to Act**\n\n{guide_act}")
@@ -421,13 +513,26 @@ def render_ai_insights_panel(
     if not findings:
         return
 
+    tone_icon_map = {
+        "ok": ("check", "#ECFDF5", "#059669"),
+        "red": ("alert", "#FEF2F2", "#DC2626"),
+        "warn": ("zap", "#FFFBEB", "#D97706"),
+        "ai": ("sparkles", "#EEF2FF", "#4F46E5"),
+        "blue": ("trending", "#EFF6FF", "#005AAC"),
+    }
     cards_html = []
     for f_item in findings[:4]:
-        tag_html = _build_insight_tag_html(f_item.get("tag", "INSIGHT"), f_item.get("tone", "blue"))
+        tone = f_item.get("tone", "blue")
+        f_ico, f_bg, f_fg = tone_icon_map.get(tone, ("trending", "#EFF6FF", "#005AAC"))
+        tag_html = _build_insight_tag_html(f_item.get("tag", "INSIGHT"), tone)
         act_html = f'<div class="cnxt-ai-item-act">→ {html.escape(str(f_item["action"]))}</div>' if f_item.get("action") else ""
         cards_html.append(
             f'<div class="cnxt-ai-item">'
-            f'<div class="cnxt-ai-item-top"><span class="cnxt-ai-item-title">{html.escape(str(f_item["title"]))}</span>{tag_html}</div>'
+            f'<div class="cnxt-ai-item-top">'
+            f'<span style="display:inline-flex;align-items:center;">'
+            f'<span class="cnxt-ai-card-ico" style="background:{f_bg};">{svg_icon(f_ico, size=13, color=f_fg, stroke=2.1)}</span>'
+            f'<span class="cnxt-ai-item-title">{html.escape(str(f_item["title"]))}</span>'
+            f'</span>{tag_html}</div>'
             f'<div class="cnxt-ai-item-body">{f_item["body_html"]}</div>'
             f'{act_html}'
             f'</div>'
@@ -437,7 +542,7 @@ def render_ai_insights_panel(
         f'<div class="cnxt-ai-panel">'
         f'<div class="cnxt-ai-hdr">'
         f'<div class="cnxt-ai-hdr-left">'
-        f'<span class="cnxt-ai-badge">✦ AI INSIGHTS &amp; FINDINGS</span>'
+        f'<span class="cnxt-ai-badge">{svg_icon("sparkles", size=12, color="#FFFFFF", stroke=2.1)} AI INSIGHTS &amp; FINDINGS</span>'
         f'<span class="cnxt-ai-title">{html.escape(section_title)}</span>'
         f'</div>'
         f'<span class="cnxt-ai-sub">{len(findings)} live signals auto-detected</span>'
@@ -486,7 +591,7 @@ Return a crisp, high-signal executive analysis in Markdown (under 180 words):
                 st.warning(g_mod)
         else:
             act_c1.caption("Instant data findings above update live with your filters. Click to run deeper Gemini AI synthesis on this exact view.")
-            if act_c2.button("✦ Deepen with Gemini AI", type="primary", key=f"btn_deep_ai_{module_id}_{sig}", use_container_width=True):
+            if act_c2.button("Deepen with Gemini AI", icon=":material/auto_awesome:", type="primary", key=f"btn_deep_ai_{module_id}_{sig}", use_container_width=True):
                 with st.spinner(f"Running Gemini AI Analyst on {section_title}..."):
                     _run_synthesis()
                 st.rerun()
@@ -4037,20 +4142,20 @@ st.sidebar.markdown('<div class="cnxt-nav-grp" style="margin-top:6px;color:#38BD
 
 NAV_GROUPS = [
     ("ORGANIC & AI", [
-        ("overview", "Overview & Demand"),
-        ("pages", "Pages, Decay & Audit"),
-        ("ai_topics", "AI Overview & New Qs"),
+        ("overview", "Overview & Demand", ":material/monitoring:"),
+        ("pages", "Pages, Decay & Audit", ":material/troubleshoot:"),
+        ("ai_topics", "AI Overview & New Qs", ":material/auto_awesome:"),
     ]),
     ("GROWTH EXECUTION", [
-        ("content", "Content Gaps & Links"),
-        ("paid_ads", "Paid Search & PPC"),
+        ("content", "Content Gaps & Links", ":material/article:"),
+        ("paid_ads", "Paid Search & PPC", ":material/campaign:"),
     ]),
     ("COMPETITIVE INTEL", [
-        ("comp_ads", "Competitor US Ads"),
-        ("comp_blogs", "Rival Sitemaps & Blogs"),
+        ("comp_ads", "Competitor US Ads", ":material/ads_click:"),
+        ("comp_blogs", "Rival Sitemaps & Blogs", ":material/hub:"),
     ]),
     ("RESOURCES", [
-        ("guide", "User Guide & Playbooks"),
+        ("guide", "User Guide & Playbooks", ":material/menu_book:"),
     ]),
 ]
 
@@ -4066,11 +4171,11 @@ def _render_sidebar_nav(counts: dict | None = None):
     with nav_slot:
         for grp_lbl, items in NAV_GROUPS:
             st.markdown(f'<div class="cnxt-nav-grp">{grp_lbl}</div>', unsafe_allow_html=True)
-            for mod_id, mod_lbl in items:
+            for mod_id, mod_lbl, mod_ico in items:
                 badge = c_map.get(mod_id)
-                btn_lbl = f"{mod_lbl}   ({badge})" if badge is not None else mod_lbl
+                btn_lbl = f"{mod_lbl}  ({badge})" if badge is not None else mod_lbl
                 is_act = active_module == mod_id
-                if st.button(btn_lbl, key=f"nav_btn_{mod_id}", type="primary" if is_act else "secondary", use_container_width=True):
+                if st.button(btn_lbl, icon=mod_ico, key=f"nav_btn_{mod_id}", type="primary" if is_act else "secondary", use_container_width=True):
                     st.session_state["nav_active_module"] = mod_id
                     st.rerun()
 
@@ -4081,7 +4186,7 @@ st.sidebar.markdown('<div class="cnxt-nav-grp">WORKSPACE SETTINGS</div>', unsafe
 unfiltered_gsc_df = pd.DataFrame()
 brand_regex = DEFAULT_BRAND_REGEX
 
-with st.sidebar.expander("AI Analyst Settings", expanded=False):
+with st.sidebar.expander("AI Analyst Settings", icon=":material/psychology:", expanded=False):
     auto_run_gemini_insights = st.checkbox(
         "Auto-Run Gemini Deep Findings",
         value=False,
@@ -4097,7 +4202,7 @@ with st.sidebar.expander("AI Analyst Settings", expanded=False):
     )
     st.session_state["sb_ai_analyst_mode"] = "fast" if "Fast" in sb_ai_mode_lbl else "balanced"
 
-with st.sidebar.expander("Data Source & Live Sync", expanded=False):
+with st.sidebar.expander("Data Source & Live Sync", icon=":material/cloud_sync:", expanded=False):
     data_source = st.selectbox(
         "Search Console Source",
         ["Live GSC API", "Upload GSC CSV / ZIP"],
@@ -4110,7 +4215,7 @@ with st.sidebar.expander("Data Source & Live Sync", expanded=False):
             site_url = st.secrets["gsc_config"].get("site_url", DEFAULT_SITE_URL)
             brand_regex = st.secrets["gsc_config"].get("brand_regex", DEFAULT_BRAND_REGEX)
             lookback = st.slider("GSC History Window (Days)", 28, 90, 45, key="sb_lookback")
-            if st.button("Force Refresh Live GSC", type="primary", key="btn_force_gsc"):
+            if st.button("Force Refresh Live GSC", icon=":material/refresh:", type="primary", key="btn_force_gsc"):
                 fetch_gsc_api_raw.clear()
                 fetch_live_sitemap_paths.clear()
                 cluster_queries.clear()
@@ -4122,7 +4227,7 @@ with st.sidebar.expander("Data Source & Live Sync", expanded=False):
     else:
         uploaded_csv = st.file_uploader("Upload GSC Web CSV / ZIP", type=["csv", "zip"], key="sb_gsc_csv")
 
-with st.sidebar.expander("B2B Scope & Noise Filters", expanded=False):
+with st.sidebar.expander("B2B Scope & Noise Filters", icon=":material/filter_alt:", expanded=False):
     strict_b2b_filter = st.checkbox(
         "Strict Connext B2B Relevance",
         value=True,
@@ -4170,7 +4275,7 @@ if "sb_min_daily_imp" not in st.session_state:
     st.session_state["sb_min_lift"] = 1.18
     st.session_state["sb_min_slope_pct"] = 4
 
-with st.sidebar.expander("Trend Sensitivity Thresholds", expanded=False):
+with st.sidebar.expander("Trend Sensitivity Thresholds", icon=":material/tune:", expanded=False):
     preset_mode = st.selectbox(
         "Preset",
         list(SENSITIVITY_PRESETS.keys()),
@@ -4185,7 +4290,7 @@ with st.sidebar.expander("Trend Sensitivity Thresholds", expanded=False):
     cluster_dist = st.slider("Topic Grouping Breadth", 0.30, 0.75, 0.55, 0.05, key="sb_cluster_dist")
 
 st.sidebar.divider()
-if st.sidebar.button("Lock / Sign Out", key="btn_signout"):
+if st.sidebar.button("Lock / Sign Out", icon=":material/lock:", key="btn_signout"):
     for key in list(st.session_state.keys()):
         del st.session_state[key]
     st.rerun()
@@ -4233,7 +4338,7 @@ if has_bing_secret:
 st.markdown(
     f"""<div class="cnxt-topbar">
 <div class="cnxt-topbar-left">
-  <span class="cnxt-domain-pill"><span class="cnxt-live-dot"></span>connextglobal.com</span>
+  <span class="cnxt-domain-pill"><span class="cnxt-live-dot"></span>{svg_icon('globe', size=14, color='#005AAC')}connextglobal.com</span>
   <div class="cnxt-topbar-meta">
     <span><strong>Window:</strong> {html.escape(_gsc_win_lbl)}</span>
     <span>•</span>
@@ -4406,7 +4511,7 @@ if show_global_toolbar:
             f'<span style="font-size:0.75rem;color:#64748B;margin-left:4px;">Showing <strong>{len(f_trends)}</strong>/{len(trends_df)} topics • <strong>{len(f_decay)}</strong> decay</span></div>',
             unsafe_allow_html=True,
         )
-        strip_c2.button("Reset Filters", on_click=_reset_global_filters, use_container_width=True, key="btn_reset_gf")
+        strip_c2.button("Reset Filters", icon=":material/filter_alt_off:", on_click=_reset_global_filters, use_container_width=True, key="btn_reset_gf")
     else:
         strip_c1.caption(
             f"Scope: **{len(unfiltered_gsc_df):,}** raw GSC rows → **{len(raw_df):,}** B2B rows → "
@@ -4514,6 +4619,7 @@ if active_module == "overview":
         st.download_button(
             "Export Full Workbook (.xlsx)",
             excel_bytes,
+            icon=":material/download:",
             file_name=f"connext_enterprise_search_report_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_exec_xlsx",
@@ -4551,7 +4657,7 @@ if active_module == "overview":
         h_c1, h_c2 = st.columns([1.55, 1])
         with h_c1:
             with st.container(border=True):
-                st.markdown("#### Organic Search Visibility (Branded vs. Non-Branded)")
+                st.markdown("#### :material/show_chart: Organic Search Visibility (Branded vs. Non-Branded)")
                 bnb_grid = pd.MultiIndex.from_product([all_cal_dates, [True, False]], names=["date", "is_branded"])
                 bnb = raw_df.groupby(["date", "is_branded"])["impressions"].sum().reindex(bnb_grid, fill_value=0).reset_index()
                 nb_s = bnb[~bnb["is_branded"]].sort_values("date")
@@ -4572,7 +4678,7 @@ if active_module == "overview":
 
         with h_c2:
             with st.container(border=True):
-                st.markdown("#### Demand by Buyer Funnel Stage")
+                st.markdown("#### :material/donut_large: Demand by Buyer Funnel Stage")
                 f_agg = vdf.groupby("funnel", as_index=False).agg(topics=("topic", "count"), impr=("impressions_7d", "sum"))
                 fig_f = px.pie(
                     f_agg, names="funnel", values="impr", hole=0.58, color="funnel",
@@ -4586,7 +4692,7 @@ if active_module == "overview":
         c1, c2 = st.columns([1.25, 1])
         with c1:
             with st.container(border=True):
-                st.markdown("#### Top Surging B2B Topics (7-Day Impressions)")
+                st.markdown("#### :material/trending_up: Top Surging B2B Topics (7-Day Impressions)")
                 top_bar_df = vdf.sort_values("impressions_7d", ascending=False).head(10)
                 fig_t = px.bar(
                     top_bar_df, x="impressions_7d", y="topic", orientation="h", color="team_action", text="signed_growth",
@@ -4600,7 +4706,7 @@ if active_module == "overview":
 
         with c2:
             with st.container(border=True):
-                st.markdown("#### 7-Day Impressions by Business Vertical")
+                st.markdown("#### :material/business_center: 7-Day Impressions by Business Vertical")
                 sec_df = vdf.groupby("sector", as_index=False).agg(topics=("topic", "count"), impr=("impressions_7d", "sum")).sort_values("impr", ascending=True)
                 fig_s = px.bar(sec_df, x="impr", y="sector", orientation="h", text="topics", color_discrete_sequence=[CNXT_COLORS["twilight"]], labels={"impr": "7-Day Impressions", "sector": ""})
                 fig_s.update_traces(texttemplate="%{text} topics", textposition="outside")
@@ -4609,7 +4715,7 @@ if active_module == "overview":
 
         # Row 3: Topic Daily Trend Inspector Card
         with st.container(border=True):
-            st.markdown("#### Topic Trend Inspector")
+            st.markdown("#### :material/query_stats: Topic Trend Inspector")
             sel_t = st.selectbox("Select a topic cluster to inspect daily search velocity:", vdf["topic"].tolist(), key="sel_ov_topic")
             sr = vdf[vdf["topic"] == sel_t].iloc[0]
             st.markdown(
@@ -4639,7 +4745,7 @@ if active_module == "overview":
 
         # Row 4: Full Surging Topics Explorer Table
         with st.container(border=True):
-            st.markdown(f"#### All Surging Topics Explorer ({len(vdf)})")
+            st.markdown(f"#### :material/table_chart: All Surging Topics Explorer ({len(vdf)})")
             st.dataframe(
                 vdf[["priority_score", "topic", "horizons", "top_rising_queries", "sector", "funnel", "funnel_reason", "team_action", "sparkline_7d", "impressions_7d", "clicks_7d", "real_ctr_7d_%", "signed_growth", "google_rank_label", "primary_page", "primary_page_role", "recommended_money_page"]],
                 use_container_width=True, hide_index=True, key="tbl_overview",
@@ -4664,7 +4770,7 @@ if active_module == "overview":
                 },
             )
 
-        with st.expander("1-Click Teams Executive Summary & Gemini Leadership Brief", expanded=False):
+        with st.expander("1-Click Teams Executive Summary & Gemini Leadership Brief", icon=":material/summarize:", expanded=False):
             lines = [f"{i+1}. **{r['topic'].title()}** ({r['sector']}, {r['funnel']}) — {r['impressions_7d']:,} 7d impr., {r['clicks_7d']:,} clicks ({r['signed_growth']}), Rank {r['google_rank_label']} → **{r['team_action']}**" for i, r in vdf.head(5).iterrows()]
             decay_note = f"\n• Content Decay Alerts Requiring Refresh: **{len(f_decay)}** topics" if not f_decay.empty else ""
             st.code(f"Connext Search Trend Summary ({datetime.now(timezone.utc).strftime('%b %d, %Y')}){decay_note}\n\n" + "\n".join(lines), language="markdown")
@@ -4718,14 +4824,14 @@ elif active_module == "pages":
     render_ai_insights_panel("pages", "Site Audit & Content Decay Findings", pg_findings, pg_ctx, gemini_secret_key, auto_run_gemini_insights)
 
     p_tab1, p_tab2, p_tab3 = st.tabs([
-        f"A. Decay & Risk Alerts ({len(f_decay)} Decay)",
-        "B. URL Inspector & Live HTML Audit",
-        f"C. Live Sitemap Architecture ({len(live_df):,})",
+        f":material/warning: Decay & Risk Alerts ({len(f_decay)})",
+        ":material/manage_search: URL Inspector & HTML Audit",
+        f":material/account_tree: Sitemap Architecture ({len(live_df):,})",
     ])
 
     with p_tab1:
         with st.container(border=True):
-            st.markdown(f"#### Content Decay Early Warning ({len(f_decay)} Slipping Topics)")
+            st.markdown(f"#### :material/trending_down: Content Decay Early Warning ({len(f_decay)} Slipping Topics)")
             if not f_decay.empty:
                 st.dataframe(f_decay, use_container_width=True, hide_index=True, key="tbl_decay", column_config={"Affected Page": st.column_config.LinkColumn("Affected Page")})
                 st.download_button("Export Decay Alerts CSV", f_decay.to_csv(index=False).encode("utf-8"), file_name="connext_content_decay_alerts.csv", mime="text/csv", key="dl_decay_csv")
@@ -4738,7 +4844,7 @@ elif active_module == "pages":
             d_c1, d_c2 = st.columns(2)
             with d_c1:
                 with st.container(border=True):
-                    st.markdown(f"#### Striking-Distance CTR Quick-Wins ({len(ctr_gap_df)})")
+                    st.markdown(f"#### :material/bolt: Striking-Distance CTR Quick-Wins ({len(ctr_gap_df)})")
                     st.caption("Ranking #4–#15 with < 2.0% CTR — prime candidates for Title/Meta & FAQ schema tests.")
                     if ctr_gap_df.empty:
                         st.info("No Page 1–2 CTR quick-wins under active filters.")
@@ -4750,7 +4856,7 @@ elif active_module == "pages":
                         )
             with d_c2:
                 with st.container(border=True):
-                    st.markdown(f"#### Multi-URL Split / Cannibalization ({len(cann_df)})")
+                    st.markdown(f"#### :material/call_split: Multi-URL Split / Cannibalization ({len(cann_df)})")
                     st.caption("Topics where 2+ Connext URLs each hold >= 15% of 7-day impressions.")
                     if cann_df.empty:
                         st.success("Zero significant multi-URL splits detected under active filters.")
@@ -4764,7 +4870,7 @@ elif active_module == "pages":
     with p_tab2:
         if f_trends.empty:
             with st.container(border=True):
-                st.markdown("#### Live On-Page SEO & AI-Readiness Grader ($0 On-Demand)")
+                st.markdown("#### :material/health_and_safety: Live On-Page SEO & AI-Readiness Grader ($0 On-Demand)")
                 default_decay_u = f_decay["Affected Page"].iloc[0] if (not f_decay.empty and f_decay["Affected Page"].iloc[0]) else "https://connextglobal.com/our-service-model"
                 default_decay_kw = (f_decay["Topic"].iloc[0],) if not f_decay.empty else ("bpo outsourcing",)
                 audit_col1, audit_col2 = st.columns([2.4, 1])
@@ -4970,14 +5076,14 @@ elif active_module == "paid_ads":
     render_ai_insights_panel("paid_ads", "Paid Search & PPC Efficiency Findings", pa_findings, pa_ctx, gemini_secret_key, auto_run_gemini_insights)
 
     ad_t1, ad_t2, ad_t3 = st.tabs([
-        f"A. Priority Ad Topics & Pacing ({len(view_ads_topics)})",
-        f"B. Keywords & Negative Harvester ({len(rec_kws_df)})",
-        "C. Ad Group & Gemini RSA Studio",
+        f":material/campaign: Priority Ad Topics & Pacing ({len(view_ads_topics)})",
+        f":material/key: Keywords & Negatives ({len(rec_kws_df)})",
+        ":material/auto_awesome: Ad Group & Gemini RSA Studio",
     ])
 
     with ad_t1:
         with st.container(border=True):
-            st.markdown(f"#### Priority Ad Topics ({len(view_ads_topics)})")
+            st.markdown(f"#### :material/rocket_launch: Priority Ad Topics ({len(view_ads_topics)})")
             if view_ads_topics.empty:
                 st.info("No BOFU topics in this narrow filter. Uncheck 'Show BOFU Ready-to-Buy Topics' above to view MOFU topics.")
             else:
@@ -4989,7 +5095,7 @@ elif active_module == "paid_ads":
                     },
                 )
         with st.container(border=True):
-            st.markdown(f"#### Day-of-Week Search Rhythm ({dow_scope_lbl})")
+            st.markdown(f"#### :material/schedule: Day-of-Week Search Rhythm ({dow_scope_lbl})")
             fig_dow = px.bar(dow_agg, x="Day", y="impressions", text="impressions", color_discrete_sequence=[CNXT_COLORS["blue"]], labels={"impressions": "Avg Daily B2B Impr.", "Day": ""})
             fig_dow.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
             fig_dow.update_layout(margin=dict(l=10, r=10, t=18, b=18))
@@ -4997,7 +5103,7 @@ elif active_module == "paid_ads":
 
     with ad_t2:
         with st.container(border=True):
-            st.markdown("#### Suggested Paid Keywords")
+            st.markdown("#### :material/key: Suggested Paid Keywords")
             if rec_kws_df.empty:
                 st.info("No individual keyword rows available for the current topic filters.")
             else:
@@ -5031,7 +5137,7 @@ elif active_module == "paid_ads":
                     d2.download_button("Export Clean List for Google Keyword Planner (.txt)", "\n".join(scoped_kws["Keyword"].head(500).tolist()).encode("utf-8"), file_name="keywords_for_keyword_planner.txt", mime="text/plain", key="dl_kp")
 
         with st.container(border=True):
-            st.markdown(f"#### Live Negative Keyword Harvester ({len(harvested_neg_df)} Real Non-B2B Terms)")
+            st.markdown(f"#### :material/block: Live Negative Keyword Harvester ({len(harvested_neg_df)} Real Non-B2B Terms)")
             if not harvested_neg_df.empty:
                 st.caption("Actual job-seeker & non-B2B searches seen on connextglobal.com — apply as Negative Keywords in Google & Bing Ads.")
                 st.dataframe(harvested_neg_df.head(25), use_container_width=True, hide_index=True, key="tbl_neg_harv", height=250)
@@ -5052,7 +5158,7 @@ elif active_module == "paid_ads":
 
     with ad_t3:
         with st.container(border=True):
-            st.markdown("#### Ad Group Copy-Paste Builder & Gemini RSA Studio")
+            st.markdown("#### :material/auto_awesome: Ad Group Copy-Paste Builder & Gemini RSA Studio")
             base_ads_kws_b = rec_kws_df[rec_kws_df["Funnel"] != "TOFU — Awareness"].copy() if (only_bofu_ads and not rec_kws_df.empty) else rec_kws_df.copy()
             builder_topics = view_ads_topics["Topic"].tolist() if not view_ads_topics.empty else (ads_topics_df["Topic"].tolist() if not ads_topics_df.empty else [])
             if not builder_topics:
@@ -5140,15 +5246,15 @@ elif active_module == "content":
     render_ai_insights_panel("content", "Content Architecture & Internal Linking Findings", ct_findings, ct_ctx, gemini_secret_key, auto_run_gemini_insights)
 
     c_tab1, c_tab2, c_tab3, c_tab4 = st.tabs([
-        f"A. True Content Gaps ({len(truly_new_df)})",
-        f"B. Refreshes & Service Pages ({len(existing_blogs_df) + len(existing_services_df)})",
-        f"C. Internal Linking Plan ({len(internal_links_df)})",
-        "D. Writer Brief & FAQ Schema Studio",
+        f":material/edit_note: True Content Gaps ({len(truly_new_df)})",
+        f":material/update: Refreshes & Service Pages ({len(existing_blogs_df) + len(existing_services_df)})",
+        f":material/link: Internal Linking ({len(internal_links_df)})",
+        ":material/code: Writer Brief & FAQ Schema",
     ])
 
     with c_tab1:
         with st.container(border=True):
-            st.markdown(f"#### New Content to Write — True Content Gaps ({len(truly_new_df)})")
+            st.markdown(f"#### :material/edit_note: New Content to Write — True Content Gaps ({len(truly_new_df)})")
             st.markdown(
                 """<div class="cnxt-callout">
 <strong>Why Write These:</strong> Buyers are searching for these B2B topics on Google, and neither a blog post nor a dedicated subpage in <code>connextglobal.com/sitemap.xml</code> covers them yet. Write a new guide and link readers to the verified <strong>Service Page to Link To</strong>.
@@ -5166,7 +5272,7 @@ elif active_module == "content":
 
     with c_tab2:
         with st.container(border=True):
-            st.markdown(f"#### Existing Blog Posts to Refresh & Expand ({len(existing_blogs_df)})")
+            st.markdown(f"#### :material/update: Existing Blog Posts to Refresh & Expand ({len(existing_blogs_df)})")
             st.caption("Covers both `/blog/` posts and migrated root-level articles so writers expand existing URLs instead of creating duplicates.")
             if existing_blogs_df.empty:
                 st.info("No existing blog post refreshes queued under current filters.")
@@ -5181,7 +5287,7 @@ elif active_module == "content":
                 st.download_button("Download Existing Blog Refreshes CSV", existing_blogs_df.to_csv(index=False).encode("utf-8"), file_name="connext_existing_blog_refreshes.csv", mime="text/csv", key="dl_ex_blogs")
 
         with st.container(border=True):
-            st.markdown(f"#### Commercial Service, Industry & Tool Pages to Optimize ({len(existing_services_df)})")
+            st.markdown(f"#### :material/storefront: Commercial Service, Industry & Tool Pages ({len(existing_services_df)})")
             if existing_services_df.empty:
                 st.info("No Service/Industry page optimizations queued under current filters.")
             else:
@@ -5193,7 +5299,7 @@ elif active_module == "content":
 
     with c_tab3:
         with st.container(border=True):
-            st.markdown(f"#### Internal Linking Opportunities — Blogs → Verified Service Pages ({len(internal_links_df)})")
+            st.markdown(f"#### :material/link: Internal Linking — Blogs → Verified Service Pages ({len(internal_links_df)})")
             st.markdown(
                 """<div class="cnxt-callout">
 <strong>Authority Flow:</strong> Adding a contextual hyperlink inside a live blog post pointing to our commercial <strong>Target Service / Industry Page</strong> passes ranking strength to pages not yet in Top 3 and drives consultation clicks.
@@ -5214,7 +5320,7 @@ elif active_module == "content":
 
     with c_tab4:
         with st.container(border=True):
-            st.markdown("#### 1-Click Writer Brief & Webflow `FAQPage` JSON-LD Generator")
+            st.markdown("#### :material/code: 1-Click Writer Brief & Webflow `FAQPage` JSON-LD Generator")
             if f_trends.empty:
                 st.info("No surging topics available under current filters to build a Writer Brief. Click **Reset Filters** above.")
             else:
@@ -5254,7 +5360,7 @@ elif active_module == "ai_topics":
     )
 
     with st.container(border=True):
-        st.markdown("#### New-Query Exclusion & AI Overview Filters")
+        st.markdown("#### :material/filter_alt: New-Query Exclusion & AI Overview Filters")
         ai_f1, ai_f2, ai_f3 = st.columns([1.2, 1.8, 1.3])
         ai_win_label = ai_f1.selectbox(
             "New-Query Window:",
@@ -5376,9 +5482,9 @@ elif active_module == "ai_topics":
         st.info("No queries match those exact AI filters. Try lowering **Min Words** to `3`, lowering **Min AIO Likelihood Score** to `20`, or switching **Old-Query Exclusion Mode** to **Brand-New + Weekly Breakouts**.")
     else:
         ai_t1, ai_t2, ai_t3 = st.tabs([
-            f"A. Weekly AI Topic Groups & Fan-Out ({len(ai_groups_df)})",
-            f"B. New Long-Tail Queries Explorer ({len(f_ai):,})",
-            "C. Gemini AI, Grounding & AIO Studio",
+            f":material/hub: AI Topic Groups & Fan-Out ({len(ai_groups_df)})",
+            f":material/manage_search: New Long-Tail Queries ({len(f_ai):,})",
+            ":material/auto_awesome: Gemini, Grounding & AIO Studio",
         ])
 
         with ai_t1:
@@ -5480,7 +5586,7 @@ elif active_module == "ai_topics":
 
         with ai_t3:
             with st.container(border=True):
-                st.markdown("#### Deep AI Overview Strategist & Query Fan-Out Studio")
+                st.markdown("#### :material/psychology: Deep AI Overview Strategist & Query Fan-Out Studio")
                 sel_ai_topic = st.selectbox("Select Weekly AI Topic Group to Strategize:", ai_groups_df["AI Topic Group"].tolist(), key="sel_ai_studio_topic")
                 ag_row = ai_groups_df[ai_groups_df["AI Topic Group"] == sel_ai_topic].iloc[0]
                 ag_qs_list = ag_row["_queries_list"]
@@ -5502,7 +5608,7 @@ elif active_module == "ai_topics":
                     st.code(build_faq_jsonld(sel_ai_topic, ag_qs_list), language="html")
 
             with st.container(border=True):
-                st.markdown("#### Deep Gemini AI Studio (Google Search Grounding, Fan-Out & Semantic Audit)")
+                st.markdown("#### :material/auto_awesome: Deep Gemini AI Studio (Grounding, Fan-Out & Semantic Audit)")
                 gem_col1, gem_col2 = st.columns([1.8, 1.2])
                 if gemini_secret_key:
                     active_gemini_key = gemini_secret_key
@@ -5562,11 +5668,11 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
                         w_txt, w_mod = query_gemini_deep_ai(weekly_prompt, active_gemini_key, mode=gem_mode_val)
                         st.session_state["gem_weekly_out"] = (w_txt, w_mod)
 
-                if gem_btn_col3.button("Live Google Search Grounding", disabled=not bool(active_gemini_key.strip()), key="btn_gem_ground", use_container_width=True, help="Runs Gemini with live Google Search Grounding to reveal exact webSearchQueries (real Query Fan-Out) and verified cited sources."):
+                if gem_btn_col3.button("Live Google Search Grounding", icon=":material/travel_explore:", disabled=not bool(active_gemini_key.strip()), key="btn_gem_ground", use_container_width=True, help="Runs Gemini with live Google Search Grounding to reveal exact webSearchQueries (real Query Fan-Out) and verified cited sources."):
                     with st.spinner(f"Running Live Google Search Grounding via Gemini for '{sel_ai_topic}'..."):
                         st.session_state["gem_ground_out"] = query_gemini_grounded_aio(sel_ai_topic, active_gemini_key)
 
-                if gem_btn_col4.button("AI Semantic Noise Audit (Top 40)", disabled=not bool(active_gemini_key.strip()), key="btn_gem_sem_audit", use_container_width=True, help="Uses Gemini 3.5 Flash-Lite structured JSON to catch hidden job-seeker noise and classify true B2B buyer intent across your top 40 filtered new queries."):
+                if gem_btn_col4.button("AI Semantic Noise Audit (Top 40)", icon=":material/fact_check:", disabled=not bool(active_gemini_key.strip()), key="btn_gem_sem_audit", use_container_width=True, help="Uses Gemini 3.5 Flash-Lite structured JSON to catch hidden job-seeker noise and classify true B2B buyer intent across your top 40 filtered new queries."):
                     with st.spinner("Running Gemini 3.5 Flash-Lite semantic audit on top 40 new weekly queries..."):
                         aud_df, aud_msg = ai_classify_weekly_queries_json(tuple(f_ai["query"].head(40).tolist()), active_gemini_key)
                         st.session_state["gem_sem_audit_df"] = aud_df
@@ -5686,7 +5792,7 @@ elif active_module == "comp_ads":
     render_ai_insights_panel("comp_ads", "Competitor US Paid Search Findings", ca_findings, ca_ctx, gemini_secret_key, auto_run_gemini_insights)
 
     with st.container(border=True):
-        st.markdown("#### 1. Direct US Google Ads Transparency Center Directory ($0 Free)")
+        st.markdown("#### :material/ads_click: 1. Direct US Google Ads Transparency Center Directory ($0)")
         st.caption("Click **Open US Ads ↗** next to any competitor to open their verified US advertiser hub across Search, Display, and YouTube.")
         dir_df = pd.DataFrame([
             {
@@ -5704,7 +5810,7 @@ elif active_module == "comp_ads":
         )
 
     with st.container(border=True):
-        st.markdown("#### 2. Automated US Google Ads Transparency & Live US Ad Auction Scan")
+        st.markdown("#### :material/travel_explore: 2. Automated US Ads Transparency & Live Auction Scan")
         if has_serpapi_secret:
             st.caption("Button-triggered only (cached 7 days to protect your 1,000 monthly SerpApi credits).")
             sc1, sc2 = st.columns([1.4, 1])
@@ -5766,10 +5872,10 @@ elif active_module == "comp_blogs":
     )
 
     r_sub1, r_sub2, r_sub3, r_sub4 = st.tabs([
-        "A. Competitor Blogs & Sitemap Intel ($0)",
-        "B. B2B Google Trends & Industry Feed ($0)",
-        "C. Bing Search Performance ($0)",
-        "D. Question & Reddit Pain-Point Finder ($0)",
+        ":material/hub: Blogs & Sitemap Intel ($0)",
+        ":material/trending_up: Google Trends & News ($0)",
+        ":material/language: Bing Search ($0)",
+        ":material/forum: Autocomplete & Reddit ($0)",
     ])
 
     with r_sub1:
@@ -5814,7 +5920,7 @@ elif active_module == "comp_blogs":
             # --- SECTION 1: COMPETITOR SITEMAP & CRAWL INTELLIGENCE MATRIX ---
             if not comp_sitemap_df.empty:
                 connext_blog_cnt = int(live_df["is_content_page"].sum()) if "is_content_page" in live_df.columns else 0
-                st.markdown("#### 1. Competitor XML Sitemap & Publishing Intelligence (All 12 Rivals)")
+                st.markdown("#### :material/account_tree: 1. Competitor XML Sitemap & Publishing Intelligence (12 Rivals)")
                 st.caption(
                     f"Connext Live Reference: **{len(live_df):,}** total sitemap URLs (**{connext_blog_cnt:,}** editorial/blog pages) • "
                     f"Rival sitemaps inspected across `robots.txt`, sitemap indexes, child blog sitemaps & AI crawler rules."
@@ -5872,7 +5978,7 @@ elif active_module == "comp_blogs":
 
             st.divider()
             # --- SECTION 2: COMPETITOR NEW BLOG CONTENT & METADATA EXPLORER ---
-            st.markdown("#### 2. Competitor New Blog Content, Outlines, Schemas & Gaps")
+            st.markdown("#### :material/newspaper: 2. Competitor New Blog Content, Outlines, Schemas & Gaps")
             if comp_blogs_df.empty:
                 st.info("No new competitor blog posts were detected within this lookback window. Try widening the day slider above or inspect the Sitemap Intelligence Matrix to see which rivals omit `<lastmod>` dates.")
             else:
@@ -5985,7 +6091,7 @@ elif active_module == "comp_blogs":
 
                         # --- SECTION 3: COMPETITOR BLOG DEEP-DIVE & GEMINI COUNTER-ARTICLE BRIEF ---
                         st.divider()
-                        st.markdown("#### 3. Competitor Blog X-Ray & Counter-Article AEO Brief")
+                        st.markdown("#### :material/auto_awesome: 3. Competitor Blog X-Ray & Counter-Article AEO Brief")
                         b_choices = [f"[{r['Competitor']}] {r['Blog Headline']} ({r['Connext Status']})" for _, r in bview.iterrows()]
                         sel_b_idx = st.selectbox("Select a Competitor Blog to Inspect Its Full Structure:", range(len(b_choices)), format_func=lambda i: b_choices[i], key="sel_comp_blog_xray")
                         cb = bview.iloc[sel_b_idx]
