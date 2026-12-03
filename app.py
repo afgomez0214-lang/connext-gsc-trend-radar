@@ -1472,7 +1472,6 @@ MONEY_PAGE_BOOST_RULES = [
     (re.compile(r"\b(customer support|customer service)\b", re.I), "/teams/customer-support"),
     (re.compile(r"\b(e-commerce|ecommerce)\b", re.I), "/teams/marketing/e-commerce-outsourcing"),
     (re.compile(r"\b(digital marketing|marketing|seo|ppc)\b", re.I), "/teams/marketing/outsource-digital-marketing"),
-    (re.compile(r"\b(back office|operations support|data entry|data conversion|shared services|procurement|admin)\b", re.I), "/teams/business-operation-support"),
     (re.compile(r"\b(title|escrow)\b", re.I), "/industries/real-estate/title-escrow"),
     (re.compile(r"\bmortgage\b", re.I), "/industries/real-estate/mortgage"),
     (re.compile(r"\breal estate\b", re.I), "/industries/real-estate"),
@@ -1862,7 +1861,8 @@ def fetch_live_sitemap_paths() -> tuple[list[str], str]:
     return fallback, f"Core Pages Fallback ({len(fallback)} URLs)"
 
 
-def _build_index_from_paths(all_paths: list[str]):
+@st.cache_resource(show_spinner=False)
+def _build_index_from_paths(all_paths: tuple[str, ...]):
     live_set = set(all_paths)
     live_df = pd.DataFrame({"path": sorted(live_set)})
     live_df["full_url"] = live_df["path"].apply(lambda p: "https://connextglobal.com/" if p == "/" else f"https://connextglobal.com{p}")
@@ -2123,9 +2123,9 @@ def run_live_onpage_seo_audit(url: str, target_keywords: tuple[str, ...]) -> dic
         checks.append({"Check": "Content Depth", "Status": "Thin", "Detail": f"~{word_count:,} words (expand to 700+ words)"})
 
     if has_jsonld:
-        score += 12; checks.append({"Check": "Structured Data (AI Readiness)", "Status": "Pass" if has_faq_schema else "Partial", "Detail": "FAQPage + JSON-LD active" if has_faq_schema else "JSON-LD found; add FAQPage from Tab 4"})
+        score += 12; checks.append({"Check": "Structured Data (AI Readiness)", "Status": "Pass" if has_faq_schema else "Partial", "Detail": "FAQPage + JSON-LD active" if has_faq_schema else "JSON-LD found; add FAQPage from Content Gaps & Links"})
     else:
-        checks.append({"Check": "Structured Data (AI Readiness)", "Status": "Missing", "Detail": "Add FAQPage JSON-LD from Tab 4"})
+        checks.append({"Check": "Structured Data (AI Readiness)", "Status": "Missing", "Detail": "Add FAQPage JSON-LD from Content Gaps & Links"})
 
     return {
         "url": msg_u,
@@ -4029,6 +4029,7 @@ def resolve_gemini_api_key() -> tuple[str, str]:
     return "", ""
 
 
+@st.cache_data(ttl=86400, show_spinner=False)
 def _discover_gemini_models(clean_key: str, mode: str = "balanced") -> list[str]:
     """Selects up-to-date Dec 2026 Gemini models (Gemini 4 Hydrogen, 3.8 Flash, 3.5 Flash-Lite)."""
     if mode == "fast":
@@ -4496,7 +4497,7 @@ def build_content_tables(trends_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
 # LOAD SITEMAP, LEFT SAAS NAVIGATION RAIL & DATA PIPELINE
 # ==============================================================================
 sitemap_paths, sitemap_source_label = fetch_live_sitemap_paths()
-live_set, live_df, live_vec, live_mat = _build_index_from_paths(sitemap_paths)
+live_set, live_df, live_vec, live_mat = _build_index_from_paths(tuple(sitemap_paths))
 
 gemini_secret_key, gemini_secret_source = resolve_gemini_api_key()
 has_secrets = "gcp_service_account" in st.secrets and "gsc_config" in st.secrets
@@ -4533,6 +4534,10 @@ active_module = st.session_state["nav_active_module"]
 nav_slot = st.sidebar.container()
 
 
+def _select_nav_module(mod_id: str):
+    st.session_state["nav_active_module"] = mod_id
+
+
 def _render_sidebar_nav(counts: dict | None = None):
     c_map = counts or {}
     with nav_slot:
@@ -4542,9 +4547,15 @@ def _render_sidebar_nav(counts: dict | None = None):
                 badge = c_map.get(mod_id)
                 btn_lbl = f"{mod_lbl}  ({badge})" if badge is not None else mod_lbl
                 is_act = active_module == mod_id
-                if st.button(btn_lbl, icon=mod_ico, key=f"nav_btn_{mod_id}", type="primary" if is_act else "secondary", use_container_width=True):
-                    st.session_state["nav_active_module"] = mod_id
-                    st.rerun()
+                st.button(
+                    btn_lbl,
+                    icon=mod_ico,
+                    key=f"nav_btn_{mod_id}",
+                    type="primary" if is_act else "secondary",
+                    use_container_width=True,
+                    on_click=_select_nav_module,
+                    args=(mod_id,),
+                )
 
 
 st.sidebar.divider()
@@ -4585,7 +4596,10 @@ with st.sidebar.expander("Data Source & Live Sync", icon=":material/cloud_sync:"
             if st.button("Force Refresh Live GSC", icon=":material/refresh:", type="primary", key="btn_force_gsc"):
                 fetch_gsc_api_raw.clear()
                 fetch_live_sitemap_paths.clear()
+                _build_index_from_paths.clear()
                 cluster_queries.clear()
+                analyze_ai_overview_and_new_queries.clear()
+                st.session_state.pop("_pipe_cache", None)
                 st.rerun()
         else:
             uploaded_json = st.file_uploader("Service Account JSON", type=["json"], key="sb_sa_json")
@@ -4662,28 +4676,56 @@ if st.sidebar.button("Lock / Sign Out", icon=":material/lock:", key="btn_signout
         del st.session_state[key]
     st.rerun()
 
-# Execute Live GSC / CSV Sync
+# Execute Live GSC / CSV Sync (Memoized in session_state so tab switches are instant with zero redundant hashing)
+_pc = st.session_state.setdefault("_pipe_cache", {})
+_gsc_src_sig = None
+
 if data_source == "Live GSC API":
     if has_secrets:
-        with st.spinner("Syncing Google Search Console & indexing connextglobal.com/sitemap.xml (30–60s on first load, cached 1h)..."):
-            try:
-                unfiltered_gsc_df = fetch_gsc_api_raw(dict(st.secrets["gcp_service_account"]), site_url, lookback)
-            except Exception as err:
-                st.error(f"GSC API Error: {err}")
-                st.stop()
+        _gsc_src_sig = ("gsc_secrets", site_url, int(lookback))
+        if _pc.get("gsc_sig") == _gsc_src_sig and "unfiltered_gsc_df" in _pc:
+            unfiltered_gsc_df = _pc["unfiltered_gsc_df"]
+        else:
+            with st.spinner("Syncing Google Search Console & indexing connextglobal.com/sitemap.xml (30–60s on first load, cached 1h)..."):
+                try:
+                    unfiltered_gsc_df = fetch_gsc_api_raw(dict(st.secrets["gcp_service_account"]), site_url, lookback)
+                except Exception as err:
+                    st.error(f"GSC API Error: {err}")
+                    st.stop()
+            _pc["gsc_sig"] = _gsc_src_sig
+            _pc["unfiltered_gsc_df"] = unfiltered_gsc_df
     elif uploaded_json:
-        with st.spinner("Loading live Google Search Console data (30–60 seconds)..."):
-            unfiltered_gsc_df = fetch_gsc_api_raw(json.load(uploaded_json), site_url, lookback)
+        _gsc_src_sig = ("gsc_json", uploaded_json.name, uploaded_json.size, site_url, int(lookback))
+        if _pc.get("gsc_sig") == _gsc_src_sig and "unfiltered_gsc_df" in _pc:
+            unfiltered_gsc_df = _pc["unfiltered_gsc_df"]
+        else:
+            with st.spinner("Loading live Google Search Console data (30–60 seconds)..."):
+                unfiltered_gsc_df = fetch_gsc_api_raw(json.load(uploaded_json), site_url, lookback)
+            _pc["gsc_sig"] = _gsc_src_sig
+            _pc["unfiltered_gsc_df"] = unfiltered_gsc_df
 else:
     if uploaded_csv:
-        try:
-            unfiltered_gsc_df = parse_gsc_web_upload(uploaded_csv)
-        except Exception as err:
-            st.sidebar.error(str(err))
+        _gsc_src_sig = ("gsc_csv", uploaded_csv.name, uploaded_csv.size)
+        if _pc.get("gsc_sig") == _gsc_src_sig and "unfiltered_gsc_df" in _pc:
+            unfiltered_gsc_df = _pc["unfiltered_gsc_df"]
+        else:
+            try:
+                unfiltered_gsc_df = parse_gsc_web_upload(uploaded_csv)
+                _pc["gsc_sig"] = _gsc_src_sig
+                _pc["unfiltered_gsc_df"] = unfiltered_gsc_df
+            except Exception as err:
+                st.sidebar.error(str(err))
 
-raw_df, harvested_neg_df = apply_gsc_memory_filters(
-    unfiltered_gsc_df, brand_regex, custom_negatives, exclude_local_ph, strict_b2b_filter, exclude_glossary
-)
+_mem_filt_sig = (_gsc_src_sig, brand_regex, custom_negatives, bool(exclude_local_ph), bool(strict_b2b_filter), bool(exclude_glossary))
+if _pc.get("filt_sig") == _mem_filt_sig and "raw_df" in _pc:
+    raw_df, harvested_neg_df = _pc["raw_df"], _pc["harvested_neg_df"]
+else:
+    raw_df, harvested_neg_df = apply_gsc_memory_filters(
+        unfiltered_gsc_df, brand_regex, custom_negatives, exclude_local_ph, strict_b2b_filter, exclude_glossary
+    )
+    _pc["filt_sig"] = _mem_filt_sig
+    _pc["raw_df"] = raw_df
+    _pc["harvested_neg_df"] = harvested_neg_df
 
 # ==============================================================================
 # COMPACT SITE EXPLORER TOP TARGET BAR (AHREFS / SEMRUSH STYLE)
@@ -4734,17 +4776,23 @@ if (raw_df["date"].max() - raw_df["date"].min()).days + 1 < 14:
     st.warning("At least 14 calendar days of GSC data are required to compare recent 7-day trends against the prior baseline.")
     st.stop()
 
-with st.spinner("Clustering B2B queries, scoring funnel intent & mapping verified Service Pages..."):
-    clustered_df = cluster_queries(raw_df, cluster_dist)
-    if clustered_df.empty:
-        _render_sidebar_nav()
-        st.warning("Only branded Connext searches remained after sidebar filtering. Open **B2B Scope & Noise Filters** in the sidebar and relax exclusions.")
-        st.stop()
-    trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates = analyze_trends_and_decay(
-        clustered_df, live_set, live_df, live_vec, live_mat,
-        min_daily_imp, min_up_days, min_slope_pct / 100.0, min_lift,
-        strict_b2b=strict_b2b_filter,
-    )
+_trend_pipe_sig = (_mem_filt_sig, sitemap_source_label, int(min_daily_imp), int(min_up_days), int(min_slope_pct), float(min_lift), float(cluster_dist), bool(strict_b2b_filter))
+if _pc.get("trend_sig") == _trend_pipe_sig and "trends_bundle" in _pc:
+    clustered_df, trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates = _pc["trends_bundle"]
+else:
+    with st.spinner("Clustering B2B queries, scoring funnel intent & mapping verified Service Pages..."):
+        clustered_df = cluster_queries(raw_df, cluster_dist)
+        if clustered_df.empty:
+            _render_sidebar_nav()
+            st.warning("Only branded Connext searches remained after sidebar filtering. Open **B2B Scope & Noise Filters** in the sidebar and relax exclusions.")
+            st.stop()
+        trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates = analyze_trends_and_decay(
+            clustered_df, live_set, live_df, live_vec, live_mat,
+            min_daily_imp, min_up_days, min_slope_pct / 100.0, min_lift,
+            strict_b2b=strict_b2b_filter,
+        )
+    _pc["trend_sig"] = _trend_pipe_sig
+    _pc["trends_bundle"] = (clustered_df, trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates)
 
 # ==============================================================================
 # UNIFIED GLOBAL FILTER TOOLBAR (SHOWN ON GSC-DRIVEN WORKSPACES)
@@ -4891,12 +4939,24 @@ if show_global_toolbar:
         st.info("No surging topics match your active global filters. Click **Reset Filters** above or switch workspace in the left rail.")
 
 kp_lookup_dict = st.session_state.get("kp_lookup_dict", {})
-ads_topics_df, rec_kws_df = build_real_ads_tables(f_trends, f_queries, kp_lookup_dict)
-truly_new_df, existing_blogs_df, existing_services_df = build_content_tables(f_trends)
-internal_links_df = build_internal_linking_plan(f_trends, clustered_df, all_cal_dates)
+_gf_sig = (_trend_pipe_sig, active_vertical_name, sel_act, sel_funnel, search_box.strip(), st.session_state.get("kp_file_sig"))
+if _pc.get("derived_sig") == _gf_sig and "derived_bundle" in _pc:
+    ads_topics_df, rec_kws_df, truly_new_df, existing_blogs_df, existing_services_df, internal_links_df = _pc["derived_bundle"]
+else:
+    ads_topics_df, rec_kws_df = build_real_ads_tables(f_trends, f_queries, kp_lookup_dict)
+    truly_new_df, existing_blogs_df, existing_services_df = build_content_tables(f_trends)
+    internal_links_df = build_internal_linking_plan(f_trends, clustered_df, all_cal_dates)
+    _pc["derived_sig"] = _gf_sig
+    _pc["derived_bundle"] = (ads_topics_df, rec_kws_df, truly_new_df, existing_blogs_df, existing_services_df, internal_links_df)
 
-# --- WEEKLY AI OVERVIEW & BRAND-NEW QUERY DISCOVERY (100% REAL GSC) ---
-ai_weekly_all_df, ai_weekly_meta = analyze_ai_overview_and_new_queries(raw_df, tuple(sorted(live_set)), new_window_days=7)
+# --- WEEKLY AI OVERVIEW & BRAND-NEW QUERY DISCOVERY (100% REAL GSC, MEMOIZED) ---
+_ai7_sig = (_mem_filt_sig, sitemap_source_label, 7)
+if _pc.get("ai7_sig") == _ai7_sig and "ai7_bundle" in _pc:
+    ai_weekly_all_df, ai_weekly_meta = _pc["ai7_bundle"]
+else:
+    ai_weekly_all_df, ai_weekly_meta = analyze_ai_overview_and_new_queries(raw_df, tuple(sorted(live_set)), new_window_days=7)
+    _pc["ai7_sig"] = _ai7_sig
+    _pc["ai7_bundle"] = (ai_weekly_all_df, ai_weekly_meta)
 f_ai_weekly_preview = ai_weekly_all_df.copy()
 if not f_ai_weekly_preview.empty:
     if active_vertical_name:
@@ -4975,19 +5035,24 @@ if active_module == "overview":
             {"Metric": "Impression-Weighted Avg Google Rank", "Value": weighted_rank_kpi},
         ])
         surging_export = f_trends[["topic", "horizons", "top_rising_queries", "sector", "funnel", "funnel_reason", "priority_score", "team_action", "impressions_7d", "clicks_7d", "real_ctr_7d_%", "impressions_30d", "clicks_30d", "real_ctr_30d_%", "google_rank_label", "primary_page", "primary_page_role", "recommended_money_page"]] if not f_trends.empty else pd.DataFrame()
-        excel_bytes = build_enterprise_excel_bytes({
-            "Executive Summary": exec_summary_df,
-            "Surging Topics": surging_export,
-            "Content Decay Alerts": f_decay,
-            "Ads Topic Queue": ads_topics_df,
-            "Suggested Keywords": rec_kws_df.head(500) if not rec_kws_df.empty else pd.DataFrame(),
-            "Harvested Negatives": harvested_neg_df,
-            "New Blog Topics": truly_new_df,
-            "Existing Blog Refreshes": existing_blogs_df,
-            "Service Page Optimizations": existing_services_df,
-            "Internal Linking": internal_links_df,
-            "New Weekly AI Queries": f_ai_weekly_preview[f_ai_weekly_preview["is_brand_new"]].head(500) if not f_ai_weekly_preview.empty else pd.DataFrame(),
-        })
+        if _pc.get("xlsx_sig") == _gf_sig and "xlsx_bytes" in _pc:
+            excel_bytes = _pc["xlsx_bytes"]
+        else:
+            excel_bytes = build_enterprise_excel_bytes({
+                "Executive Summary": exec_summary_df,
+                "Surging Topics": surging_export,
+                "Content Decay Alerts": f_decay,
+                "Ads Topic Queue": ads_topics_df,
+                "Suggested Keywords": rec_kws_df.head(500) if not rec_kws_df.empty else pd.DataFrame(),
+                "Harvested Negatives": harvested_neg_df,
+                "New Blog Topics": truly_new_df,
+                "Existing Blog Refreshes": existing_blogs_df,
+                "Service Page Optimizations": existing_services_df,
+                "Internal Linking": internal_links_df,
+                "New Weekly AI Queries": f_ai_weekly_preview[f_ai_weekly_preview["is_brand_new"]].head(500) if not f_ai_weekly_preview.empty else pd.DataFrame(),
+            })
+            _pc["xlsx_sig"] = _gf_sig
+            _pc["xlsx_bytes"] = excel_bytes
         st.download_button(
             "Export Full Workbook (.xlsx)",
             excel_bytes,
@@ -5150,7 +5215,7 @@ if active_module == "overview":
             decay_note = f"\n• Content Decay Alerts Requiring Refresh: **{len(f_decay)}** topics" if not f_decay.empty else ""
             st.code(f"Connext Search Trend Summary ({datetime.now(timezone.utc).strftime('%b %d, %Y')}){decay_note}\n\n" + "\n".join(lines), language="markdown")
             if gemini_secret_key:
-                if st.button("Polish into Executive Leadership Brief (Gemini AI)", type="primary", key="btn_gem_exec_brief"):
+                if st.button("Polish into Executive Leadership Brief (Gemini AI)", icon=":material/auto_awesome:", type="primary", key="btn_gem_exec_brief"):
                     with st.spinner("Drafting executive leadership brief from live GSC metrics..."):
                         top_surge_json = vdf.head(6)[["topic", "sector", "funnel", "impressions_7d", "clicks_7d", "signed_growth", "google_rank_label", "team_action"]].to_dict(orient="records")
                         top_decay_json = f_decay.head(4)[["Topic", "Vertical", "Impr. Change", "Prior Rank", "Current Rank"]].to_dict(orient="records") if not f_decay.empty else []
@@ -5270,7 +5335,7 @@ elif active_module == "pages":
                 audit_url = audit_col1.text_input("URL to Audit (connextglobal.com):", value=default_decay_u, key="in_audit_empty").strip()
                 if "onpage_audits" not in st.session_state:
                     st.session_state["onpage_audits"] = {}
-                if audit_col2.button("Run Live On-Page Audit", type="primary", key="btn_run_audit_empty", use_container_width=True):
+                if audit_col2.button("Run Live On-Page Audit", icon=":material/troubleshoot:", type="primary", key="btn_run_audit_empty", use_container_width=True):
                     with st.spinner(f"Auditing {audit_url} (~5 seconds)..."):
                         st.session_state["onpage_audits"][audit_url] = run_live_onpage_seo_audit(audit_url, default_decay_kw)
                 if audit_url in st.session_state["onpage_audits"]:
@@ -5316,7 +5381,7 @@ elif active_module == "pages":
                     st.dataframe(pd.DataFrame(recs), use_container_width=True, hide_index=True, key="tbl_sm_m", column_config={"URL": st.column_config.LinkColumn("Live Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)")})
 
             with st.container(border=True):
-                st.markdown("#### Live On-Page SEO & AI-Readiness Grader ($0 On-Demand)")
+                st.markdown("#### :material/health_and_safety: Live On-Page SEO & AI-Readiness Grader ($0 On-Demand)")
                 _live_dec_urls = [u for u in (f_decay[f_decay["Page Type"] != "Archived / Historical URL"]["Affected Page"].dropna().unique().tolist() if not f_decay.empty else []) if str(u).startswith("https://")]
                 _default_au = tm["primary_page"] or tm["recommended_money_page"]
                 if _live_dec_urls:
@@ -5333,7 +5398,7 @@ elif active_module == "pages":
                 audit_url = audit_col1.text_input("URL to Audit (connextglobal.com):", value=_default_au, key=f"in_{safe_key}").strip()
                 if "onpage_audits" not in st.session_state:
                     st.session_state["onpage_audits"] = {}
-                if audit_col2.button("Run Live On-Page Audit", type="primary", key="btn_run_audit", use_container_width=True):
+                if audit_col2.button("Run Live On-Page Audit", icon=":material/troubleshoot:", type="primary", key="btn_run_audit", use_container_width=True):
                     with st.spinner(f"Auditing {audit_url} (~5 seconds)..."):
                         st.session_state["onpage_audits"][audit_url] = run_live_onpage_seo_audit(audit_url, tuple(tm["queries_list"][:3]))
                 if audit_url in st.session_state["onpage_audits"]:
@@ -5353,7 +5418,7 @@ elif active_module == "pages":
                         )
                         st.dataframe(ares["checks"], use_container_width=True, hide_index=True, key=f"tbl_{safe_key}")
                         if gemini_secret_key:
-                            if st.button("✦ Generate Gemini Webflow SEO & AEO Page Rewrite", type="primary", key=f"btn_gem_fix_{safe_key}"):
+                            if st.button("Generate Gemini Webflow SEO & AEO Page Rewrite", icon=":material/auto_awesome:", type="primary", key=f"btn_gem_fix_{safe_key}"):
                                 with st.spinner(f"Drafting Webflow Title, Meta, H1/H2 & AEO fixes for {audit_url}..."):
                                     failed_checks = ares["checks"][ares["checks"]["Status"] != "Pass"].to_dict(orient="records")
                                     fix_prompt = f"""You are a Senior Technical SEO & AEO Specialist for Connext Global Solutions (Webflow CMS).
@@ -5433,7 +5498,7 @@ elif active_module == "paid_ads":
         "Keep BOFU-only checked to protect ad spend, export negative keywords, optionally upload Keyword Planner CSV, and generate validated RSAs.",
     )
 
-    with st.expander("Optional: Upload Free Google Keyword Planner CSV for Real Monthly Volume & Top-of-Page Bid Ranges ($)", expanded=bool(kp_lookup_dict)):
+    with st.expander("Optional: Upload Free Google Keyword Planner CSV for Real Monthly Volume & Top-of-Page Bid Ranges ($)", icon=":material/upload_file:", expanded=bool(kp_lookup_dict)):
         st.caption("Download the clean .txt keyword list below → paste into Google Ads → Keyword Planner → 'Get search volume and forecasts' → export CSV and upload here.")
         kp_up = st.file_uploader("Upload Google Keyword Planner CSV / XLSX", type=["csv", "xlsx", "xls"], key="inline_kp_upload")
         if kp_up is not None:
@@ -5745,14 +5810,24 @@ elif active_module == "content":
             if existing_blogs_df.empty:
                 st.info("No existing blog post refreshes queued under current filters.")
             else:
+                _p1_b_cnt = int(existing_blogs_df["Priority"].str.startswith("P1").sum())
+                _root_b_cnt = int((existing_blogs_df["Blog Type"] == "Blog / Guide (Root URL)").sum())
+                _bf_sel = st.selectbox(
+                    "Filter Blog Refreshes:",
+                    [f"All Refreshes ({len(existing_blogs_df)})", f"P1 Quick Wins Only — #4–#15 ({_p1_b_cnt})", f"Root-Level Migrated Blogs ({_root_b_cnt})"],
+                    key="sel_blog_ref_filt",
+                    label_visibility="collapsed",
+                )
+                _view_ex_b = existing_blogs_df[existing_blogs_df["Priority"].str.startswith("P1")] if "P1 Quick Wins" in _bf_sel else (existing_blogs_df[existing_blogs_df["Blog Type"] == "Blog / Guide (Root URL)"] if "Root-Level" in _bf_sel else existing_blogs_df)
                 st.dataframe(
-                    existing_blogs_df, use_container_width=True, hide_index=True, key="tbl_ex_blogs",
+                    _view_ex_b, use_container_width=True, hide_index=True, key="tbl_ex_blogs",
                     column_config={
-                        "Existing Blog Post to Refresh": st.column_config.LinkColumn("Existing Blog Post"),
-                        "Service Page to Link To": st.column_config.LinkColumn("Service Page to Link To"),
+                        "7d Impr.": st.column_config.NumberColumn("7d Impr.", format="%d"),
+                        "Existing Blog Post to Refresh": st.column_config.LinkColumn("Blog Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        "Service Page to Link To": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download Existing Blog Refreshes CSV", existing_blogs_df.to_csv(index=False).encode("utf-8"), file_name="connext_existing_blog_refreshes.csv", mime="text/csv", key="dl_ex_blogs")
+                st.download_button("Download Existing Blog Refreshes CSV", _view_ex_b.to_csv(index=False).encode("utf-8"), file_name="connext_existing_blog_refreshes.csv", mime="text/csv", key="dl_ex_blogs", icon=":material/download:")
 
         with st.container(border=True):
             st.markdown(f"#### :material/storefront: Commercial Service, Industry & Tool Pages ({len(existing_services_df)})")
@@ -5761,9 +5836,12 @@ elif active_module == "content":
             else:
                 st.dataframe(
                     existing_services_df, use_container_width=True, hide_index=True, key="tbl_ex_svcs",
-                    column_config={"Service / Industry Page": st.column_config.LinkColumn("Service / Industry Page")},
+                    column_config={
+                        "7d Impr.": st.column_config.NumberColumn("7d Impr.", format="%d"),
+                        "Service / Industry Page": st.column_config.LinkColumn("Service Page Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
                 )
-                st.download_button("Download Service Page Optimizations CSV", existing_services_df.to_csv(index=False).encode("utf-8"), file_name="connext_service_page_optimizations.csv", mime="text/csv", key="dl_ex_svcs")
+                st.download_button("Download Service Page Optimizations CSV", existing_services_df.to_csv(index=False).encode("utf-8"), file_name="connext_service_page_optimizations.csv", mime="text/csv", key="dl_ex_svcs", icon=":material/download:")
 
     with c_tab3:
         with st.container(border=True):
@@ -5989,7 +6067,17 @@ elif active_module == "ai_topics":
                 f_ai = f_ai[~f_ai["query"].apply(lambda q: bool(ex_pat_ai.search(q)))]
         f_ai = f_ai.reset_index(drop=True)
 
-    ai_groups_df, ai_clustered_q_df = cluster_ai_topics_weekly(f_ai, live_set, live_df, live_vec, live_mat, distance_threshold=0.60)
+    _ai_grp_sig = (
+        _mem_filt_sig, sitemap_source_label, active_vertical_name, sel_funnel, search_box.strip(),
+        int(ai_win_days), ai_novelty_mode, ai_pattern_filter, int(ai_min_words), int(ai_min_score),
+        int(ai_max_prior), ai_extra_exclude.strip(), bool(hide_synthetic_prompts), bool(only_zero_click_aio),
+    )
+    if _pc.get("ai_grp_sig") == _ai_grp_sig and "ai_grp_bundle" in _pc:
+        ai_groups_df, ai_clustered_q_df = _pc["ai_grp_bundle"]
+    else:
+        ai_groups_df, ai_clustered_q_df = cluster_ai_topics_weekly(f_ai, live_set, live_df, live_vec, live_mat, distance_threshold=0.60)
+        _pc["ai_grp_sig"] = _ai_grp_sig
+        _pc["ai_grp_bundle"] = (ai_groups_df, ai_clustered_q_df)
 
     _ai_impr_tot = int(f_ai["recent_impr"].sum()) if not f_ai.empty else 0
     _ai_zc_tot = int(f_ai["is_zero_click_aio"].sum()) if not f_ai.empty else 0
@@ -6076,6 +6164,7 @@ elif active_module == "ai_topics":
                     file_name=f"connext_weekly_ai_topic_groups_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
                     mime="text/csv",
                     key="dl_ai_groups",
+                    icon=":material/download:",
                 )
 
         with ai_t2:
@@ -6116,6 +6205,7 @@ elif active_module == "ai_topics":
                     file_name=f"connext_new_weekly_ai_queries_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
                     mime="text/csv",
                     key="dl_ai_queries",
+                    icon=":material/download:",
                 )
 
         with ai_t3:
@@ -6139,7 +6229,11 @@ elif active_module == "ai_topics":
                     )
                 with st_c2:
                     st.markdown("**Ready-to-Paste `FAQPage` JSON-LD (From Real Weekly Questions)**")
-                    st.code(build_faq_jsonld(sel_ai_topic, ag_qs_list), language="html")
+                    _ai_faq_s = build_faq_jsonld(sel_ai_topic, ag_qs_list)
+                    try:
+                        st.code(_ai_faq_s, language="html", wrap_lines=True)
+                    except TypeError:
+                        st.code(_ai_faq_s, language="html")
 
             with st.container(border=True):
                 st.markdown("#### :material/auto_awesome: Deep Gemini AI Studio (Grounding, Fan-Out & Semantic Audit)")
@@ -6163,7 +6257,7 @@ elif active_module == "ai_topics":
                 gem_mode_val = "fast" if "Fast" in gem_mode_lbl else "balanced"
 
                 gem_btn_col1, gem_btn_col2, gem_btn_col3, gem_btn_col4 = st.columns([1.2, 1.2, 1.3, 1.2])
-                if gem_btn_col1.button("✦ Generate AI Strategy & Copy", type="primary", disabled=not bool(active_gemini_key.strip()), key="btn_gem_topic", use_container_width=True):
+                if gem_btn_col1.button("Generate AI Strategy & Copy", icon=":material/auto_awesome:", type="primary", disabled=not bool(active_gemini_key.strip()), key="btn_gem_topic", use_container_width=True):
                     with st.spinner(f"Running Deep Gemini AI Strategist on '{sel_ai_topic}'..."):
                         topic_prompt = f"""You are a Senior B2B AEO (Answer Engine Optimization) & SEO Strategist for Connext Global Solutions (a US-focused co-managed offshore/nearshore staffing & BPO partner with operations in the Philippines, Colombia, Mexico, and India).
 
@@ -6186,7 +6280,7 @@ Deliver a crisp, executive-ready AEO execution plan:
                         g_txt, g_mod = query_gemini_deep_ai(topic_prompt, active_gemini_key, mode=gem_mode_val)
                         st.session_state["gem_topic_out"] = (sel_ai_topic, g_txt, g_mod)
 
-                if gem_btn_col2.button("Weekly Top-10 AI Roadmap", disabled=not bool(active_gemini_key.strip()), key="btn_gem_weekly", use_container_width=True):
+                if gem_btn_col2.button("Weekly Top-10 AI Roadmap", icon=":material/map:", disabled=not bool(active_gemini_key.strip()), key="btn_gem_weekly", use_container_width=True):
                     with st.spinner("Synthesizing weekly AI editorial & AEO roadmap across your top 10 new topic groups..."):
                         top10_payload = ai_groups_df.head(10)[
                             ["AI Topic Group", "Vertical", "Funnel", "Brand-New Queries", "Recent Impr.", "Avg AIO Score", "Avg Rank", "Coverage", "Top New Prompts & Questions", "Target Service Page"]
@@ -6255,6 +6349,7 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
                             file_name="connext_ai_semantic_query_audit.csv",
                             mime="text/csv",
                             key="dl_gem_sem_audit",
+                            icon=":material/download:",
                         )
 
                 if "gem_topic_out" in st.session_state:
@@ -6274,7 +6369,7 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
                         st.error(gw_mod)
 
             with st.container(border=True):
-                st.markdown("#### Optional: Verify Brand-New Weekly Questions in Live US Google AI Overviews")
+                st.markdown("#### :material/fact_check: Optional: Verify Brand-New Weekly Questions in Live US Google AI Overviews")
                 if has_serpapi_secret:
                     top_new_verify_qs = f_ai["query"].head(5).tolist()
                     st.caption(f"Button-triggered only (cached 7 days). Checks top **{len(top_new_verify_qs)}** filtered new queries on live US Google to confirm whether an AI Overview triggers and if `connextglobal.com` is cited.")
