@@ -5244,7 +5244,41 @@ if active_module == "overview":
 
         # Row 4: Full Surging Topics Explorer Table
         with st.container(border=True):
-            st.markdown(f"#### :material/table_chart: All Surging Topics Explorer ({len(vdf)})")
+            _ov_tbl_h1, _ov_tbl_h2 = st.columns([3.2, 1.15])
+            _ov_tbl_h1.markdown(f"#### :material/table_chart: All Surging Topics Explorer ({len(vdf)})")
+            _ov_export_df = vdf[[
+                "priority_score", "topic", "horizons", "top_rising_queries", "sector",
+                "funnel", "funnel_reason", "team_action", _imp_col, _clk_col, _ctr_col,
+                "signed_growth", "google_rank_label", "primary_page", "primary_page_role",
+                "recommended_money_page",
+            ]].rename(columns={
+                "priority_score": "Priority",
+                "topic": "Topic",
+                "horizons": "Surging In",
+                "top_rising_queries": "Top Keywords in Cluster",
+                "sector": "Vertical",
+                "funnel": "Funnel Stage",
+                "funnel_reason": "Why This Funnel",
+                "team_action": "Next Step",
+                _imp_col: f"{_win_tag} Impr.",
+                _clk_col: f"{_win_tag} Clicks",
+                _ctr_col: f"{_win_tag} CTR (%)",
+                "signed_growth": g_lbl,
+                "google_rank_label": "Google Rank",
+                "primary_page": "Currently Ranking URL",
+                "primary_page_role": "Ranking Page Type",
+                "recommended_money_page": "Target Service Page",
+            })
+            _h_slug = re.sub(r"[^a-z0-9]+", "_", horizon.lower()).strip("_")
+            _ov_tbl_h2.download_button(
+                "Download Explorer CSV",
+                _ov_export_df.to_csv(index=False).encode("utf-8"),
+                file_name=f"connext_surging_topics_{_h_slug}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
+                mime="text/csv",
+                icon=":material/download:",
+                key="dl_overview_explorer_csv",
+                width="stretch",
+            )
             st.dataframe(
                 vdf[["priority_score", "topic", "horizons", "top_rising_queries", "sector", "funnel", "funnel_reason", "team_action", "sparkline_7d", _imp_col, _clk_col, _ctr_col, "signed_growth", "google_rank_label", "primary_page", "primary_page_role", "recommended_money_page"]],
                 width="stretch", hide_index=True, key="tbl_overview",
