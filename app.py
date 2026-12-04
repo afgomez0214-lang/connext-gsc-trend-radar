@@ -385,6 +385,8 @@ def _infer_header_icon(breadcrumb: str) -> tuple[str, str, str]:
         return "megaphone", "#FFF7ED", "#EA580C"
     if "SITEMAPS" in b:
         return "sitemap", "#EFF6FF", "#005AAC"
+    if "STRATEGY" in b or "STUDIO" in b:
+        return "file", "#EEF2FF", "#4F46E5"
     return "book", "#F1F5F9", "#334155"
 
 
@@ -4493,6 +4495,802 @@ def build_internal_linking_plan(trends_df: pd.DataFrame, all_pages_gsc_df: pd.Da
     return pd.DataFrame(links).drop_duplicates(subset=["Source Blog Post (Edit This Post)", "Target Service / Industry Page"]).sort_values("Source 30d Impr.", ascending=False).reset_index(drop=True)
 
 
+# ==============================================================================
+# PAGE 1 INTERNAL LINK HUBS (#1–#10) & DATE-FILTERED STRATEGY / REPORT ENGINES
+# ==============================================================================
+def build_page1_internal_link_hubs(
+    raw_b2b_df: pd.DataFrame,
+    live_set: set[str],
+    lookback_days: int = 30,
+    max_pos: float = 10.0,
+    include_branded: bool = False,
+) -> pd.DataFrame:
+    """
+    Identifies live connextglobal.com pages ranking on Google Page 1 (Organic Position <= max_pos)
+    so writers can link TO high-authority commercial pages and FROM Page 1 editorial hubs for new blogs & pages.
+    """
+    if raw_b2b_df is None or raw_b2b_df.empty:
+        return pd.DataFrame()
+    df = raw_b2b_df if include_branded else raw_b2b_df[~raw_b2b_df["is_branded"]]
+    if df.empty:
+        return pd.DataFrame()
+
+    max_dt = df["date"].max()
+    cut_dt = max_dt - pd.Timedelta(days=max(int(lookback_days) - 1, 0))
+    win_df = df[df["date"] >= cut_dt].copy()
+    if win_df.empty:
+        return pd.DataFrame()
+
+    win_df["norm_page"] = win_df["page"].apply(normalize_url)
+    win_df["path"] = win_df["norm_page"].apply(url_to_path)
+    win_df = win_df[win_df["path"].isin(live_set)].copy()
+    if win_df.empty:
+        return pd.DataFrame()
+
+    win_df["page_role"] = win_df["path"].apply(lambda p: classify_page_role(p, live_set))
+    win_df = win_df[~win_df["page_role"].isin({"Homepage", "Utility / Brand Page", "Archived / Historical URL"})].copy()
+    if win_df.empty:
+        return pd.DataFrame()
+
+    win_df["wpos"] = win_df["position"] * win_df["impressions"]
+
+    # Per-URL, per-query aggregation to isolate Page 1 queries and cleanest anchor text
+    pq = win_df.groupby(["norm_page", "path", "page_role", "query"], as_index=False).agg(
+        q_impr=("impressions", "sum"),
+        q_clicks=("clicks", "sum"),
+        q_wpos=("wpos", "sum"),
+    )
+    pq["q_pos"] = pq["q_wpos"] / np.maximum(pq["q_impr"], 1)
+
+    page_agg = pq.groupby(["norm_page", "path", "page_role"], as_index=False).agg(
+        impressions=("q_impr", "sum"),
+        clicks=("q_clicks", "sum"),
+        wpos=("q_wpos", "sum"),
+        total_queries=("query", "nunique"),
+    )
+    page_agg["avg_pos"] = (page_agg["wpos"] / np.maximum(page_agg["impressions"], 1)).round(1)
+    page_agg = page_agg[(page_agg["avg_pos"] > 0) & (page_agg["avg_pos"] <= float(max_pos))].copy()
+    if page_agg.empty:
+        return pd.DataFrame()
+
+    p1_pq = pq[pq["q_pos"] <= 10.0].sort_values(["norm_page", "q_impr"], ascending=[True, False])
+    p1_q_cnt_map = p1_pq.groupby("norm_page")["query"].nunique().to_dict()
+    p1_top_qs_map = p1_pq.groupby("norm_page")["query"].apply(lambda s: s.tolist()[:6]).to_dict()
+    all_top_qs_map = pq.sort_values(["norm_page", "q_impr"], ascending=[True, False]).groupby("norm_page")["query"].apply(lambda s: s.tolist()[:5]).to_dict()
+
+    commercial_roles = {"Industry Page", "Team Solution Page", "Service Model Page", "Location Hub", "Interactive Tool"}
+    rows = []
+    for _, r in page_agg.iterrows():
+        u = r["norm_page"]
+        p_role = r["page_role"]
+        impr = int(r["impressions"])
+        clks = int(r["clicks"])
+        ctr = round((clks / max(impr, 1)) * 100, 2)
+        pos = float(r["avg_pos"])
+        p1_qs = p1_top_qs_map.get(u) or all_top_qs_map.get(u) or []
+        p1_cnt = int(p1_q_cnt_map.get(u, 0))
+        anchor_q = p1_qs[0] if p1_qs else url_to_path(u).rsplit("/", 1)[-1].replace("-", " ")
+        top_qs_str = ", ".join(p1_qs[:4])
+        vert = classify_sector(f"{u} {top_qs_str}")
+        is_comm = p_role in commercial_roles
+        link_role = "Commercial Target (Link TO)" if is_comm else "Editorial Authority Hub (Link FROM & TO)"
+        auth_tier = "Top 3 Authority (#1–#3)" if pos <= 3.0 else "Page 1 Hub (#4–#10)"
+        guidance = (
+            f"Link TO this Page 1 {p_role} from new {vert} blogs using '{anchor_q}'"
+            if is_comm
+            else f"Add contextual links FROM this Page 1 {p_role} into new {vert} blogs & money pages"
+        )
+        # Deterministic 0-100 Page 1 Link Authority Score (rank + log impr + log clicks + P1 query breadth)
+        rank_pts = max(0.0, (11.0 - min(pos, 10.5)) * 4.0)
+        imp_pts = min(32.0, float(np.log1p(impr)) * 4.2)
+        clk_pts = min(18.0, float(np.log1p(clks)) * 3.8)
+        q_pts = min(10.0, p1_cnt * 0.8)
+        auth_score = int(min(100, round(rank_pts + imp_pts + clk_pts + q_pts)))
+        slug_clean = re.sub(r"[/\-_]+", " ", r["path"]).strip()
+        rows.append({
+            "Authority Score": auth_score,
+            "Page URL": u,
+            "Page Type": p_role,
+            "Link Role": link_role,
+            "Authority Tier": auth_tier,
+            "Vertical": vert,
+            "Avg Rank": pos,
+            "Google Rank": human_rank_label(pos),
+            "Impressions": impr,
+            "Clicks": clks,
+            "CTR (%)": ctr,
+            "Page 1 Queries": p1_cnt,
+            "Suggested Anchor Text": anchor_q,
+            "Top Page 1 Queries": top_qs_str,
+            "How to Use for New Content": guidance,
+            "_search_blob": f"{slug_clean} {vert} {top_qs_str}".lower(),
+        })
+
+    out_df = pd.DataFrame(rows).sort_values(["Authority Score", "Impressions"], ascending=[False, False]).reset_index(drop=True)
+    return out_df
+
+
+def match_page1_links_for_topic(
+    topic_text: str,
+    page1_df: pd.DataFrame,
+    vertical_hint: str = "",
+    top_n: int = 10,
+) -> pd.DataFrame:
+    """Finds the most semantically relevant Page 1 Connext pages to link TO or FROM a new blog or landing page."""
+    if page1_df is None or page1_df.empty or not str(topic_text or "").strip():
+        return pd.DataFrame()
+    query_str = str(topic_text).strip().lower()
+    inferred_vert = vertical_hint or classify_sector(query_str)
+    q_tokens = {w for w in re.findall(r"[a-z0-9]+", query_str) if len(w) > 2 and w not in GENERIC_BRAND_STOPWORDS}
+
+    corpus = page1_df["_search_blob"].fillna("").tolist()
+    try:
+        vec = TfidfVectorizer(ngram_range=(1, 2), min_df=1, token_pattern=r"(?u)\b\w+\b")
+        mat = vec.fit_transform(corpus + [query_str])
+        sims = cosine_similarity(mat[-1], mat[:-1]).flatten()
+    except Exception:
+        sims = np.zeros(len(page1_df))
+
+    scored = page1_df.copy()
+    scored["_sim"] = sims
+    scored["_tok_ov"] = scored["_search_blob"].apply(
+        lambda b: (len(q_tokens & set(re.findall(r"[a-z0-9]+", str(b)))) / len(q_tokens)) if q_tokens else 0.0
+    )
+    scored["_vert_hit"] = (
+        (scored["Vertical"] == inferred_vert).astype(float)
+        if inferred_vert and inferred_vert != "General B2B Outsourcing & Staffing"
+        else 0.0
+    )
+    # Weighted relevance score: semantic overlap + vertical alignment + Page 1 authority
+    raw_rel = (
+        scored["_sim"] * 55.0
+        + scored["_tok_ov"] * 30.0
+        + scored["_vert_hit"] * 18.0
+        + (scored["Authority Score"] / 100.0) * 12.0
+    )
+    scored["Match Score"] = np.clip(raw_rel.round(0), 1, 100).astype(int)
+    scored = scored[(scored["_sim"] >= 0.05) | (scored["_tok_ov"] >= 0.25) | (scored["_vert_hit"] > 0)].copy()
+    if scored.empty:
+        scored = page1_df.copy()
+        scored["Match Score"] = (scored["Authority Score"] * 0.5).round(0).astype(int)
+
+    top_df = scored.sort_values(["Match Score", "Authority Score", "Impressions"], ascending=[False, False, False]).head(int(top_n)).copy()
+    top_df["HTML Snippet"] = top_df.apply(
+        lambda r: f'<a href="{r["Page URL"]}">{r["Suggested Anchor Text"]}</a>',
+        axis=1,
+    )
+    top_df["Markdown Snippet"] = top_df.apply(
+        lambda r: f'[{r["Suggested Anchor Text"]}]({r["Page URL"]})',
+        axis=1,
+    )
+    cols = [
+        "Match Score", "Page URL", "Page Type", "Link Role", "Vertical",
+        "Google Rank", "Impressions", "Clicks", "Suggested Anchor Text",
+        "Top Page 1 Queries", "HTML Snippet", "Markdown Snippet",
+    ]
+    return top_df[cols].reset_index(drop=True)
+
+
+def slice_gsc_by_date_range(
+    raw_b2b_df: pd.DataFrame,
+    unfiltered_gsc_df: pd.DataFrame,
+    start_date,
+    end_date,
+    live_set: set[str],
+    vertical_filter: str | None = None,
+    exclude_local_ph: bool = True,
+    custom_negatives: str = "",
+) -> dict:
+    """Computes complete, 100% real GSC metrics & tables strictly inside [start_date, end_date] plus prior-period deltas."""
+    start_ts = pd.Timestamp(start_date).normalize()
+    end_ts = pd.Timestamp(end_date).normalize()
+    if start_ts > end_ts:
+        start_ts, end_ts = end_ts, start_ts
+    span_days = int((end_ts - start_ts).days) + 1
+    prev_end = start_ts - pd.Timedelta(days=1)
+    prev_start = prev_end - pd.Timedelta(days=span_days - 1)
+    cal_dates = pd.date_range(start_ts, end_ts, freq="D")
+
+    base = raw_b2b_df.copy()
+    base["norm_page"] = base["page"].apply(normalize_url)
+    base["path"] = base["norm_page"].apply(url_to_path)
+
+    curr = base[(base["date"] >= start_ts) & (base["date"] <= end_ts)].copy()
+    prev = base[(base["date"] >= prev_start) & (base["date"] <= prev_end)].copy()
+
+    # Tag vertical once per unique query/page combo inside the date slice
+    if not curr.empty:
+        curr["vertical"] = curr.apply(lambda r: classify_sector(f"{r['query']} {r['norm_page']}"), axis=1)
+    if not prev.empty:
+        prev["vertical"] = prev.apply(lambda r: classify_sector(f"{r['query']} {r['norm_page']}"), axis=1)
+
+    if vertical_filter and vertical_filter != "All Verticals":
+        if not curr.empty:
+            curr = curr[curr["vertical"] == vertical_filter].copy()
+        if not prev.empty:
+            prev = prev[prev["vertical"] == vertical_filter].copy()
+
+    has_prior = bool(not prev.empty and prev["date"].nunique() >= max(2, span_days // 3))
+
+    def _agg_kpis(sub_df: pd.DataFrame) -> dict:
+        if sub_df.empty:
+            return {"impr": 0, "clicks": 0, "ctr": 0.0, "wpos": 0.0, "nb_impr": 0, "nb_clicks": 0, "br_impr": 0, "br_clicks": 0, "nb_share": 0.0}
+        tot_i = int(sub_df["impressions"].sum())
+        tot_c = int(sub_df["clicks"].sum())
+        ctr = round((tot_c / max(tot_i, 1)) * 100, 2)
+        wpos = round(float((sub_df["position"] * sub_df["impressions"]).sum() / max(tot_i, 1)), 1)
+        nb = sub_df[~sub_df["is_branded"]]
+        br = sub_df[sub_df["is_branded"]]
+        nb_i = int(nb["impressions"].sum())
+        nb_c = int(nb["clicks"].sum())
+        br_i = int(br["impressions"].sum())
+        br_c = int(br["clicks"].sum())
+        return {
+            "impr": tot_i,
+            "clicks": tot_c,
+            "ctr": ctr,
+            "wpos": wpos,
+            "nb_impr": nb_i,
+            "nb_clicks": nb_c,
+            "br_impr": br_i,
+            "br_clicks": br_c,
+            "nb_share": round((nb_i / max(tot_i, 1)) * 100, 1),
+        }
+
+    ck = _agg_kpis(curr)
+    pk = _agg_kpis(prev) if has_prior else None
+
+    def _pct_delta(now_v: float, old_v: float):
+        if not has_prior or old_v <= 0:
+            return None
+        return round(((now_v - old_v) / old_v) * 100, 1)
+
+    kpis = {
+        **ck,
+        "impr_delta_pct": _pct_delta(ck["impr"], pk["impr"]) if pk else None,
+        "clicks_delta_pct": _pct_delta(ck["clicks"], pk["clicks"]) if pk else None,
+        "nb_impr_delta_pct": _pct_delta(ck["nb_impr"], pk["nb_impr"]) if pk else None,
+        "rank_delta": round(pk["wpos"] - ck["wpos"], 1) if (pk and pk["wpos"] > 0 and ck["wpos"] > 0) else None,
+        "unique_b2b_queries": int(curr[~curr["is_branded"]]["query"].nunique()) if not curr.empty else 0,
+        "active_pages": int(curr["norm_page"].nunique()) if not curr.empty else 0,
+    }
+
+    # Daily Branded vs Non-Branded series
+    if not curr.empty:
+        bnb_grid = pd.MultiIndex.from_product([cal_dates, [True, False]], names=["date", "is_branded"])
+        d_agg = curr.groupby(["date", "is_branded"]).agg(impressions=("impressions", "sum"), clicks=("clicks", "sum")).reindex(bnb_grid, fill_value=0).reset_index()
+        nb_d = d_agg[~d_agg["is_branded"]].set_index("date")
+        br_d = d_agg[d_agg["is_branded"]].set_index("date")
+        daily_df = pd.DataFrame({
+            "Date": cal_dates,
+            "Non-Branded Impr.": nb_d["impressions"].values,
+            "Branded Impr.": br_d["impressions"].values,
+            "Total Clicks": (nb_d["clicks"] + br_d["clicks"]).values,
+        })
+    else:
+        daily_df = pd.DataFrame(columns=["Date", "Non-Branded Impr.", "Branded Impr.", "Total Clicks"])
+
+    # Non-branded queries & pages strictly in window
+    nb_curr = curr[~curr["is_branded"]].copy() if not curr.empty else pd.DataFrame()
+    nb_prev = prev[~prev["is_branded"]].copy() if not prev.empty else pd.DataFrame()
+
+    if not nb_curr.empty:
+        nb_curr["wpos"] = nb_curr["position"] * nb_curr["impressions"]
+
+        # Vertical breakdown
+        v_df = nb_curr.groupby("vertical", as_index=False).agg(
+            Impressions=("impressions", "sum"),
+            Clicks=("clicks", "sum"),
+            wpos=("wpos", "sum"),
+            Queries=("query", "nunique"),
+        )
+        v_df["CTR (%)"] = ((v_df["Clicks"] / np.maximum(v_df["Impressions"], 1)) * 100).round(2)
+        v_df["Avg Rank"] = (v_df["wpos"] / np.maximum(v_df["Impressions"], 1)).round(1)
+        vertical_df = v_df.drop(columns=["wpos"]).rename(columns={"vertical": "Vertical"}).sort_values("Impressions", ascending=False).reset_index(drop=True)
+
+        # Query-level breakdown
+        q_top_p = (
+            nb_curr.groupby(["query", "norm_page"], as_index=False)["impressions"].sum()
+            .sort_values(["query", "impressions"], ascending=[True, False])
+            .groupby("query")["norm_page"].first().to_dict()
+        )
+        q_df = nb_curr.groupby("query", as_index=False).agg(
+            Impressions=("impressions", "sum"),
+            Clicks=("clicks", "sum"),
+            wpos=("wpos", "sum"),
+            Days_Active=("date", "nunique"),
+        )
+        q_df["CTR (%)"] = ((q_df["Clicks"] / np.maximum(q_df["Impressions"], 1)) * 100).round(2)
+        q_df["Avg Rank"] = (q_df["wpos"] / np.maximum(q_df["Impressions"], 1)).round(1)
+        q_df["Google Rank"] = q_df["Avg Rank"].apply(human_rank_label)
+        q_df["Top Page"] = q_df["query"].map(q_top_p).fillna("")
+        q_df["Vertical"] = q_df.apply(lambda r: classify_sector(f"{r['query']} {r['Top Page']}"), axis=1)
+        q_df["Funnel"] = q_df["query"].apply(lambda q: classify_single_query_funnel(q)[0])
+        q_df["Word Count"] = q_df["query"].str.split().str.len().astype(int)
+        q_df["Is AI Prompt"] = (q_df["Word Count"] >= 5) | q_df["query"].str.contains(AIO_QUESTION_RE, na=False)
+        if not nb_prev.empty:
+            pq_m = nb_prev.groupby("query", as_index=False)["impressions"].sum().rename(columns={"impressions": "Prior Impr."})
+            q_df = q_df.merge(pq_m, on="query", how="left").fillna({"Prior Impr.": 0})
+            q_df["Prior Impr."] = q_df["Prior Impr."].astype(int)
+            q_df["Growth (%)"] = np.where(
+                q_df["Prior Impr."] == 0,
+                100,
+                (((q_df["Impressions"] - q_df["Prior Impr."]) / np.maximum(q_df["Prior Impr."], 1)) * 100).round(0).astype(int),
+            )
+        else:
+            q_df["Prior Impr."] = 0
+            q_df["Growth (%)"] = 0
+        queries_df = q_df.drop(columns=["wpos"]).rename(columns={"query": "Query"}).sort_values(["Impressions", "Clicks"], ascending=False).reset_index(drop=True)
+
+        # Funnel breakdown
+        f_df = queries_df.groupby("Funnel", as_index=False).agg(
+            Impressions=("Impressions", "sum"),
+            Clicks=("Clicks", "sum"),
+            Queries=("Query", "nunique"),
+        )
+        f_df["CTR (%)"] = ((f_df["Clicks"] / np.maximum(f_df["Impressions"], 1)) * 100).round(2)
+        funnel_df = f_df.sort_values("Impressions", ascending=False).reset_index(drop=True)
+
+        # Page-level breakdown
+        p_top_q = (
+            nb_curr.groupby(["norm_page", "query"], as_index=False)["impressions"].sum()
+            .sort_values(["norm_page", "impressions"], ascending=[True, False])
+            .groupby("norm_page")["query"].first().to_dict()
+        )
+        p_df = nb_curr.groupby(["norm_page", "path"], as_index=False).agg(
+            Impressions=("impressions", "sum"),
+            Clicks=("clicks", "sum"),
+            wpos=("wpos", "sum"),
+            Queries=("query", "nunique"),
+        )
+        p_df["CTR (%)"] = ((p_df["Clicks"] / np.maximum(p_df["Impressions"], 1)) * 100).round(2)
+        p_df["Avg Rank"] = (p_df["wpos"] / np.maximum(p_df["Impressions"], 1)).round(1)
+        p_df["Google Rank"] = p_df["Avg Rank"].apply(human_rank_label)
+        p_df["Page Type"] = p_df["path"].apply(lambda x: classify_page_role(x, live_set))
+        p_df["Top Query"] = p_df["norm_page"].map(p_top_q).fillna("")
+        p_df["Vertical"] = p_df.apply(lambda r: classify_sector(f"{r['norm_page']} {r['Top Query']}"), axis=1)
+        p_df["Is Page 1"] = (p_df["Avg Rank"] > 0) & (p_df["Avg Rank"] <= 10.0) & (p_df["path"].isin(live_set))
+        pages_df = p_df.drop(columns=["wpos", "path"]).rename(columns={"norm_page": "Page URL"}).sort_values(["Impressions", "Clicks"], ascending=False).reset_index(drop=True)
+        kpis["page1_pages_count"] = int(pages_df["Is Page 1"].sum())
+
+        # Day-of-Week rhythm strictly in selected date window
+        dw_s = nb_curr.groupby("date")["impressions"].sum().reindex(cal_dates, fill_value=0).reset_index()
+        dw_s.columns = ["date", "impressions"]
+        dw_s["Day"] = dw_s["date"].dt.day_name()
+        dw_ord = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        dow_df = dw_s.groupby("Day", as_index=False)["impressions"].mean().round(0)
+        dow_df["Day"] = pd.Categorical(dow_df["Day"], categories=dw_ord, ordered=True)
+        dow_df = dow_df.sort_values("Day").reset_index(drop=True)
+        dow_df["Period"] = dow_df["Day"].apply(lambda d: "Weekend" if str(d) in ("Saturday", "Sunday") else "Weekday")
+    else:
+        vertical_df = pd.DataFrame()
+        funnel_df = pd.DataFrame()
+        queries_df = pd.DataFrame()
+        pages_df = pd.DataFrame()
+        dow_df = pd.DataFrame()
+        kpis["page1_pages_count"] = 0
+
+    # Date-window harvested non-B2B / job-seeker negative keywords
+    neg_df = pd.DataFrame(columns=["Wasted Non-B2B Query", "Wasted Impr."])
+    if unfiltered_gsc_df is not None and not unfiltered_gsc_df.empty:
+        u_win = unfiltered_gsc_df[(unfiltered_gsc_df["date"] >= start_ts) & (unfiltered_gsc_df["date"] <= end_ts)]
+        if not u_win.empty:
+            c_pat = compile_safe_pipe_regex(custom_negatives)
+            def _is_wasted(q: str) -> bool:
+                if STRICT_NON_INDUSTRY_REGEX.search(q) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(q):
+                    return True
+                if exclude_local_ph and is_local_ph_or_student_noise(q):
+                    return True
+                if c_pat and c_pat.search(q):
+                    return True
+                return False
+            w_mask = u_win["query"].apply(_is_wasted)
+            if w_mask.any():
+                neg_df = (
+                    u_win[w_mask].groupby("query", as_index=False)["impressions"].sum()
+                    .sort_values("impressions", ascending=False).head(200)
+                )
+                neg_df.columns = ["Wasted Non-B2B Query", "Wasted Impr."]
+
+    return {
+        "meta": {
+            "start_str": start_ts.strftime("%b %d, %Y"),
+            "end_str": end_ts.strftime("%b %d, %Y"),
+            "start_iso": start_ts.strftime("%Y-%m-%d"),
+            "end_iso": end_ts.strftime("%Y-%m-%d"),
+            "span_days": span_days,
+            "has_prior": has_prior,
+            "prior_label": f"{prev_start.strftime('%b %d')} – {prev_end.strftime('%b %d, %Y')}" if has_prior else "N/A",
+            "vertical": vertical_filter or "All Verticals",
+        },
+        "kpis": kpis,
+        "daily_df": daily_df,
+        "vertical_df": vertical_df,
+        "funnel_df": funnel_df,
+        "pages_df": pages_df,
+        "queries_df": queries_df,
+        "dow_df": dow_df,
+        "negatives_df": neg_df,
+    }
+
+
+def build_general_report_markdown(
+    bundle: dict,
+    decay_df: pd.DataFrame,
+    new_ai_cnt: int,
+    detail_level: str = "Executive Leadership Summary",
+) -> str:
+    """Formats a 100% data-grounded Markdown report directly from verified GSC numbers."""
+    m, k = bundle["meta"], bundle["kpis"]
+    v_df, f_df, p_df, q_df = bundle["vertical_df"], bundle["funnel_df"], bundle["pages_df"], bundle["queries_df"]
+    delta_i = f" ({fmt_signed_pct(k['impr_delta_pct'])} vs. {m['prior_label']})" if k["impr_delta_pct"] is not None else ""
+    delta_c = f" ({fmt_signed_pct(k['clicks_delta_pct'])} vs. prior)" if k["clicks_delta_pct"] is not None else ""
+    delta_r = f" ({'▲ ' + str(abs(k['rank_delta'])) + ' pos' if k['rank_delta'] > 0 else ('▼ ' + str(abs(k['rank_delta'])) + ' pos' if k['rank_delta'] < 0 else 'flat')})" if k["rank_delta"] is not None else ""
+
+    lines = [
+        f"# Connext Global Search Performance Report",
+        f"**Period:** {m['start_str']} – {m['end_str']} ({m['span_days']} days) | **Scope:** {m['vertical']} | **Source:** Verified Google Search Console",
+        "",
+        "## 1. Executive Performance Snapshot",
+        f"- **Total Impressions:** {k['impr']:,}{delta_i}",
+        f"- **Total Clicks:** {k['clicks']:,}{delta_c} | **Blended CTR:** {k['ctr']:.2f}%",
+        f"- **Impression-Weighted Avg Position:** #{k['wpos']:.1f}{delta_r}",
+        f"- **Non-Branded B2B Acquisition:** {k['nb_impr']:,} impr. ({k['nb_share']:.1f}% share) • {k['nb_clicks']:,} clicks across {k['unique_b2b_queries']:,} unique B2B queries",
+        f"- **Branded Search Demand:** {k['br_impr']:,} impr. • {k['br_clicks']:,} clicks",
+        f"- **Active Page 1 URLs (#1–#10):** {k['page1_pages_count']:,} live pages | **Brand-New Weekly AI Queries:** {new_ai_cnt:,} | **Active Decay Alerts:** {len(decay_df):,}",
+        "",
+    ]
+
+    if not v_df.empty:
+        lines.append("## 2. Performance by Business Vertical (Non-Branded B2B)")
+        top_n = 8 if "Detailed" in detail_level else 5
+        for _, r in v_df.head(top_n).iterrows():
+            lines.append(f"- **{r['Vertical']}:** {int(r['Impressions']):,} impr. • {int(r['Clicks']):,} clicks ({r['CTR (%)']:.2f}% CTR) • Avg Rank #{r['Avg Rank']:.1f} ({int(r['Queries']):,} queries)")
+        lines.append("")
+
+    if not f_df.empty:
+        lines.append("## 3. Buyer Funnel Mix (Non-Branded B2B)")
+        for _, r in f_df.iterrows():
+            lines.append(f"- **{r['Funnel']}:** {int(r['Impressions']):,} impr. • {int(r['Clicks']):,} clicks ({r['CTR (%)']:.2f}% CTR) • {int(r['Queries']):,} queries")
+        lines.append("")
+
+    if not p_df.empty:
+        lines.append("## 4. Top Performing Connext Pages")
+        p_lim = 10 if "Detailed" in detail_level else 5
+        for _, r in p_df.head(p_lim).iterrows():
+            lines.append(f"- `{url_to_path(r['Page URL'])}` ({r['Page Type']}): {int(r['Impressions']):,} impr., {int(r['Clicks']):,} clicks, {r['CTR (%)']:.2f}% CTR, Rank {r['Google Rank']} (Top query: *{r['Top Query']}*)")
+        lines.append("")
+
+    if not q_df.empty:
+        lines.append("## 5. Top High-Demand Non-Branded Queries")
+        q_lim = 12 if "Detailed" in detail_level else 6
+        for _, r in q_df.head(q_lim).iterrows():
+            g_tag = f", {fmt_signed_pct(r['Growth (%)'])} vs prior" if m["has_prior"] else ""
+            lines.append(f"- **{r['Query']}** ({r['Vertical']} • {r['Funnel']}): {int(r['Impressions']):,} impr.{g_tag}, {int(r['Clicks']):,} clicks, Rank {r['Google Rank']}")
+        lines.append("")
+
+    if decay_df is not None and not decay_df.empty:
+        lines.append("## 6. Priority Content Decay Watchlist")
+        for _, r in decay_df.head(5).iterrows():
+            lines.append(f"- **{r['Topic']}** ({r['Vertical']}): {r['Impr. Change']} impr., {r['Prior Rank']} → {r['Current Rank']} on `{url_to_path(str(r['Affected Page']))}` — {r['Recommended Refresh']}")
+        lines.append("")
+
+    return "\n".join(lines).strip()
+
+
+def build_date_filtered_content_strategy(
+    bundle: dict,
+    live_set: set[str],
+    live_df: pd.DataFrame,
+    live_vec: TfidfVectorizer,
+    live_mat,
+    page1_hubs_df: pd.DataFrame,
+    funnel_filter: str = "All Funnel Stages",
+    min_impr: int = 15,
+    max_topics: int = 25,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
+    """Builds a complete Content & AEO Strategy strictly from the selected GSC date window, paired with Page 1 Internal Links."""
+    q_df = bundle["queries_df"].copy()
+    if q_df.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), "No non-branded B2B queries found in the selected date window."
+
+    if funnel_filter == "BOFU + MOFU Priority":
+        q_df = q_df[q_df["Funnel"].isin(["BOFU — Ready to Buy", "MOFU — Evaluating"])]
+    elif funnel_filter != "All Funnel Stages":
+        q_df = q_df[q_df["Funnel"] == funnel_filter]
+
+    q_df = q_df[q_df["Impressions"] >= int(min_impr)].head(1200).reset_index(drop=True)
+    if q_df.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), "No queries met the minimum impressions & funnel filter in this date window."
+
+    # Cluster window queries cleanly
+    if len(q_df) >= 2:
+        vec = TfidfVectorizer(ngram_range=(1, 2), min_df=1, max_features=3000, token_pattern=r"(?u)\b\w+\b")
+        mat = vec.fit_transform(q_df["Query"])
+        valid_mask = np.asarray(mat.getnnz(axis=1)).ravel() > 0
+        c_ids = np.arange(-1, -len(q_df) - 1, -1, dtype=int)
+        if int(np.sum(valid_mask)) >= 2:
+            dmat = np.clip(cosine_distances(mat[valid_mask]).astype(np.float32), 0.0, 2.0)
+            np.fill_diagonal(dmat, 0.0)
+            c_ids[valid_mask] = AgglomerativeClustering(
+                n_clusters=None, metric="precomputed", linkage="average", distance_threshold=0.56
+            ).fit_predict(dmat)
+        q_df["cid"] = c_ids
+        rep_map = q_df.sort_values("Impressions", ascending=False).groupby("cid")["Query"].first().to_dict()
+        q_df["Topic"] = q_df["cid"].map(rep_map)
+    else:
+        q_df["Topic"] = q_df["Query"]
+
+    new_rows, refresh_rows = [], []
+    m = bundle["meta"]
+
+    grouped = q_df.groupby("Topic")
+    topic_order = q_df.groupby("Topic")["Impressions"].sum().sort_values(ascending=False).head(int(max_topics) * 2).index.tolist()
+
+    for topic in topic_order:
+        grp = grouped.get_group(topic).sort_values("Impressions", ascending=False)
+        tot_i = int(grp["Impressions"].sum())
+        tot_c = int(grp["Clicks"].sum())
+        ctr = round((tot_c / max(tot_i, 1)) * 100, 2)
+        wpos = round(float((grp["Avg Rank"] * grp["Impressions"]).sum() / max(tot_i, 1)), 1)
+        pri_i = int(grp["Prior Impr."].sum())
+        growth_pct = int(round(((tot_i - pri_i) / max(pri_i, 1)) * 100)) if (m["has_prior"] and pri_i > 0) else (100 if m["has_prior"] else 0)
+        top_qs = grp["Query"].tolist()
+        top_url = grp["Top Page"].iloc[0]
+        top_role = classify_page_role(url_to_path(top_url), live_set) if top_url else "Not Ranking"
+        vert = grp["Vertical"].value_counts().index[0]
+        q_pairs = list(zip(grp["Query"].tolist(), grp["Impressions"].tolist()))
+        funnel, _ = classify_cluster_funnel(topic, q_pairs, top_role)
+
+        gsc_live = [(top_url, wpos)] if (top_url and url_to_path(top_url) in live_set) else []
+        site_chk = check_topic_against_sitemap(topic, ", ".join(top_qs[:6]), vert, live_set, live_df, live_vec, live_mat, gsc_live_entries=gsc_live)
+
+        # Pair with top 2 semantically matched Page 1 internal link pages
+        p1_matches = match_page1_links_for_topic(f"{topic} {' '.join(top_qs[:3])}", page1_hubs_df, vertical_hint=vert, top_n=2)
+        p1_paths = ", ".join(url_to_path(u) for u in p1_matches["Page URL"].tolist()) if not p1_matches.empty else url_to_path(site_chk["best_money_url"])
+
+        if not site_chk["already_exists_in_sitemap"]:
+            slug = re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")
+            prio = "P1 — Write First" if (funnel.startswith("BOFU") or tot_i >= 150) else "P2 — Planned Guide"
+            new_rows.append({
+                "Priority": prio,
+                "New Blog / Page Topic": topic,
+                "Vertical": vert,
+                "Funnel": funnel,
+                "Window Impr.": tot_i,
+                "Window Clicks": tot_c,
+                "Period Growth": fmt_signed_pct(growth_pct) if m["has_prior"] else "—",
+                "Current Rank": human_rank_label(wpos),
+                "Suggested URL Slug": f"/blog/{slug}-guide",
+                "Commercial Service Page": site_chk["best_money_url"],
+                "Page 1 Internal Links to Use": p1_paths,
+                "Target H2s / Buyer Queries": ", ".join(top_qs[:5]),
+            })
+        else:
+            is_sd = 4.0 <= wpos <= 15.0
+            prio = "P1 — Striking Distance (#4–#15)" if is_sd else ("P2 — Expand & Defend" if wpos <= 3.5 else "P2 — Lift From Page 2+")
+            refresh_rows.append({
+                "Priority": prio,
+                "Topic": topic,
+                "Vertical": vert,
+                "Funnel": funnel,
+                "Window Impr.": tot_i,
+                "Window Clicks": tot_c,
+                "CTR (%)": ctr,
+                "Period Growth": fmt_signed_pct(growth_pct) if m["has_prior"] else "—",
+                "Current Rank": human_rank_label(wpos),
+                "Page Type": site_chk["closest_existing_role"],
+                "Existing URL to Refresh": site_chk["closest_existing_url"],
+                "Page 1 Internal Links to Use": p1_paths,
+                "Recommended Action": f"Expand H2s for ({trunc_text(', '.join(top_qs[:4]), 60)}), add FAQPage schema & link to {url_to_path(site_chk['best_money_url'])}",
+            })
+
+    new_df = pd.DataFrame(new_rows).sort_values(["Priority", "Window Impr."], ascending=[True, False]).head(int(max_topics)).reset_index(drop=True) if new_rows else pd.DataFrame()
+    ref_df = pd.DataFrame(refresh_rows).sort_values(["Priority", "Window Impr."], ascending=[True, False]).head(int(max_topics)).reset_index(drop=True) if refresh_rows else pd.DataFrame()
+
+    aeo_q = q_df[q_df["Is AI Prompt"]].copy()
+    aeo_df = aeo_q[["Query", "Vertical", "Funnel", "Impressions", "Clicks", "CTR (%)", "Google Rank", "Word Count", "Top Page"]].head(50).reset_index(drop=True) if not aeo_q.empty else pd.DataFrame()
+
+    md_lines = [
+        f"# Connext Global Content & AEO Strategy",
+        f"**Date Window:** {m['start_str']} – {m['end_str']} ({m['span_days']} days) | **Vertical:** {m['vertical']} | **Funnel:** {funnel_filter}",
+        "",
+        f"- **New Content Gaps to Publish:** {len(new_df)} topics",
+        f"- **Existing Pages & Blogs to Refresh:** {len(ref_df)} URLs",
+        f"- **AI Overview & Question Targets:** {len(aeo_df)} conversational queries",
+        "",
+        "## Priority New Content Calendar (True Sitemap Gaps)",
+    ]
+    if new_df.empty:
+        md_lines.append("- All high-demand topics in this date window already have existing sitemap coverage. Focus on the Refresh Queue below.")
+    else:
+        for i, r in new_df.head(10).iterrows():
+            md_lines.append(f"{i+1}. **{r['New Blog / Page Topic'].title()}** ({r['Vertical']} • {r['Funnel']}) — {int(r['Window Impr.']):,} impr. | Slug: `{r['Suggested URL Slug']}` | Link to: `{url_to_path(r['Commercial Service Page'])}` | Page 1 Hubs: `{r['Page 1 Internal Links to Use']}`")
+
+    md_lines.append("")
+    md_lines.append("## Priority Existing Content Refreshes (Quick Wins)")
+    if ref_df.empty:
+        md_lines.append("- No refresh candidates under current cutoffs.")
+    else:
+        for i, r in ref_df.head(10).iterrows():
+            md_lines.append(f"{i+1}. **{r['Topic'].title()}** (`{url_to_path(r['Existing URL to Refresh'])}`, {r['Current Rank']}, {int(r['Window Impr.']):,} impr., {r['CTR (%)']:.2f}% CTR) — {r['Recommended Action']}")
+
+    if not aeo_df.empty:
+        md_lines.append("")
+        md_lines.append("## Top AI Overview / FAQ Questions to Embed")
+        for _, r in aeo_df.head(10).iterrows():
+            md_lines.append(f"- `{r['Query']}` ({int(r['Impressions']):,} impr., Rank {r['Google Rank']})")
+
+    return new_df, ref_df, aeo_df, "\n".join(md_lines).strip()
+
+
+def build_date_filtered_ads_strategy(
+    bundle: dict,
+    live_set: set[str],
+    live_df: pd.DataFrame,
+    live_vec: TfidfVectorizer,
+    live_mat,
+    kp_lookup: dict,
+    platform_label: str = "Google Ads + Microsoft Advertising (Bing)",
+    funnel_mode: str = "BOFU Ready-to-Buy Only (Recommended)",
+    match_mode: str = "Exact + Phrase (Recommended B2B)",
+    min_impr: int = 5,
+    exclude_top3_organic: bool = False,
+) -> tuple[pd.DataFrame, pd.DataFrame, list[str], pd.DataFrame, str]:
+    """Builds a ready-to-launch B2B Paid Search Campaign Strategy & Bulk Keyword Package from the selected date window."""
+    q_df = bundle["queries_df"].copy()
+    m = bundle["meta"]
+    if q_df.empty:
+        return pd.DataFrame(), pd.DataFrame(), [], pd.DataFrame(), "No non-branded B2B queries found in the selected date window."
+
+    if funnel_mode.startswith("BOFU Ready-to-Buy Only"):
+        q_df = q_df[q_df["Funnel"] == "BOFU — Ready to Buy"]
+    else:
+        q_df = q_df[q_df["Funnel"].isin(["BOFU — Ready to Buy", "MOFU — Evaluating"])]
+
+    q_df = q_df[q_df["Impressions"] >= int(min_impr)].copy()
+    if exclude_top3_organic:
+        q_df = q_df[(q_df["Avg Rank"] <= 0) | (q_df["Avg Rank"] > 3.0)].copy()
+
+    q_df = q_df.head(1000).reset_index(drop=True)
+    if q_df.empty:
+        return pd.DataFrame(), pd.DataFrame(), [], pd.DataFrame(), "No commercial B2B keywords matched the selected Ads criteria. Try lowering Min Impressions or including MOFU."
+
+    # Group commercial keywords into clean Ad Groups
+    if len(q_df) >= 2:
+        vec = TfidfVectorizer(ngram_range=(1, 2), min_df=1, max_features=3000, token_pattern=r"(?u)\b\w+\b")
+        mat = vec.fit_transform(q_df["Query"])
+        valid_mask = np.asarray(mat.getnnz(axis=1)).ravel() > 0
+        c_ids = np.arange(-1, -len(q_df) - 1, -1, dtype=int)
+        if int(np.sum(valid_mask)) >= 2:
+            dmat = np.clip(cosine_distances(mat[valid_mask]).astype(np.float32), 0.0, 2.0)
+            np.fill_diagonal(dmat, 0.0)
+            c_ids[valid_mask] = AgglomerativeClustering(
+                n_clusters=None, metric="precomputed", linkage="average", distance_threshold=0.52
+            ).fit_predict(dmat)
+        q_df["cid"] = c_ids
+        rep_map = q_df.sort_values("Impressions", ascending=False).groupby("cid")["Query"].first().to_dict()
+        q_df["Ad Group"] = q_df["cid"].map(rep_map)
+    else:
+        q_df["Ad Group"] = q_df["Query"]
+
+    ad_group_rows, bulk_kw_rows, rsa_rows = [], [], []
+    camp_prefix = "Connext B2B Search" if m["vertical"] == "All Verticals" else f"Connext B2B — {m['vertical']}"
+    match_types = ["Exact", "Phrase"] if "Exact + Phrase" in match_mode else (["Exact"] if "Exact Match" in match_mode else ["Phrase"])
+    prio_rank = {"P0 — High-Intent Gap": 0, "P1 — Core BOFU Capture": 1, "P2 — Defend Top 5": 2}
+
+    for ag_name, grp in q_df.groupby("Ad Group"):
+        grp_s = grp.sort_values("Impressions", ascending=False)
+        tot_i = int(grp_s["Impressions"].sum())
+        tot_c = int(grp_s["Clicks"].sum())
+        ctr = round((tot_c / max(tot_i, 1)) * 100, 2)
+        wpos = round(float((grp_s["Avg Rank"] * grp_s["Impressions"]).sum() / max(tot_i, 1)), 1)
+        vert = grp_s["Vertical"].value_counts().index[0]
+        funnel = grp_s["Funnel"].value_counts().index[0]
+        sample_qs = ", ".join(grp_s["Query"].tolist()[:6])
+        site_chk = check_topic_against_sitemap(ag_name, sample_qs, vert, live_set, live_df, live_vec, live_mat)
+        lp_url = site_chk["best_money_url"]
+
+        needs_paid = (wpos <= 0) or (wpos > 5.0)
+        prio = "P0 — High-Intent Gap" if (funnel.startswith("BOFU") and needs_paid and tot_i >= 50) else ("P1 — Core BOFU Capture" if needs_paid else "P2 — Defend Top 5")
+        ad_group_rows.append({
+            "_ps": prio_rank[prio],
+            "Priority": prio,
+            "Campaign": camp_prefix,
+            "Ad Group": ag_name.title(),
+            "Vertical": vert,
+            "Funnel": funnel,
+            "Keywords": len(grp_s),
+            "Window Impr.": tot_i,
+            "Window Clicks": tot_c,
+            "Organic CTR (%)": ctr,
+            "Avg Organic Rank": human_rank_label(wpos),
+            "Verified Landing Page": lp_url,
+            "Landing Page Role": site_chk["best_money_role"],
+        })
+
+        for _, kr in grp_s.iterrows():
+            kw = kr["Query"]
+            kp = kp_lookup.get(kw.lower(), {}) if kp_lookup else {}
+            for mt in match_types:
+                fmt_kw = f"[{kw}]" if mt == "Exact" else f'"{kw}"'
+                row_d = {
+                    "Campaign": camp_prefix,
+                    "Ad Group": ag_name.title(),
+                    "Keyword": kw,
+                    "Match Type": mt,
+                    "Formatted Keyword": fmt_kw,
+                    "Funnel": kr["Funnel"],
+                    "Vertical": kr["Vertical"],
+                    "Window Impr.": int(kr["Impressions"]),
+                    "Window Clicks": int(kr["Clicks"]),
+                    "Organic Rank": kr["Google Rank"],
+                    "Final URL (Landing Page)": lp_url,
+                }
+                if kp_lookup:
+                    row_d["KP Monthly Searches"] = kp.get("kp_volume", 0) or "—"
+                    row_d["KP Top Bid Range"] = f"${kp.get('kp_low_bid', 0):.2f} – ${kp.get('kp_high_bid', 0):.2f}" if kp.get("kp_high_bid", 0) > 0 else "—"
+                bulk_kw_rows.append(row_d)
+
+    ag_df = pd.DataFrame(ad_group_rows).sort_values(["_ps", "Window Impr."], ascending=[True, False]).drop(columns=["_ps"]).reset_index(drop=True)
+    bulk_df = pd.DataFrame(bulk_kw_rows).sort_values(["Window Impr.", "Ad Group"], ascending=[False, True]).reset_index(drop=True)
+
+    # Build validated baseline RSAs for top 10 Ad Groups
+    for _, agr in ag_df.head(10).iterrows():
+        hl, ds = build_rsa_assets(agr["Ad Group"])
+        rsa_rows.append({
+            "Ad Group": agr["Ad Group"],
+            "Final URL": agr["Verified Landing Page"],
+            "Headlines (≤30 chars)": " | ".join(h for _, h in hl[:6]),
+            "Descriptions (≤90 chars)": " | ".join(ds[:2]),
+        })
+    rsa_df = pd.DataFrame(rsa_rows)
+
+    # Compile Negative Keyword Shield (Connext core B2B negatives + date-window real harvested waste)
+    core_negs = [
+        "jobs", "job", "careers", "career", "hiring", "salary", "salaries", "resume", "cv",
+        "internship", "intern", "glassdoor", "indeed", "jobstreet", "work from home", "wfh",
+        "no experience", "fresh graduate", "walk in", "free template", "login", "employee portal",
+    ]
+    neg_list = list(core_negs)
+    if not bundle["negatives_df"].empty:
+        for qn in bundle["negatives_df"].iloc[:, 0].head(60).tolist():
+            qc = str(qn).replace('"', "").strip().lower()
+            if not qc:
+                continue
+            fmt_n = f'"{qc}"' if " " in qc else qc
+            if fmt_n not in neg_list and qc not in neg_list:
+                neg_list.append(fmt_n)
+
+    # Day-of-week schedule note
+    dow_df = bundle["dow_df"]
+    sched_line = "Run standard Monday–Friday B2B business-hours focus."
+    if dow_df is not None and not dow_df.empty:
+        top_days = dow_df.sort_values("impressions", ascending=False).head(2)["Day"].astype(str).tolist()
+        wk_avg = float(dow_df[dow_df["Period"] == "Weekday"]["impressions"].mean()) if not dow_df[dow_df["Period"] == "Weekday"].empty else 0.0
+        we_avg = float(dow_df[dow_df["Period"] == "Weekend"]["impressions"].mean()) if not dow_df[dow_df["Period"] == "Weekend"].empty else 0.0
+        drop_pct = round(((wk_avg - we_avg) / max(wk_avg, 1.0)) * 100) if wk_avg > 0 else 0
+        sched_line = f"Peak search days in window: **{' & '.join(top_days)}** (Weekday avg {int(round(wk_avg)):,} vs. Weekend {int(round(we_avg)):,} impr./day; {drop_pct:+d}% weekend shift)."
+
+    md_lines = [
+        f"# Connext Global Paid Search Campaign Strategy",
+        f"**Platform:** {platform_label} | **Date Window:** {m['start_str']} – {m['end_str']} ({m['span_days']}d) | **Scope:** {m['vertical']}",
+        "",
+        "## Campaign Architecture & Guardrails",
+        f"- **Ad Groups Built:** {len(ag_df):,} | **Total Bulk Keyword Rows:** {len(bulk_df):,} ({match_mode})",
+        "- **Match & Targeting Discipline:** Exact and Phrase match only; exclude broad-match standalone brand terms; disable Audience Network and Audience Expansion on B2B campaigns to prevent job-seeker waste.",
+        f"- **Landing Page Routing:** 100% routed to verified commercial Service, Industry, Team, or Location pages in `sitemap.xml` (zero blog URLs).",
+        f"- **Ad Schedule Guidance:** {sched_line}",
+        f"- **Negative Keyword Shield:** {len(neg_list)} core + date-window harvested non-B2B exclusions ready to apply at campaign level.",
+        "",
+        "## Top Priority Ad Groups",
+    ]
+    for i, r in ag_df.head(10).iterrows():
+        md_lines.append(f"{i+1}. **{r['Ad Group']}** ({r['Priority']} • {r['Vertical']}) — {int(r['Keywords'])} kws, {int(r['Window Impr.']):,} impr., Organic Rank {r['Avg Organic Rank']} → `{url_to_path(r['Verified Landing Page'])}`")
+
+    return ag_df, bulk_df, neg_list, rsa_df, "\n".join(md_lines).strip()
+
+
 def build_real_ads_tables(trends_df: pd.DataFrame, queries_df: pd.DataFrame, kp_lookup: dict):
     """Builds Google/Bing Ads planning tables using 100% real GSC data + real Keyword Planner CSV (when uploaded)."""
     if trends_df is None or trends_df.empty:
@@ -4627,6 +5425,7 @@ NAV_GROUPS = [
     ("GROWTH EXECUTION", [
         ("content", "Content Gaps & Links", ":material/article:"),
         ("paid_ads", "Paid Search & PPC", ":material/campaign:"),
+        ("strategy_studio", "Strategy & Report Studio", ":material/auto_stories:"),
     ]),
     ("COMPETITIVE INTEL", [
         ("comp_ads", "Competitor US Ads", ":material/ads_click:"),
@@ -5072,6 +5871,32 @@ if show_global_toolbar:
     elif f_trends.empty and active_module in ("overview", "content", "paid_ads"):
         st.info("No surging topics match your active global filters. Click **Reset Filters** above or switch workspace in the left rail.")
 
+# --- PAGE 1 INTERNAL LINK HUBS (ORGANIC POSITION #1-#10, MEMOIZED) ---
+_p1_sig = (_mem_filt_sig, sitemap_source_label, 30)
+if _pc.get("p1_sig") == _p1_sig and "page1_hubs_all_df" in _pc:
+    page1_hubs_all_df = _pc["page1_hubs_all_df"]
+else:
+    page1_hubs_all_df = build_page1_internal_link_hubs(raw_df, live_set, lookback_days=30, max_pos=10.0, include_branded=False)
+    _pc["p1_sig"] = _p1_sig
+    _pc["page1_hubs_all_df"] = page1_hubs_all_df
+
+f_page1_hubs = page1_hubs_all_df.copy()
+if not f_page1_hubs.empty:
+    if active_vertical_name:
+        f_page1_hubs = f_page1_hubs[f_page1_hubs["Vertical"] == active_vertical_name]
+    if inc_search or exc_search:
+        f_page1_hubs = f_page1_hubs[
+            f_page1_hubs.apply(
+                lambda r: _matches_search_terms(
+                    f"{r.get('Page URL', '')} {r.get('Top Page 1 Queries', '')} {r.get('Suggested Anchor Text', '')}",
+                    inc_search,
+                    exc_search,
+                ),
+                axis=1,
+            )
+        ]
+    f_page1_hubs = f_page1_hubs.reset_index(drop=True)
+
 kp_lookup_dict = st.session_state.get("kp_lookup_dict", {})
 _gf_sig = (_trend_pipe_sig, active_vertical_name, sel_act, sel_funnel, search_box.strip(), st.session_state.get("kp_file_sig"))
 if _pc.get("derived_sig") == _gf_sig and "derived_bundle" in _pc:
@@ -5114,6 +5939,7 @@ _render_sidebar_nav({
     "ai_topics": brand_new_ai_badge,
     "content": len(truly_new_df),
     "paid_ads": _nav_bofu_cnt,
+    "strategy_studio": "3 Tools",
     "comp_ads": len(COMPETITORS_REGISTRY),
     "comp_blogs": len(COMPETITORS_REGISTRY),
 })
@@ -5203,6 +6029,7 @@ if active_module == "overview":
                 "New Blog Topics": truly_new_df,
                 "Existing Blog Refreshes": existing_blogs_df,
                 "Service Page Optimizations": existing_services_df,
+                "Page 1 Link Hubs": f_page1_hubs.drop(columns=["_search_blob"], errors="ignore") if not f_page1_hubs.empty else pd.DataFrame(),
                 "Internal Linking": internal_links_df,
                 "New Weekly AI Queries": f_ai_weekly_preview[f_ai_weekly_preview["is_brand_new"]].head(500) if not f_ai_weekly_preview.empty else pd.DataFrame(),
             })
@@ -5943,20 +6770,22 @@ elif active_module == "content":
         "Zero duplicate content: every topic is checked against live GSC URLs and connextglobal.com/sitemap.xml before flagging a gap.",
         "Assign True Content Gaps to writers, update existing blogs, add contextual links in Webflow, and paste FAQPage JSON-LD schema.",
     )
+    _p1_top3_cnt = int((f_page1_hubs["Avg Rank"] <= 3.0).sum()) if not f_page1_hubs.empty else 0
     render_kpi_strip([
         {"label": "True Content Gaps", "value": f"{len(truly_new_df):,}", "pill": "WRITE NEW", "tone": "ai", "sub": "Topics missing from sitemap.xml"},
         {"label": "Existing Blog Refreshes", "value": f"{len(existing_blogs_df):,}", "pill": "EXPAND", "tone": "blue", "sub": "Live /blog/ & root-level articles"},
-        {"label": "Service Page Updates", "value": f"{len(existing_services_df):,}", "pill": "COMMERCIAL", "tone": "warn", "sub": "Industry, Team & Service Model URLs"},
-        {"label": "Internal Link Opps", "value": f"{len(internal_links_df):,}", "pill": "EQUITY", "tone": "ok", "sub": "Blog → Service Page contextual links"},
+        {"label": "Page 1 Link Hubs (#1–10)", "icon": "rank", "value": f"{len(f_page1_hubs):,}", "pill": f"{_p1_top3_cnt} TOP 3", "tone": "ok", "sub": "Live Page 1 pages ready for internal linking"},
+        {"label": "Blog → Service Links", "value": f"{len(internal_links_df):,}", "pill": "EQUITY", "tone": "warn", "sub": "Surging blog → commercial URL links"},
     ])
 
     ct_findings, ct_ctx = build_content_insights(truly_new_df, existing_blogs_df, existing_services_df, internal_links_df)
     render_ai_insights_panel("content", "Content Architecture & Internal Linking Findings", ct_findings, ct_ctx, gemini_secret_key, auto_run_gemini_insights)
 
-    c_tab1, c_tab2, c_tab3, c_tab4 = st.tabs([
+    c_tab1, c_tab2, c_tab_p1, c_tab3, c_tab4 = st.tabs([
         f":material/edit_note: True Content Gaps ({len(truly_new_df)})",
         f":material/update: Refreshes & Service Pages ({len(existing_blogs_df) + len(existing_services_df)})",
-        f":material/link: Internal Linking ({len(internal_links_df)})",
+        f":material/workspace_premium: Page 1 Link Hubs ({len(f_page1_hubs)})",
+        f":material/link: Blog → Service Links ({len(internal_links_df)})",
         ":material/code: Writer Brief & FAQ Schema",
     ])
 
@@ -6021,6 +6850,116 @@ elif active_module == "content":
                     },
                 )
                 st.download_button("Download Service Page Optimizations CSV", existing_services_df.to_csv(index=False).encode("utf-8"), file_name="connext_service_page_optimizations.csv", mime="text/csv", key="dl_ex_svcs", icon=":material/download:")
+
+    with c_tab_p1:
+        with st.container(border=True):
+            st.markdown(f"#### :material/workspace_premium: Most Relevant Page 1 Pages for New Blogs & Pages ({len(f_page1_hubs)})")
+            st.markdown(
+                """<div class="cnxt-callout">
+<strong>How to Use Page 1 Link Hubs:</strong> Every URL below is a live <code>connextglobal.com</code> page currently averaging <strong>Google Page 1 (Organic Position #1–#10)</strong> on real non-branded B2B queries over the last 30 days.
+Link <strong>TO</strong> Commercial Targets from every new blog post, and add outbound links <strong>FROM</strong> Page 1 Editorial Hubs into newly published blogs and service pages to pass immediate ranking equity.
+</div>""",
+                unsafe_allow_html=True,
+            )
+            if f_page1_hubs.empty:
+                st.info("No live Page 1 (#1–#10) Connext pages match your current Vertical or Keyword filter. Click **Reset Filters** above to view all Page 1 hubs.")
+            else:
+                # 1. Interactive Topic Matcher for Any New Blog or Landing Page
+                st.markdown("##### :material/search: Instant Page 1 Internal Link Finder for a New Blog or Page")
+                _gap_topics_list = truly_new_df["New Blog Topic to Write"].tolist() if not truly_new_df.empty else []
+                _lm1, _lm2 = st.columns([1.3, 1.5])
+                _pick_gap = _lm1.selectbox(
+                    "Pick a New Blog Gap (or type your own below):",
+                    ["Custom New Blog / Page Topic..."] + _gap_topics_list,
+                    key="sel_p1_gap_pick",
+                )
+                _default_topic_txt = "" if _pick_gap == "Custom New Blog / Page Topic..." else _pick_gap
+                _custom_topic_txt = _lm2.text_input(
+                    "New Blog / Page Title or Target Keyword:",
+                    value=_default_topic_txt,
+                    placeholder="e.g., outsourced dental billing cost, nearshore python developers colombia",
+                    key=make_stable_key("in_p1_topic", _pick_gap),
+                )
+                if _custom_topic_txt.strip():
+                    _matched_p1 = match_page1_links_for_topic(_custom_topic_txt.strip(), page1_hubs_all_df, vertical_hint=active_vertical_name or "", top_n=10)
+                    if not _matched_p1.empty:
+                        st.caption(f"Top **{len(_matched_p1)}** most relevant Page 1 Connext pages for **`{_custom_topic_txt.strip()}`** (ranked by semantic match, vertical alignment & Page 1 authority):")
+                        st.dataframe(
+                            _matched_p1,
+                            width="stretch",
+                            hide_index=True,
+                            key=make_stable_key("tbl_p1_match", _custom_topic_txt.strip()),
+                            column_config={
+                                "Match Score": st.column_config.ProgressColumn("Relevance", min_value=0, max_value=100, format="%d"),
+                                "Page URL": st.column_config.LinkColumn("Page 1 Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                                "Impressions": st.column_config.NumberColumn("30d Impr.", format="%d"),
+                                "Clicks": st.column_config.NumberColumn("30d Clicks", format="%d"),
+                            },
+                        )
+                        _md_snips = "\n".join(
+                            f"- {r['Link Role']} ({r['Google Rank']}): {r['Markdown Snippet']}"
+                            for _, r in _matched_p1.head(6).iterrows()
+                        )
+                        with st.expander("Copy-Paste Internal Link Snippets (Markdown & HTML)", expanded=False):
+                            _sc1, _sc2 = st.columns(2)
+                            _sc1.markdown("**Markdown Links**")
+                            _render_code_safe(_sc1, _md_snips, language="markdown", wrap_lines=True)
+                            _sc2.markdown("**HTML Anchor Tags**")
+                            _render_code_safe(_sc2, "\n".join(_matched_p1["HTML Snippet"].head(6).tolist()), language="html", wrap_lines=True)
+
+                st.markdown("---")
+                st.markdown("##### :material/table_chart: Full Page 1 Internal Link Directory (Organic Position #1–#10)")
+                _p1_f1, _p1_f2, _p1_f3 = st.columns([1.4, 0.9, 1.1])
+                _p1_scope = _p1_f1.selectbox(
+                    "Filter Page 1 Scope:",
+                    [
+                        f"All Page 1 Pages ({len(f_page1_hubs)})",
+                        f"Top 3 Authority Only — #1–#3 ({int((f_page1_hubs['Avg Rank'] <= 3.0).sum())})",
+                        f"Commercial Targets Only — Link TO ({int(f_page1_hubs['Link Role'].str.startswith('Commercial').sum())})",
+                        f"Editorial Hubs Only — Link FROM & TO ({int(f_page1_hubs['Link Role'].str.startswith('Editorial').sum())})",
+                    ],
+                    key="sel_p1_scope",
+                )
+                _p1_min_imp = _p1_f2.number_input("Min 30d Impr.:", min_value=1, max_value=50000, value=10, step=10, key="num_p1_min_imp")
+                _p1_search = _p1_f3.text_input("Search Page 1 URLs or Anchors:", placeholder="e.g., billing, colombia, -dental", key="in_p1_search")
+
+                _vp1 = f_page1_hubs.copy()
+                if "Top 3 Authority" in _p1_scope:
+                    _vp1 = _vp1[_vp1["Avg Rank"] <= 3.0]
+                elif "Commercial Targets" in _p1_scope:
+                    _vp1 = _vp1[_vp1["Link Role"].str.startswith("Commercial")]
+                elif "Editorial Hubs" in _p1_scope:
+                    _vp1 = _vp1[_vp1["Link Role"].str.startswith("Editorial")]
+                _vp1 = _vp1[_vp1["Impressions"] >= int(_p1_min_imp)]
+                if _p1_search.strip():
+                    _p_inc, _p_exc = _parse_search_terms(_p1_search)
+                    _vp1 = _vp1[_vp1.apply(lambda r: _matches_search_terms(f"{r['Page URL']} {r['Suggested Anchor Text']} {r['Top Page 1 Queries']} {r['Vertical']}", _p_inc, _p_exc), axis=1)]
+
+                _disp_p1 = _vp1.drop(columns=["_search_blob", "Avg Rank"], errors="ignore")
+                st.caption(f"Showing **{len(_disp_p1):,}** of **{len(f_page1_hubs):,}** live Page 1 internal link hubs.")
+                st.dataframe(
+                    _disp_p1,
+                    width="stretch",
+                    hide_index=True,
+                    key="tbl_p1_hubs",
+                    column_config={
+                        "Authority Score": st.column_config.ProgressColumn("Authority", min_value=0, max_value=100, format="%d"),
+                        "Page URL": st.column_config.LinkColumn("Page 1 Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        "Impressions": st.column_config.NumberColumn("30d Impr.", format="%d"),
+                        "Clicks": st.column_config.NumberColumn("30d Clicks", format="%d"),
+                        "CTR (%)": st.column_config.NumberColumn("30d CTR", format="%.2f%%"),
+                        "Page 1 Queries": st.column_config.NumberColumn("P1 Queries", format="%d"),
+                        "Top Page 1 Queries": st.column_config.TextColumn("Top Page 1 Queries", width="medium"),
+                    },
+                )
+                st.download_button(
+                    "Download Page 1 Internal Link Hubs CSV",
+                    _disp_p1.to_csv(index=False).encode("utf-8"),
+                    file_name=f"connext_page1_internal_link_hubs_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
+                    mime="text/csv",
+                    key="dl_p1_hubs",
+                    icon=":material/download:",
+                )
 
     with c_tab3:
         with st.container(border=True):
@@ -7597,6 +8536,514 @@ Deliver:
                             st.markdown(_pb_txt)
                     else:
                         st.error(_pb_mod)
+
+
+# ==============================================================================
+# MODULE: STRATEGY & REPORT STUDIO (3 OPTIONS — DATE-FILTERED GENERATORS)
+# ==============================================================================
+elif active_module == "strategy_studio":
+    render_workspace_header(
+        "GROWTH EXECUTION / STRATEGY & REPORT STUDIO",
+        "Strategy & Report Studio",
+        "Generate executive general reports, date-filtered content & AEO roadmaps, and ready-to-launch B2B Paid Search campaign keyword packages.",
+        "Three dedicated generators operating strictly on your chosen GSC date range: (1) General Performance Report, (2) Date-Filtered Content Strategy paired with Page 1 internal links, and (3) Paid Ads Strategy & Bulk Campaign Keywords.",
+        "100% verifiable GSC metrics with period-over-period comparisons, multi-sheet Excel workbooks, copy-paste Markdown briefs, and optional Gemini AI synthesis.",
+        "Select your exact date range and vertical below, then switch between the 3 option tabs to generate, refine, and export each deliverable.",
+    )
+
+    _min_d = raw_df["date"].min().date()
+    _max_d = raw_df["date"].max().date()
+    _avail_days = int((_max_d - _min_d).days) + 1
+
+    with st.container(border=True):
+        st.markdown("#### :material/date_range: Shared Date Range & Scope Filter")
+        _sr1, _sr2, _sr3, _sr4 = st.columns([1.25, 1.0, 1.0, 1.35])
+        _dt_preset = _sr1.selectbox(
+            "Date Window Preset:",
+            ["Last 7 Days", "Last 14 Days", "Last 30 Days", "Full GSC History", "Custom Date Range"],
+            index=2 if _avail_days >= 30 else 3,
+            key="st_dt_preset",
+        )
+        if _dt_preset == "Last 7 Days":
+            _d_start, _d_end = max(_min_d, _max_d - timedelta(days=6)), _max_d
+        elif _dt_preset == "Last 14 Days":
+            _d_start, _d_end = max(_min_d, _max_d - timedelta(days=13)), _max_d
+        elif _dt_preset == "Last 30 Days":
+            _d_start, _d_end = max(_min_d, _max_d - timedelta(days=29)), _max_d
+        elif _dt_preset == "Full GSC History":
+            _d_start, _d_end = _min_d, _max_d
+        else:
+            _d_start = _sr2.date_input("Start Date:", value=max(_min_d, _max_d - timedelta(days=min(29, _avail_days - 1))), min_value=_min_d, max_value=_max_d, key="st_custom_start")
+            _d_end = _sr3.date_input("End Date:", value=_max_d, min_value=_min_d, max_value=_max_d, key="st_custom_end")
+
+        if _dt_preset != "Custom Date Range":
+            _sr2.text_input("Start Date:", value=_d_start.strftime("%Y-%m-%d"), disabled=True, key=make_stable_key("st_ro_s", _dt_preset, _d_start))
+            _sr3.text_input("End Date:", value=_d_end.strftime("%Y-%m-%d"), disabled=True, key=make_stable_key("st_ro_e", _dt_preset, _d_end))
+
+        if _d_start > _d_end:
+            _d_start, _d_end = _d_end, _d_start
+            st.warning("Start Date was after End Date — automatically swapped to a valid date range.")
+
+        _st_vert_opts = ["All Verticals"] + ALL_CONNEXT_VERTICALS
+        _st_vert = _sr4.selectbox("Vertical Scope:", _st_vert_opts, index=0, key="st_vert_scope")
+
+    _st_sig = (_mem_filt_sig, sitemap_source_label, str(_d_start), str(_d_end), _st_vert)
+    if _pc.get("st_slice_sig") == _st_sig and "st_slice_bundle" in _pc:
+        st_bundle = _pc["st_slice_bundle"]
+    else:
+        with st.spinner(f"Computing verified GSC metrics for {_d_start.strftime('%b %d')} – {_d_end.strftime('%b %d, %Y')}..."):
+            st_bundle = slice_gsc_by_date_range(
+                raw_df, unfiltered_gsc_df, _d_start, _d_end, live_set,
+                vertical_filter=None if _st_vert == "All Verticals" else _st_vert,
+                exclude_local_ph=exclude_local_ph,
+                custom_negatives=custom_negatives,
+            )
+        _pc["st_slice_sig"] = _st_sig
+        _pc["st_slice_bundle"] = st_bundle
+
+    _sm, _sk = st_bundle["meta"], st_bundle["kpis"]
+    _imp_pill = fmt_signed_pct(_sk["impr_delta_pct"]) if _sk["impr_delta_pct"] is not None else f"{_sm['span_days']}D WINDOW"
+    _clk_pill = fmt_signed_pct(_sk["clicks_delta_pct"]) if _sk["clicks_delta_pct"] is not None else f"{_sk['ctr']:.2f}% CTR"
+    render_kpi_strip([
+        {"label": f"Total Impressions ({_sm['span_days']}d)", "value": f"{_sk['impr']:,}", "pill": _imp_pill, "tone": "ok" if (_sk["impr_delta_pct"] or 0) >= 0 else "red", "sub": f"{_sm['start_str']} – {_sm['end_str']}"},
+        {"label": f"Total Clicks ({_sm['span_days']}d)", "value": f"{_sk['clicks']:,}", "pill": _clk_pill, "tone": "blue", "sub": f"Blended CTR: {_sk['ctr']:.2f}%"},
+        {"label": "Non-Branded B2B Share", "value": f"{_sk['nb_share']:.1f}%", "pill": f"{_sk['unique_b2b_queries']:,} QUERIES", "tone": "ai", "sub": f"{_sk['nb_impr']:,} B2B impr. • {_sk['nb_clicks']:,} clicks"},
+        {"label": "Weighted Avg Position", "value": f"#{_sk['wpos']:.1f}" if _sk["wpos"] > 0 else "—", "pill": f"{_sk['page1_pages_count']} PAGE 1", "tone": "ok" if 0 < _sk["wpos"] <= 10 else "warn", "sub": f"{_sk['active_pages']:,} active URLs in window"},
+    ])
+
+    st_opt1, st_opt2, st_opt3 = st.tabs([
+        ":material/summarize: 1. Generate General Report",
+        ":material/edit_calendar: 2. Content Strategy (Date-Filtered)",
+        ":material/campaign: 3. Ads Strategy & Campaign Keywords",
+    ])
+
+    # --------------------------------------------------------------------------
+    # OPTION 1: GENERATE GENERAL REPORT
+    # --------------------------------------------------------------------------
+    with st_opt1:
+        _gr_c1, _gr_c2 = st.columns([1.4, 2.2])
+        _rep_depth = _gr_c1.selectbox(
+            "Report Depth:",
+            ["Executive Leadership Summary", "Detailed SEO & Paid Media Audit"],
+            index=0,
+            key="st_rep_depth",
+        )
+        _rep_decay = decay_df[decay_df["Vertical"] == _st_vert] if (_st_vert != "All Verticals" and not decay_df.empty) else decay_df
+        _gen_rep_md = build_general_report_markdown(st_bundle, _rep_decay, brand_new_ai_badge, detail_level=_rep_depth)
+
+        _gr_ch1, _gr_ch2 = st.columns([1.4, 1.0])
+        with _gr_ch1:
+            with st.container(border=True):
+                st.markdown(f"#### :material/show_chart: Daily Visibility ({_sm['start_str']} – {_sm['end_str']})")
+                if not st_bundle["daily_df"].empty:
+                    _df_d = st_bundle["daily_df"]
+                    fig_st_d = go.Figure()
+                    fig_st_d.add_trace(go.Scatter(x=_df_d["Date"], y=_df_d["Non-Branded Impr."], name="Non-Branded B2B", mode="lines", line=dict(color=CNXT_COLORS["blue"], width=2.4, shape="spline"), fill="tozeroy", fillcolor="rgba(0,90,172,0.10)"))
+                    fig_st_d.add_trace(go.Scatter(x=_df_d["Date"], y=_df_d["Branded Impr."], name="Branded", mode="lines", line=dict(color=CNXT_COLORS["sun"], width=2.1, shape="spline"), fill="tozeroy", fillcolor="rgba(229,139,37,0.08)"))
+                    fig_st_d.update_layout(margin=dict(l=6, r=8, t=8, b=46), yaxis_title="Daily Impressions", xaxis=dict(tickformat="%b %d"))
+                    st.plotly_chart(style_plotly_light(fig_st_d, height=260, legend_bottom=True, unified_hover=True), width="stretch")
+                else:
+                    st.info("No daily search data in this date range.")
+        with _gr_ch2:
+            with st.container(border=True):
+                st.markdown("#### :material/business_center: Top Business Verticals")
+                if not st_bundle["vertical_df"].empty:
+                    _tv = st_bundle["vertical_df"].head(8).sort_values("Impressions", ascending=True)
+                    fig_st_v = px.bar(_tv, x="Impressions", y="Vertical", orientation="h", text="Clicks", color_discrete_sequence=[CNXT_COLORS["twilight"]], labels={"Impressions": "Impressions", "Vertical": ""})
+                    fig_st_v.update_traces(texttemplate="%{text:,} clk", textposition="outside", cliponaxis=False)
+                    _mv = float(_tv["Impressions"].max()) if not _tv.empty else 100.0
+                    fig_st_v.update_layout(margin=dict(l=5, r=70, t=8, b=36), xaxis=dict(range=[0, _mv * 1.28]))
+                    st.plotly_chart(style_plotly_light(fig_st_v, height=260), width="stretch")
+                else:
+                    st.info("No vertical breakdown available for this selection.")
+
+        with st.container(border=True):
+            _rh1, _rh2, _rh3 = st.columns([2.2, 1.0, 1.0])
+            _rh1.markdown("#### :material/description: General Performance Report (100% Verified GSC)")
+            _rep_summary_sheet = pd.DataFrame([
+                {"Metric": "Date Window", "Value": f"{_sm['start_str']} – {_sm['end_str']} ({_sm['span_days']}d)"},
+                {"Metric": "Comparison Prior Window", "Value": _sm["prior_label"]},
+                {"Metric": "Vertical Scope", "Value": _sm["vertical"]},
+                {"Metric": "Total Impressions", "Value": _sk["impr"]},
+                {"Metric": "Total Clicks", "Value": _sk["clicks"]},
+                {"Metric": "Blended CTR (%)", "Value": _sk["ctr"]},
+                {"Metric": "Weighted Avg Position", "Value": _sk["wpos"]},
+                {"Metric": "Non-Branded B2B Impressions", "Value": _sk["nb_impr"]},
+                {"Metric": "Non-Branded B2B Clicks", "Value": _sk["nb_clicks"]},
+                {"Metric": "Non-Branded Share (%)", "Value": _sk["nb_share"]},
+                {"Metric": "Branded Impressions", "Value": _sk["br_impr"]},
+                {"Metric": "Active Page 1 URLs (#1-#10)", "Value": _sk["page1_pages_count"]},
+            ])
+            _rep_xlsx = build_enterprise_excel_bytes({
+                "Executive Summary": _rep_summary_sheet,
+                "Daily Trend": st_bundle["daily_df"],
+                "Vertical Breakdown": st_bundle["vertical_df"],
+                "Funnel Breakdown": st_bundle["funnel_df"],
+                "Top Pages": st_bundle["pages_df"].head(200),
+                "Top B2B Queries": st_bundle["queries_df"].head(500),
+                "Content Decay": _rep_decay,
+            })
+            _rh2.download_button(
+                "Download Report (.xlsx)",
+                _rep_xlsx,
+                file_name=f"connext_general_report_{_sm['start_iso']}_to_{_sm['end_iso']}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                icon=":material/download:",
+                key="dl_st_gen_xlsx",
+                width="stretch",
+            )
+            _rh3.download_button(
+                "Download Report (.md)",
+                _gen_rep_md.encode("utf-8"),
+                file_name=f"connext_general_report_{_sm['start_iso']}_to_{_sm['end_iso']}.md",
+                mime="text/markdown",
+                icon=":material/download:",
+                key="dl_st_gen_md",
+                width="stretch",
+            )
+            st.markdown(_gen_rep_md)
+
+            if gemini_secret_key:
+                st.markdown("---")
+                _gr_ai_k = make_stable_key("gem_gen_rep", _st_sig, _rep_depth)
+                if st.button("Generate Executive Narrative Polish (Gemini AI)", icon=":material/auto_awesome:", type="primary", key=f"btn_{_gr_ai_k}"):
+                    with st.spinner("Synthesizing executive general report from verified date-window metrics..."):
+                        _gr_prompt = f"""You are Principal Digital Visibility Strategist at Connext Global Solutions writing a clear, human-sounding {_rep_depth} for leadership.
+Strict rules: use ONLY the exact verified data below, write in natural executive prose with tight bullets, zero fluff, zero emojis, and zero invented ROI or traffic projections.
+
+Verified GSC Report Data ({_sm['start_str']} – {_sm['end_str']}):
+{_gen_rep_md}
+
+Deliver:
+1. **Executive Summary** (3–4 grounded sentences highlighting what grew, what stayed flat, and where visibility is concentrated)
+2. **Key Wins & Vertical Performance** (3–4 bullets with exact numbers)
+3. **Priority Risks & Gaps** (2–3 bullets covering decay, low CTR, or non-branded rank opportunities)
+4. **Recommended Next-Week Focus** (3 concrete SEO, AEO & Paid Media priorities)."""
+                        _gt, _gm = query_gemini_deep_ai(_gr_prompt, gemini_secret_key, mode=st.session_state.get("sb_ai_analyst_mode", "balanced"))
+                        st.session_state[_gr_ai_k] = (_gt, _gm)
+                if _gr_ai_k in st.session_state:
+                    _gt, _gm = st.session_state[_gr_ai_k]
+                    if _gt:
+                        st.success(f"Executive Narrative generated via `{_gm}` (cached 24h)")
+                        st.markdown(_gt)
+                        st.download_button("Download Polished Narrative (.md)", _gt.encode("utf-8"), file_name=f"connext_executive_narrative_{_sm['start_iso']}.md", mime="text/markdown", key=f"dl_{_gr_ai_k}", icon=":material/download:")
+                    else:
+                        st.error(_gm)
+
+        with st.expander(f"Inspect Underlying Date-Window Tables ({len(st_bundle['pages_df'])} Pages • {len(st_bundle['queries_df']):,} Queries)", expanded=False):
+            _rt1, _rt2 = st.tabs(["Top Pages in Date Window", "Top B2B Queries in Date Window"])
+            with _rt1:
+                if not st_bundle["pages_df"].empty:
+                    st.dataframe(st_bundle["pages_df"].head(100), width="stretch", hide_index=True, key="tbl_st_rep_pages", column_config={"Page URL": st.column_config.LinkColumn("Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"), "CTR (%)": st.column_config.NumberColumn("CTR", format="%.2f%%")})
+            with _rt2:
+                if not st_bundle["queries_df"].empty:
+                    st.dataframe(st_bundle["queries_df"].head(200), width="stretch", hide_index=True, key="tbl_st_rep_qs", column_config={"Top Page": st.column_config.LinkColumn("Top Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"), "CTR (%)": st.column_config.NumberColumn("CTR", format="%.2f%%")})
+
+    # --------------------------------------------------------------------------
+    # OPTION 2: GENERATE CONTENT STRATEGY (BASED ON DATE FILTERS)
+    # --------------------------------------------------------------------------
+    with st_opt2:
+        with st.container(border=True):
+            st.markdown("#### :material/tune: Content Strategy Parameters (Scoped to Date Filter Above)")
+            _cs1, _cs2, _cs3 = st.columns([1.3, 1.0, 1.0])
+            _cs_funnel = _cs1.selectbox(
+                "Funnel Focus:",
+                ["All Funnel Stages", "BOFU + MOFU Priority", "BOFU — Ready to Buy", "MOFU — Evaluating", "TOFU — Awareness"],
+                index=0,
+                key="st_cs_funnel",
+            )
+            _cs_min_imp = _cs2.number_input("Min Impr. in Date Window:", min_value=1, max_value=5000, value=15, step=5, key="st_cs_min_imp")
+            _cs_max_t = _cs3.slider("Max Topics per Queue:", 5, 50, 25, 5, key="st_cs_max_t")
+
+        _cs_sig = (_st_sig, _cs_funnel, int(_cs_min_imp), int(_cs_max_t))
+        if _pc.get("st_cs_sig") == _cs_sig and "st_cs_bundle" in _pc:
+            _cs_new_df, _cs_ref_df, _cs_aeo_df, _cs_md = _pc["st_cs_bundle"]
+        else:
+            with st.spinner(f"Clustering {_sm['start_str']} – {_sm['end_str']} demand & matching Page 1 internal links..."):
+                _cs_new_df, _cs_ref_df, _cs_aeo_df, _cs_md = build_date_filtered_content_strategy(
+                    st_bundle, live_set, live_df, live_vec, live_mat, page1_hubs_all_df,
+                    funnel_filter=_cs_funnel, min_impr=int(_cs_min_imp), max_topics=int(_cs_max_t),
+                )
+            _pc["st_cs_sig"] = _cs_sig
+            _pc["st_cs_bundle"] = (_cs_new_df, _cs_ref_df, _cs_aeo_df, _cs_md)
+
+        _csm1, _csm2, _csm3 = st.columns(3)
+        _csm1.metric("New Blog / Page Gaps", f"{len(_cs_new_df):,}")
+        _csm2.metric("Existing Pages to Refresh", f"{len(_cs_ref_df):,}")
+        _csm3.metric("AI Overview / Q&A Targets", f"{len(_cs_aeo_df):,}")
+
+        _cs_xlsx = build_enterprise_excel_bytes({
+            "New Content Calendar": _cs_new_df,
+            "Existing Page Refreshes": _cs_ref_df,
+            "AEO Question Targets": _cs_aeo_df,
+            "Page 1 Internal Link Hubs": page1_hubs_all_df.drop(columns=["_search_blob"], errors="ignore").head(150) if not page1_hubs_all_df.empty else pd.DataFrame(),
+        })
+        _csd1, _csd2 = st.columns(2)
+        _csd1.download_button(
+            "Download Content Strategy Workbook (.xlsx)",
+            _cs_xlsx,
+            file_name=f"connext_content_strategy_{_sm['start_iso']}_to_{_sm['end_iso']}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            icon=":material/download:",
+            key="dl_st_cs_xlsx",
+            width="stretch",
+        )
+        _csd2.download_button(
+            "Download Content Strategy Brief (.md)",
+            _cs_md.encode("utf-8"),
+            file_name=f"connext_content_strategy_{_sm['start_iso']}_to_{_sm['end_iso']}.md",
+            mime="text/markdown",
+            icon=":material/download:",
+            key="dl_st_cs_md",
+            width="stretch",
+        )
+
+        with st.container(border=True):
+            st.markdown(f"#### :material/edit_note: 1. New Content to Publish — Sitemap Gaps ({len(_cs_new_df)})")
+            if _cs_new_df.empty:
+                st.success("All clustered B2B topics in this date window are already covered in connextglobal.com/sitemap.xml. Focus on refreshes below.")
+            else:
+                st.dataframe(
+                    _cs_new_df,
+                    width="stretch",
+                    hide_index=True,
+                    key="tbl_st_cs_new",
+                    column_config={
+                        "Window Impr.": st.column_config.NumberColumn("Impr.", format="%d"),
+                        "Window Clicks": st.column_config.NumberColumn("Clicks", format="%d"),
+                        "Commercial Service Page": st.column_config.LinkColumn("Target Service Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
+                )
+
+        with st.container(border=True):
+            st.markdown(f"#### :material/update: 2. Existing Pages & Blogs to Refresh ({len(_cs_ref_df)})")
+            if _cs_ref_df.empty:
+                st.info("No existing page refreshes matched your current date-window cutoffs.")
+            else:
+                st.dataframe(
+                    _cs_ref_df,
+                    width="stretch",
+                    hide_index=True,
+                    key="tbl_st_cs_ref",
+                    column_config={
+                        "Window Impr.": st.column_config.NumberColumn("Impr.", format="%d"),
+                        "Window Clicks": st.column_config.NumberColumn("Clicks", format="%d"),
+                        "CTR (%)": st.column_config.NumberColumn("CTR", format="%.2f%%"),
+                        "Existing URL to Refresh": st.column_config.LinkColumn("Existing Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
+                )
+
+        with st.container(border=True):
+            st.markdown(f"#### :material/auto_awesome: 3. Emerging AI Overview & FAQ Questions ({len(_cs_aeo_df)})")
+            if _cs_aeo_df.empty:
+                st.info("No conversational/question queries found in this date slice.")
+            else:
+                st.dataframe(
+                    _cs_aeo_df,
+                    width="stretch",
+                    hide_index=True,
+                    key="tbl_st_cs_aeo",
+                    column_config={
+                        "Impressions": st.column_config.NumberColumn("Impr.", format="%d"),
+                        "Clicks": st.column_config.NumberColumn("Clicks", format="%d"),
+                        "CTR (%)": st.column_config.NumberColumn("CTR", format="%.2f%%"),
+                        "Top Page": st.column_config.LinkColumn("Ranking Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
+                )
+
+        if gemini_secret_key and (not _cs_new_df.empty or not _cs_ref_df.empty):
+            with st.container(border=True):
+                _cs_ai_k = make_stable_key("gem_cs_plan", _cs_sig)
+                st.markdown("#### :material/psychology: Gemini AI 4-Week Content & AEO Editorial Calendar")
+                if st.button("Generate 4-Week Content Strategy Roadmap (Gemini AI)", icon=":material/auto_awesome:", type="primary", key=f"btn_{_cs_ai_k}"):
+                    with st.spinner("Building 4-week Connext Content & AEO strategy from date-filtered GSC data..."):
+                        _cs_prompt = f"""You are Head of Content & AEO at Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Build a practical, prioritized 4-Week Content & AEO Strategy based strictly on this verified date-window data ({_sm['start_str']} – {_sm['end_str']}, Scope: {_sm['vertical']}, Funnel: {_cs_funnel}).
+Rules: natural human writing, zero fluff, zero emojis, zero invented traffic/ROI projections. Reference exact slugs, existing URLs, and Page 1 internal link hubs from the data.
+
+New Content Gaps:
+{json.dumps(_cs_new_df.head(8).to_dict(orient='records'), default=str)}
+
+Existing Page Refreshes:
+{json.dumps(_cs_ref_df.head(8).to_dict(orient='records'), default=str)}
+
+Top AI / FAQ Questions:
+{json.dumps(_cs_aeo_df.head(10)[['Query', 'Impressions', 'Google Rank']].to_dict(orient='records'), default=str)}
+
+Deliver:
+1. **Strategic Focus for Next 4 Weeks** (2–3 sentences explaining the content mix)
+2. **Week-by-Week Publishing & Refresh Plan (Weeks 1–4):** exact titles, New vs Refresh, target keywords, commercial Service Page CTA, and exact Page 1 internal link hubs to connect
+3. **AEO & FAQ Schema Checklist** (how to capture the listed conversational questions)."""
+                        _cst, _csm = query_gemini_deep_ai(_cs_prompt, gemini_secret_key, mode=st.session_state.get("sb_ai_analyst_mode", "balanced"))
+                        st.session_state[_cs_ai_k] = (_cst, _csm)
+                if _cs_ai_k in st.session_state:
+                    _cst, _csm = st.session_state[_cs_ai_k]
+                    if _cst:
+                        st.success(f"4-Week Content Strategy generated via `{_csm}` (cached 24h)")
+                        st.markdown(_cst)
+                        st.download_button("Download AI Content Roadmap (.md)", _cst.encode("utf-8"), file_name=f"connext_4week_content_roadmap_{_sm['start_iso']}.md", mime="text/markdown", key=f"dl_{_cs_ai_k}", icon=":material/download:")
+                    else:
+                        st.error(_csm)
+
+    # --------------------------------------------------------------------------
+    # OPTION 3: ADS STRATEGY & KEYWORDS FOR ADS CAMPAIGN
+    # --------------------------------------------------------------------------
+    with st_opt3:
+        with st.container(border=True):
+            st.markdown("#### :material/tune: Paid Search Campaign Parameters (Scoped to Date Filter Above)")
+            _ap1, _ap2, _ap3, _ap4 = st.columns([1.3, 1.2, 1.1, 0.8])
+            _ads_plat = _ap1.selectbox(
+                "Target Platform:",
+                ["Google Ads + Microsoft Advertising (Bing)", "Google Ads Search Only", "Microsoft Advertising (Bing) Only"],
+                index=0,
+                key="st_ads_plat",
+            )
+            _ads_funnel = _ap2.selectbox(
+                "Buyer Intent Scope:",
+                ["BOFU Ready-to-Buy Only (Recommended)", "BOFU + MOFU Commercial"],
+                index=0,
+                key="st_ads_funnel",
+            )
+            _ads_match = _ap3.selectbox(
+                "Match Type Architecture:",
+                ["Exact + Phrase (Recommended B2B)", "Exact Match Only", "Phrase Match Only"],
+                index=0,
+                key="st_ads_match",
+            )
+            _ads_min_imp = _ap4.number_input("Min Impr.:", min_value=1, max_value=5000, value=5, step=5, key="st_ads_min_imp")
+            _ads_excl_top3 = st.checkbox(
+                "Exclude Keywords Where Connext Already Ranks Top 3 Organically (#1–#3) to Prioritize Paid Spend on Rank Gaps",
+                value=False,
+                key="st_ads_excl_top3",
+            )
+            if kp_lookup_dict:
+                st.caption(f"Real Google Keyword Planner data active ({len(kp_lookup_dict):,} terms merged into Bulk Keyword Sheet).")
+            else:
+                st.caption("Tip: Upload a free Google Keyword Planner CSV in **Paid Search & PPC** to enrich the campaign sheet below with real monthly volumes and Top-of-Page bid ranges ($).")
+
+        _as_sig = (_st_sig, _ads_plat, _ads_funnel, _ads_match, int(_ads_min_imp), bool(_ads_excl_top3), st.session_state.get("kp_file_sig"))
+        if _pc.get("st_as_sig") == _as_sig and "st_as_bundle" in _pc:
+            _ag_df, _bulk_kw_df, _neg_list, _rsa_prev_df, _ads_md = _pc["st_as_bundle"]
+        else:
+            with st.spinner(f"Building B2B Paid Search Campaign Architecture for {_sm['start_str']} – {_sm['end_str']}..."):
+                _ag_df, _bulk_kw_df, _neg_list, _rsa_prev_df, _ads_md = build_date_filtered_ads_strategy(
+                    st_bundle, live_set, live_df, live_vec, live_mat, kp_lookup_dict,
+                    platform_label=_ads_plat, funnel_mode=_ads_funnel, match_mode=_ads_match,
+                    min_impr=int(_ads_min_imp), exclude_top3_organic=bool(_ads_excl_top3),
+                )
+            _pc["st_as_sig"] = _as_sig
+            _pc["st_as_bundle"] = (_ag_df, _bulk_kw_df, _neg_list, _rsa_prev_df, _ads_md)
+
+        if _ag_df.empty:
+            st.info(_ads_md)
+        else:
+            _asm1, _asm2, _asm3, _asm4 = st.columns(4)
+            _asm1.metric("Ad Groups Built", f"{len(_ag_df):,}")
+            _asm2.metric("Bulk Keyword Rows", f"{len(_bulk_kw_df):,}")
+            _asm3.metric("Unique Keywords", f"{_bulk_kw_df['Keyword'].nunique():,}")
+            _asm4.metric("Negative Keywords", f"{len(_neg_list):,}")
+
+            _ads_xlsx = build_enterprise_excel_bytes({
+                "Ad Groups Blueprint": _ag_df,
+                "Bulk Campaign Keywords": _bulk_kw_df,
+                "Baseline RSA Copy": _rsa_prev_df,
+                "Negative Keyword Shield": pd.DataFrame({"Negative Keyword": _neg_list}),
+                "Day-of-Week Schedule": st_bundle["dow_df"],
+            })
+            _ad1, _ad2, _ad3, _ad4 = st.columns(4)
+            _ad1.download_button("Campaign Workbook (.xlsx)", _ads_xlsx, file_name=f"connext_ads_campaign_{_sm['start_iso']}_to_{_sm['end_iso']}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", icon=":material/download:", key="dl_st_ads_xlsx", width="stretch")
+            _ad2.download_button("Bulk Keywords CSV", _bulk_kw_df.to_csv(index=False).encode("utf-8"), file_name=f"connext_bulk_ads_keywords_{_sm['start_iso']}.csv", mime="text/csv", icon=":material/download:", key="dl_st_ads_csv", width="stretch")
+            _ad3.download_button("Negative Keywords (.txt)", "\n".join(_neg_list).encode("utf-8"), file_name=f"connext_campaign_negatives_{_sm['start_iso']}.txt", mime="text/plain", icon=":material/download:", key="dl_st_ads_neg", width="stretch")
+            _ad4.download_button("Ads Strategy Brief (.md)", _ads_md.encode("utf-8"), file_name=f"connext_ads_strategy_{_sm['start_iso']}.md", mime="text/markdown", icon=":material/download:", key="dl_st_ads_md", width="stretch")
+
+            with st.container(border=True):
+                st.markdown(f"#### :material/account_tree: 1. Campaign Ad Group Architecture ({len(_ag_df)})")
+                st.dataframe(
+                    _ag_df,
+                    width="stretch",
+                    hide_index=True,
+                    key="tbl_st_ads_ag",
+                    column_config={
+                        "Window Impr.": st.column_config.NumberColumn("Impr.", format="%d"),
+                        "Window Clicks": st.column_config.NumberColumn("Clicks", format="%d"),
+                        "Organic CTR (%)": st.column_config.NumberColumn("Org CTR", format="%.2f%%"),
+                        "Verified Landing Page": st.column_config.LinkColumn("Commercial Landing Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
+                )
+
+            with st.container(border=True):
+                st.markdown(f"#### :material/key: 2. Ready-to-Import Bulk Campaign Keywords ({len(_bulk_kw_df):,} rows)")
+                _ag_filter_opts = ["All Ad Groups"] + _ag_df["Ad Group"].tolist()
+                _kf_a1, _kf_a2 = st.columns([1.4, 1.2])
+                _sel_st_ag = _kf_a1.selectbox("Filter by Ad Group:", _ag_filter_opts, key="sel_st_ads_ag_filt")
+                _kw_st_search = _kf_a2.text_input("Search Campaign Keywords:", placeholder="e.g., billing, philippines, -free", key="in_st_ads_kw_s")
+                _vbk = _bulk_kw_df.copy()
+                if _sel_st_ag != "All Ad Groups":
+                    _vbk = _vbk[_vbk["Ad Group"] == _sel_st_ag]
+                if _kw_st_search.strip():
+                    _ki, _ke = _parse_search_terms(_kw_st_search)
+                    _vbk = _vbk[_vbk["Keyword"].apply(lambda k: _matches_search_terms(k, _ki, _ke))]
+                st.dataframe(
+                    _vbk.head(300),
+                    width="stretch",
+                    hide_index=True,
+                    key="tbl_st_ads_bulk",
+                    column_config={
+                        "Window Impr.": st.column_config.NumberColumn("Impr.", format="%d"),
+                        "Window Clicks": st.column_config.NumberColumn("Clicks", format="%d"),
+                        "Final URL (Landing Page)": st.column_config.LinkColumn("Final URL", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    },
+                )
+
+            _ab1, _ab2 = st.columns([1.25, 1.0])
+            with _ab1:
+                with st.container(border=True):
+                    st.markdown("#### :material/text_fields: 3. Baseline Validated RSAs (Top 10 Ad Groups)")
+                    st.dataframe(
+                        _rsa_prev_df,
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_st_ads_rsa",
+                        column_config={"Final URL": st.column_config.LinkColumn("Landing Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)")},
+                    )
+            with _ab2:
+                with st.container(border=True):
+                    st.markdown(f"#### :material/block: 4. Negative Keyword Shield ({len(_neg_list)} Terms)")
+                    _render_code_safe(st, "\n".join(_neg_list[:45]), language="text", wrap_lines=True)
+
+            if gemini_secret_key:
+                with st.container(border=True):
+                    _ads_ai_k = make_stable_key("gem_ads_strat", _as_sig)
+                    st.markdown("#### :material/psychology: Gemini AI Paid Search Campaign Playbook")
+                    if st.button("Generate Full Campaign Launch Strategy (Gemini AI)", icon=":material/auto_awesome:", type="primary", key=f"btn_{_ads_ai_k}"):
+                        with st.spinner("Drafting B2B Paid Search campaign playbook from date-filtered keywords..."):
+                            _ads_prompt = f"""You are a Senior B2B Paid Acquisition Strategist for Connext Global Solutions managing {_ads_plat}.
+Create a tight, immediately executable Paid Search Campaign Launch Playbook strictly from the verified date-window data below ({_sm['start_str']} – {_sm['end_str']}, Scope: {_sm['vertical']}).
+Strict rules: natural human phrasing, zero fluff, zero emojis, NEVER invent CPC/CPA/ROAS/budget forecasts if Keyword Planner bids are not present. Enforce B2B guardrails (no broad-match standalone brand terms, disable Audience Network/Expansion, strict job-seeker negatives).
+
+Top Ad Groups:
+{json.dumps(_ag_df.head(10).to_dict(orient='records'), default=str)}
+
+Sample High-Demand Keywords:
+{json.dumps(_bulk_kw_df.drop_duplicates(subset=['Keyword']).head(20)[['Ad Group', 'Keyword', 'Window Impr.', 'Organic Rank']].to_dict(orient='records'), default=str)}
+
+Day-of-Week Data:
+{json.dumps(st_bundle['dow_df'].to_dict(orient='records'), default=str)}
+
+Deliver:
+1. **Campaign Structure & Bidding Strategy** (Exact vs Phrase split, landing page routing, organic rank defense vs gap capture)
+2. **Ad Copy & Value Proposition Angles by Top Ad Group** (focusing on Connext's US co-managed model, retention, compliance)
+3. **Ad Schedule & Waste-Prevention Checklist** (based on the real day-of-week distribution and negative keyword shield)."""
+                            _at, _am = query_gemini_deep_ai(_ads_prompt, gemini_secret_key, mode=st.session_state.get("sb_ai_analyst_mode", "balanced"))
+                            st.session_state[_ads_ai_k] = (_at, _am)
+                    if _ads_ai_k in st.session_state:
+                        _at, _am = st.session_state[_ads_ai_k]
+                        if _at:
+                            st.success(f"Paid Search Campaign Playbook generated via `{_am}` (cached 24h)")
+                            st.markdown(_at)
+                            st.download_button("Download AI Campaign Playbook (.md)", _at.encode("utf-8"), file_name=f"connext_ai_ads_playbook_{_sm['start_iso']}.md", mime="text/markdown", key=f"dl_{_ads_ai_k}", icon=":material/download:")
+                        else:
+                            st.error(_am)
 
 # ==============================================================================
 # TAB 8: COMPLETE USER GUIDE, SYSTEM HEALTH, GLOSSARY & TEAM PLAYBOOKS
