@@ -1247,21 +1247,36 @@ STRICT_NON_INDUSTRY_REGEX = re.compile(
     r"\b(?:"
     r"job|jobs|career|careers|now hiring|we are hiring|urgent hiring|hiring near me|hire me|"
     r"salary|salaries|compensation|wage|pay rate|"
-    r"apply|job application|apply for|how to apply|online application|career application|application status|applicant|"
-    r"interview|resume|cv|cover letter|internship|intern|interns|"
-    r"vacancy|vacancies|opening|openings|work from home|wfh|part time|"
+    r"job application|apply for a job|apply now|apply online|how to apply (?:for|at|in|to|as|online)\b|where to apply|online application|career application|application status|applicant|"
+    r"job interview|interview tips|interview questions|interview attire|final interview|initial interview|walk-?in interview|"
+    r"resume|cv|cover letter|internship|intern|interns|"
+    r"vacancy|vacancies|job openings?|hiring openings?|career openings?|"
+    r"work from home|wfh|part time jobs?|part time work|no experience|fresh grad\w*|"
     r"glassdoor|indeed|jobstreet|mynimo|kalibrr|ziprecruiter|monster|linkedin login|"
     r"employee portal|employee login|employee handbook|employee benefits|employee reviews|hmo benefits|"
     r"staff portal|login|sign in|payslip|payroll login|"
-    r"address|phone number|contact number|directions|free template|wikipedia"
+    r"office address|company address|headquarters address|mailing address|phone number|contact number|directions|free template|wikipedia"
     r")\b",
     re.I,
 )
 
 B2B_SALARY_BENCHMARK_EXEMPT_RE = re.compile(
     r"\b(?:salary\s*(?:benchmark|comparison|guide|calculator|savings)|"
-    r"(?:offshore|nearshore|outsourc\w*|bpo|remote\s*team|philippines|colombia|mexico|india)\s+.*\b(?:salary|salaries|compensation|wage|pay\s*rate)|"
-    r"(?:salary|salaries|compensation|wage|pay\s*rate)\s+.*\b(?:offshore|nearshore|outsourc\w*|bpo|benchmark|comparison|philippines|colombia|mexico|india))\b",
+    r"(?:offshore|nearshore|outsourc\w*|remote\s*teams?)\s+.*\b(?:salary|salaries|compensation|wage|pay\s*rate)|"
+    r"(?:salary|salaries|compensation|wage|pay\s*rate)\s+.*\b(?:offshore|nearshore|outsourc\w*|benchmark|comparison|calculator|savings))\b",
+    re.I,
+)
+
+LOCAL_PH_STUDENT_STRICT_RE = re.compile(
+    r"\b(?:student|students|tuition|courses|admission|strand|high school|shs|fresh grad\w*|list of bpo|walk-?in)\b",
+    re.I,
+)
+
+LOCAL_PH_CITY_OR_SCHOOL_RE = re.compile(
+    r"\b(?:"
+    r"school|schools|university|universities|college|colleges|"
+    r"baguio|clark|bgc|bonifacio global city|makati|ortigas|quezon city|alabang|iloilo|davao|cebu|pampanga|taguig"
+    r")\b",
     re.I,
 )
 
@@ -1269,14 +1284,14 @@ LOCAL_PH_AND_STUDENT_REGEX = re.compile(
     r"\b("
     r"school|schools|university|universities|college|colleges|student|students|tuition|courses|admission|strand|"
     r"baguio|clark|bgc|bonifacio global city|makati|ortigas|quezon city|alabang|iloilo|davao|cebu|pampanga|taguig|"
-    r"list of bpo|top bpo companies in|call center companies in"
+    r"list of bpo"
     r")\b",
     re.I,
 )
 
 OFF_TOPIC_NOISE_RE = re.compile(
     r"\b(?:"
-    r"holiday|holidays|weather|forecast|temperature|typhoon|storm|earthquake|"
+    r"holiday|holidays|weather|weather forecast|rain forecast|temperature|typhoon|storm|earthquake|"
     r"time in|current time|time zone|currency|exchange rate|peso to|usd to|php to|cop to|"
     r"flight|flights|resort|beach|tourist|tourism|visa requirements|passport|"
     r"translate|translation|in tagalog|in spanish|tagalog|filipino word|pronounce|"
@@ -1288,7 +1303,7 @@ OFF_TOPIC_NOISE_RE = re.compile(
     r"personal loan|credit card|car insurance|auto insurance|homeowners insurance|life insurance quote|"
     r"birthday|christmas|new year|valentine|halloween|thanksgiving|easter|good friday|holy week|"
     r"essay|homework|thesis|quiz|exam|flashcard|mcq|reviewer|"
-    r"interview questions|job description|skills needed|how to become"
+    r"interview questions|skills needed|how to become"
     r")\b",
     re.I,
 )
@@ -1300,39 +1315,48 @@ GENERIC_TUTORIAL_NOISE_RE = re.compile(
 
 CONNEXT_DELIVERY_CORE_RE = re.compile(
     r"\b("
-    r"outsourc\w*|offshor\w*|nearshor\w*|bpo|kpo|rpo|staffing|staff augmentation|"
-    r"dedicated team|remote team|global team|extended team|co-?management|"
-    r"employer of record|eor|rebadg\w*|contractor transition|"
-    r"virtual assistant|virtual medical assistant|virtual nurs\w*|"
-    r"medical billing|medical coding|revenue cycle|rcm|prior auth\w*|credentialing|"
-    r"claims management|denial management|dental billing|remote patient monitoring|"
-    r"call center|contact center|back office|back-office|shared services|"
+    r"outsourc\w*|offshor\w*|nearshor\w*|co-?sourc\w*|bpo|kpo|rpo|staffing|staff augmentation|"
+    r"dedicated teams?|remote teams?|global teams?|extended teams?|co-?management|"
+    r"employer of record|eor|rebadg\w*|contractor transitions?|independent contractor|"
+    r"seat leasing|staff leasing|global capability centers?|offshore captive|build[- ]operate[- ]transfer|managed bpo|"
+    r"virtual assistants?|virtual medical assistants?|virtual nurs\w*|"
+    r"medical billing|medical coding|medical scrib\w*|medical transcription|revenue cycle|rcm|"
+    r"prior auth\w*|credentialing|eligibility verification|patient scheduling|"
+    r"claims management|claims processing|denial management|dental billing|remote patient monitoring|"
+    r"call centers?|contact centers?|back office|back-office|shared services|"
+    r"cx outsourcing|f&a outsourcing|global payroll|month[- ]end close|"
     r"title and escrow|title escrow|mortgage processing|loan processing|"
-    r"servicenow staffing|python staffing|ai staffing"
+    r"help ?desk|service ?desk|servicenow staffing|python staffing|ai staffing"
     r")\b",
     re.I,
 )
 
 CONNEXT_DOMAIN_FUNCTION_RE = re.compile(
     r"\b("
-    r"bookkeeping|bookkeeper|accounting|accountant|cpa|controller|payroll|"
-    r"accounts payable|accounts receivable|debt collection|"
-    r"software developer|developer|engineer|python|servicenow|machine learning|it support|helpdesk|qa testing|devops|"
-    r"customer support|customer service|customer success|zendesk|technical support|"
-    r"data entry|data conversion|document processing|order processing|operations support|"
-    r"property management|insurance underwriting|insurance claims|claims adjuster|"
-    r"paralegal|legal support|litigation support|private equity|fintech|"
-    r"cad drafting|bim modeling|construction estimating|digital marketing|e-?commerce|lead generation|sdr|bdr|human resources|recruiting"
+    r"bookkeeping|bookkeepers?|accounting|accountants?|cpas?|certified public accountants?|controllers?|payroll|"
+    r"accounts payable|accounts receivable|debt collection|tax preparation|tax support|audit support|financial services|cfo|"
+    r"software developers?|developers?|engineers?|programmers?|python|servicenow|machine learning|"
+    r"ai\s+(?:engineers?|developers?|specialists?|models?|data)|data\s+(?:analysts?|scientists?|engineers?|labeling|annotation)|"
+    r"it support|help ?desk|service ?desk|qa testing|quality assurance|devops|cybersecurity|salesforce|hubspot|quickbooks|netsuite|xero|"
+    r"customer support|customer service|customer success|customer experience|zendesk|technical support|"
+    r"data entry|data conversion|document processing|order processing|operations support|procurement|supply chain|logistics|freight|"
+    r"executive assistants?|administrative assistants?|business analysts?|financial analysts?|"
+    r"property management|real estate|mortgage processors?|loan processors?|insurance underwriting|insurance claims|claims adjusters?|"
+    r"paralegals?|legal support|legal assistants?|litigation support|private equity|fintech|ria|wealth management|"
+    r"cad drafting|architectural drafting|shop drawings|bim modeling|construction estimating|estimators?|"
+    r"digital marketing|e-?commerce|lead generation|sdrs?|bdrs?|graphic designers?|video editors?|copywriters?|seo specialists?|"
+    r"human resources|hr|recruiting|recruiters?|hospitality|higher education|healthcare|medical billers?|medical coders?"
     r")\b",
     re.I,
 )
 
 STRICT_B2B_TEAM_CONTEXT_RE = re.compile(
     r"\b("
-    r"outsourc\w*|offshor\w*|nearshor\w*|bpo|staffing|dedicated|remote|virtual|"
-    r"hire|hiring|company|companies|firm|firms|provider|providers|partner|vendor|"
-    r"philippines|colombia|mexico|india|latam|latin america|team|specialist|specialists|"
-    r"co-?management|eor|rebadg\w*|cost|pricing|rates"
+    r"outsourc\w*|offshor\w*|nearshor\w*|co-?sourc\w*|bpo|staffing|dedicated|remote|virtual|"
+    r"hire|hiring|company|companies|firm|firms|agency|agencies|provider|providers|partner|partners|vendor|vendors|"
+    r"services?|solutions?|support|managed|fractional|augmented|talent|global|international|overseas|cross-?border|"
+    r"philippines|colombia|mexico|india|latam|latin america|teams?|specialists?|consultants?|"
+    r"co-?management|eor|rebadg\w*|cost|costs|pricing|rates|quote|quotes|benchmark|calculator"
     r")\b",
     re.I,
 )
@@ -1373,15 +1397,20 @@ HOW_TO_EVAL_RE = re.compile(
 )
 GEO_RE = re.compile(r"\b(philippines|colombia|mexico|india|latam|latin america|offshore|nearshore)\b", re.I)
 CONNEXT_SPECIFIC_FUNCTION_RE = re.compile(
-    r"\b(rebadging|contractor transitions?|employer of record|eor|co-?management|"
-    r"medical billing|medical coding|revenue cycle|rcm|prior authorization|prior auth|"
-    r"credentialing|claims management|dental billing|remote patient monitoring|virtual nursing|"
-    r"virtual medical assistants?|bookkeeping|bookkeepers?|accounting|accountants?|cpas?|controllers?|"
-    r"payroll|debt collection|accounts payable|accounts receivable|"
-    r"software developers?|developers?|engineers?|python|servicenow|ai staffing|"
-    r"machine learning|virtual assistants?|call centers?|technical support|customer support|"
-    r"customer service|customer success|zendesk|back office|data entry|mortgage|title escrow|"
-    r"insurance underwriting|paralegals?|digital marketing|e-?commerce|recruiting)\b",
+    r"\b(rebadg\w*|contractor transitions?|employer of record|eor|co-?management|co-?sourc\w*|"
+    r"seat leasing|staff leasing|global capability centers?|offshore captive|"
+    r"medical billing|medical coding|medical scrib\w*|medical transcription|revenue cycle|rcm|"
+    r"prior auth\w*|credentialing|eligibility verification|patient scheduling|"
+    r"claims management|claims processing|dental billing|remote patient monitoring|virtual nursing|"
+    r"virtual medical assistants?|bookkeeping|bookkeepers?|accounting|accountants?|cpas?|certified public accountants?|controllers?|"
+    r"payroll|debt collection|accounts payable|accounts receivable|tax preparation|month[- ]end close|"
+    r"software developers?|developers?|engineers?|python|servicenow|ai staffing|data analysts?|"
+    r"machine learning|virtual assistants?|executive assistants?|call centers?|contact centers?|"
+    r"help ?desk|service ?desk|technical support|customer support|customer service|customer success|zendesk|"
+    r"back office|back-office|data entry|data conversion|procurement|supply chain|logistics|"
+    r"mortgage|loan processing|title and escrow|title escrow|insurance underwriting|"
+    r"paralegals?|legal support|ria|wealth management|cad drafting|architectural drafting|shop drawings|bim modeling|construction estimating|"
+    r"digital marketing|e-?commerce|recruiting)\b",
     re.I,
 )
 MOFU_EVAL_RE = re.compile(
@@ -1656,6 +1685,21 @@ def validate_connext_audit_url(url: str) -> tuple[bool, str]:
     if not parsed.netloc.lower().endswith("connextglobal.com"):
         return False, "For security, the live On-Page Audit only inspects connextglobal.com URLs."
     return True, clean
+
+
+def is_local_ph_or_student_noise(query: str) -> bool:
+    """Blocks local PH job-directory & student noise while preserving real US B2B outsourcing queries (e.g. 'outsource to cebu', 'university back office outsourcing')."""
+    q = str(query or "").lower().strip()
+    if not q:
+        return False
+    if LOCAL_PH_STUDENT_STRICT_RE.search(q):
+        return True
+    if LOCAL_PH_CITY_OR_SCHOOL_RE.search(q):
+        # Preserve explicit US B2B buyer queries (e.g., 'outsource medical billing to cebu', 'university back office outsourcing')
+        has_b2b_buyer_intent = bool(re.search(r"\b(?:outsourc\w*|offshor\w*|nearshor\w*|co-?sourc\w*|staffing|staff augmentation|dedicated teams?|back[- ]office|seat leasing|staff leasing|bpo\s+(?:companies|services|providers?|partners?))\b", q, re.I))
+        if not has_b2b_buyer_intent:
+            return True
+    return False
 
 
 def is_relevant_to_connext(query: str, strict: bool = True) -> bool:
@@ -2312,7 +2356,7 @@ def apply_gsc_memory_filters(
     def _is_job_or_noise(q: str) -> bool:
         if STRICT_NON_INDUSTRY_REGEX.search(q) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(q):
             return True
-        if exclude_local_ph and LOCAL_PH_AND_STUDENT_REGEX.search(q):
+        if exclude_local_ph and is_local_ph_or_student_noise(q):
             return True
         if custom_pat and custom_pat.search(q):
             return True
@@ -2963,7 +3007,7 @@ def fetch_free_google_trends_b2b(seed_queries: tuple[str, ...], geo: str = "US",
                             v_c = "value" if "value" in rising_df.columns else rising_df.columns[-1]
                             for _, rr in rising_df.head(10).iterrows():
                                 rq_clean = str(rr[q_c]).lower().strip()
-                                if rq_clean and not STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and is_relevant_to_connext(rq_clean, strict=strict_b2b):
+                                if rq_clean and not (STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(rq_clean)) and is_relevant_to_connext(rq_clean, strict=strict_b2b):
                                     rising_rows.append({"Seed Topic": kw, "Rising B2B Query": rq_clean, "Surge": str(rr[v_c])})
                 except Exception:
                     continue
@@ -3028,7 +3072,7 @@ def fetch_serpapi_google_trends_b2b(api_key: str, seed_queries: tuple[str, ...],
         rising_list = (rq_data.get("related_queries") or {}).get("rising") or []
         for item in rising_list[:15]:
             rq_clean = str(item.get("query") or "").lower().strip()
-            if rq_clean and not STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and is_relevant_to_connext(rq_clean, strict=strict_b2b):
+            if rq_clean and not (STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(rq_clean)) and is_relevant_to_connext(rq_clean, strict=strict_b2b):
                 rising_rows.append({
                     "Seed Topic": batch_kws[0],
                     "Rising B2B Query": rq_clean,
@@ -3148,7 +3192,7 @@ def fetch_free_bing_webmaster_queries(api_key: str, site_url: str, brand_regex: 
             continue
         if STRICT_NON_INDUSTRY_REGEX.search(q_clean) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(q_clean):
             continue
-        if exclude_local_ph and LOCAL_PH_AND_STUDENT_REGEX.search(q_clean):
+        if exclude_local_ph and is_local_ph_or_student_noise(q_clean):
             continue
         if custom_pat and custom_pat.search(q_clean):
             continue
@@ -3216,7 +3260,7 @@ def fetch_free_google_and_bing_suggestions(seed_topic: str, strict_b2b: bool = T
                             continue
                         if AUTOCOMPLETE_EXTRA_NOISE_RE.search(sc):
                             continue
-                        if exclude_local_ph and LOCAL_PH_AND_STUDENT_REGEX.search(sc):
+                        if exclude_local_ph and is_local_ph_or_student_noise(sc):
                             continue
                         if not is_relevant_to_connext(sc, strict=strict_b2b):
                             continue
@@ -3243,7 +3287,7 @@ def fetch_free_google_and_bing_suggestions(seed_topic: str, strict_b2b: bool = T
                             continue
                         if AUTOCOMPLETE_EXTRA_NOISE_RE.search(sc):
                             continue
-                        if exclude_local_ph and LOCAL_PH_AND_STUDENT_REGEX.search(sc):
+                        if exclude_local_ph and is_local_ph_or_student_noise(sc):
                             continue
                         if not is_relevant_to_connext(sc, strict=strict_b2b):
                             continue
@@ -3398,7 +3442,19 @@ def cluster_queries(df: pd.DataFrame, distance_threshold: float) -> pd.DataFrame
         return non_brand
     non_brand["norm_page"] = non_brand["page"].apply(normalize_url)
     non_brand["path"] = non_brand["norm_page"].apply(url_to_path)
-    top_queries = non_brand.groupby("query", as_index=False).agg(total_impressions=("impressions", "sum")).sort_values("total_impressions", ascending=False).head(2500).reset_index(drop=True)
+    _max_dt = non_brand["date"].max()
+    _rec7_cut = _max_dt - pd.Timedelta(days=6)
+    _tot_q = non_brand.groupby("query", as_index=False).agg(total_impressions=("impressions", "sum"))
+    _rec7_q = non_brand[non_brand["date"] >= _rec7_cut].groupby("query", as_index=False).agg(recent_7d_impr=("impressions", "sum"))
+    _q_pool = _tot_q.merge(_rec7_q, on="query", how="left").fillna({"recent_7d_impr": 0})
+    _top_recent_set = set(_q_pool.sort_values(["recent_7d_impr", "total_impressions"], ascending=False).head(1800)["query"].tolist())
+    _top_total_set = set(_q_pool.sort_values("total_impressions", ascending=False).head(1500)["query"].tolist())
+    top_queries = (
+        _q_pool[_q_pool["query"].isin(_top_recent_set | _top_total_set)]
+        .sort_values(["recent_7d_impr", "total_impressions"], ascending=False)
+        .head(3000)
+        .reset_index(drop=True)
+    )
     if len(top_queries) < 2:
         non_brand["topic"] = non_brand["query"]
         non_brand["word_count"] = non_brand["query"].str.split().str.len()
@@ -3545,16 +3601,35 @@ def analyze_trends_and_decay(
         )
         up_days = int(np.sum(np.diff(arr_week) > 0))
         norm_slope_w = float(np.polyfit(np.arange(len(arr_week)), arr_week, 1)[0]) / max(m_week, 1.0) if len(arr_week) >= 2 else 0.0
-        is_week = bool(m_week >= min_daily_imp and up_days >= min_up_days and norm_slope_w >= min_norm_slope and lift_week >= min_lift)
+        # Weekend-safe & step-change-safe weekly surge: catches both rising intra-week ramps AND sustained multi-day breakouts (immune to 1-day flukes)
+        days_above_base_w = int(np.sum(arr_week >= (m_prior * min_lift)))
+        sustained_week_breakout = bool(
+            days_above_base_w >= max(4, min_up_days)
+            and float(np.median(arr_week)) >= (m_prior * min_lift)
+        )
+        is_week = bool(
+            m_week >= min_daily_imp
+            and lift_week >= min_lift
+            and ((up_days >= min_up_days and norm_slope_w >= min_norm_slope) or sustained_week_breakout)
+        )
         lift_month = m_mrec / m_mbase
         norm_slope_m = float(np.polyfit(np.arange(len(arr_m_rec)), arr_m_rec, 1)[0]) / max(m_mrec, 1.0) if len(arr_m_rec) >= 2 else 0.0
+        sustained_month_breakout = bool(
+            lift_month >= max(1.35, min_lift)
+            and float(np.median(arr_m_rec)) >= (m_mbase * 1.15)
+        )
         # Allow flat-at-peak 7d momentum (lift_week >= 0.90) while excluding decaying topics (<= -22%)
-        is_month = bool(m_mrec >= (min_daily_imp * 0.8) and lift_month >= max(1.25, min_lift - 0.15) and norm_slope_m >= (min_norm_slope * 0.35) and lift_week >= 0.90)
+        is_month = bool(
+            m_mrec >= (min_daily_imp * 0.8)
+            and lift_month >= max(1.25, min_lift - 0.15)
+            and (norm_slope_m >= (min_norm_slope * 0.35) or sustained_month_breakout)
+            and lift_week >= 0.90
+        )
 
         is_decaying = (
             not (is_today or is_week)
             and m_prior >= max(min_daily_imp, 15)
-            and (drop_pct_7d <= -22.0 or (rank_slip >= 2.5 and avg_pos_prior <= 15.0 and drop_pct_7d <= 0))
+            and (drop_pct_7d <= -22.0 or (not is_month and rank_slip >= 2.5 and avg_pos_prior <= 15.0 and drop_pct_7d <= 0))
         )
         if is_decaying:
             gsc_url_d = top_page_map.get(topic) or prior_page_map.get(topic, "")
@@ -4846,9 +4921,19 @@ def _reset_global_filters():
     st.session_state["gf_search"] = ""
 
 
+# Pre-load weekly AI queries (memoized) so AI-only verticals are also selectable in the global Vertical filter
+_ai7_sig = (_mem_filt_sig, sitemap_source_label, 7)
+if _pc.get("ai7_sig") == _ai7_sig and "ai7_bundle" in _pc:
+    ai_weekly_all_df, ai_weekly_meta = _pc["ai7_bundle"]
+else:
+    ai_weekly_all_df, ai_weekly_meta = analyze_ai_overview_and_new_queries(raw_df, tuple(sorted(live_set)), new_window_days=7)
+    _pc["ai7_sig"] = _ai7_sig
+    _pc["ai7_bundle"] = (ai_weekly_all_df, ai_weekly_meta)
+
 v_counts = trends_df["sector"].value_counts().to_dict() if not trends_df.empty else {}
 d_v_counts = decay_df["Vertical"].value_counts().to_dict() if not decay_df.empty else {}
-v_keys = ["All Verticals"] + [v for v in ALL_CONNEXT_VERTICALS if v_counts.get(v, 0) > 0 or d_v_counts.get(v, 0) > 0]
+ai_v_counts = ai_weekly_all_df["vertical"].value_counts().to_dict() if not ai_weekly_all_df.empty else {}
+v_keys = ["All Verticals"] + [v for v in ALL_CONNEXT_VERTICALS if v_counts.get(v, 0) > 0 or d_v_counts.get(v, 0) > 0 or ai_v_counts.get(v, 0) > 0]
 if st.session_state.get("gf_vert") not in v_keys:
     st.session_state["gf_vert"] = "All Verticals"
 
@@ -4916,25 +5001,32 @@ if not f_trends.empty:
     if sel_funnel != "All Funnel Stages":
         f_trends = f_trends[f_trends["funnel"] == sel_funnel]
     if inc_search or exc_search:
-        f_trends = f_trends[
-            f_trends.apply(
-                lambda r: _matches_search_terms(
-                    " ".join([
-                        str(r.get("topic", "")),
-                        " ".join(r.get("queries_list") or []),
-                        str(r.get("primary_page", "")),
-                        str(r.get("recommended_money_page", "")),
-                        str(r.get("closest_existing_url", "")),
-                    ]),
-                    inc_search,
-                    exc_search,
-                ),
-                axis=1,
-            )
-        ]
+        def _topic_matches_global_search(r) -> bool:
+            core_hay = " ".join([
+                str(r.get("topic", "")),
+                str(r.get("primary_page", "")),
+                str(r.get("recommended_money_page", "")),
+                str(r.get("closest_existing_url", "")),
+            ]).lower()
+            # Apply -exclude strictly on topic & URLs so a single stray sub-query never nukes an entire valid cluster
+            if exc_search and any(ex in core_hay for ex in exc_search):
+                return False
+            if inc_search:
+                full_hay = core_hay + " " + " ".join(r.get("queries_list") or []).lower()
+                return any(term in full_hay for term in inc_search)
+            return True
+
+        f_trends = f_trends[f_trends.apply(_topic_matches_global_search, axis=1)]
     f_trends = f_trends.reset_index(drop=True)
 
 f_queries = all_queries_df[all_queries_df["topic"].isin(f_trends["topic"])].copy() if (not all_queries_df.empty and not f_trends.empty) else pd.DataFrame()
+if not f_queries.empty and exc_search:
+    f_queries = f_queries[
+        f_queries.apply(
+            lambda r: _matches_search_terms(f"{r.get('query', '')} {r.get('top_page', '')}", [], exc_search),
+            axis=1,
+        )
+    ].reset_index(drop=True)
 f_pages = pages_df[pages_df["topic"].isin(f_trends["topic"])].copy() if (not pages_df.empty and not f_trends.empty) else pd.DataFrame()
 f_decay = decay_df.copy()
 if not f_decay.empty:
@@ -4991,14 +5083,7 @@ else:
     _pc["derived_sig"] = _gf_sig
     _pc["derived_bundle"] = (ads_topics_df, rec_kws_df, truly_new_df, existing_blogs_df, existing_services_df, internal_links_df)
 
-# --- WEEKLY AI OVERVIEW & BRAND-NEW QUERY DISCOVERY (100% REAL GSC, MEMOIZED) ---
-_ai7_sig = (_mem_filt_sig, sitemap_source_label, 7)
-if _pc.get("ai7_sig") == _ai7_sig and "ai7_bundle" in _pc:
-    ai_weekly_all_df, ai_weekly_meta = _pc["ai7_bundle"]
-else:
-    ai_weekly_all_df, ai_weekly_meta = analyze_ai_overview_and_new_queries(raw_df, tuple(sorted(live_set)), new_window_days=7)
-    _pc["ai7_sig"] = _ai7_sig
-    _pc["ai7_bundle"] = (ai_weekly_all_df, ai_weekly_meta)
+# --- WEEKLY AI OVERVIEW & BRAND-NEW QUERY PREVIEW (SCOPED TO ACTIVE GLOBAL FILTERS) ---
 f_ai_weekly_preview = ai_weekly_all_df.copy()
 if not f_ai_weekly_preview.empty:
     if active_vertical_name:
