@@ -2619,6 +2619,508 @@ def _scrape_blog_metadata(url: str, slug: str) -> dict:
     }
 
 
+# ==============================================================================
+# DEEP COMPETITOR BLOG SCRAPER & CONTENT TEARDOWN ENGINE ($0 ON-DEMAND)
+# ==============================================================================
+def _validate_public_scrape_url(url: str) -> tuple[bool, str]:
+    clean = str(url or "").strip()
+    if not clean:
+        return False, "Enter a competitor blog URL to scrape."
+    if not re.match(r"^https?://", clean, re.I):
+        clean = "https://" + clean
+    parsed = urlparse(clean)
+    host = (parsed.hostname or "").lower().strip()
+    if parsed.scheme not in ("http", "https") or not host or "." not in host:
+        return False, "Enter a valid public https:// URL (e.g., https://emapta.com/blog/...)."
+    blocked_prefixes = ("localhost", "127.", "10.", "192.168.", "169.254.", "0.0.0.0")
+    if host == "localhost" or host.endswith(".local") or host.endswith(".internal") or any(host.startswith(bp) for bp in blocked_prefixes):
+        return False, "Private or internal network URLs are not allowed."
+    if re.match(r"^172\.(1[6-9]|2[0-9]|3[0-1])\.", host):
+        return False, "Private network URLs are not allowed."
+    return True, clean
+
+
+def _strip_html_tags(frag: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(frag or "")))).strip()
+
+
+def _extract_article_html_scope(raw_html: str) -> tuple[str, str]:
+    """Isolates main article body HTML (<article> / <main> / content container) to avoid nav/footer link pollution."""
+    no_scripts = re.sub(r"<(script|style|noscript|svg|template)[^>]*>.*?</\1>", " ", raw_html, flags=re.I | re.S)
+    no_scripts = re.sub(r"<!--.*?-->", " ", no_scripts, flags=re.S)
+
+    # Prefer largest <article> block if substantive, else <main>, else body minus header/footer/nav/aside
+    art_blocks = re.findall(r"<article\b[^>]*>(.*?)</article>", no_scripts, flags=re.I | re.S)
+    best_art = max(art_blocks, key=lambda b: len(_strip_html_tags(b)), default="")
+    if len(_strip_html_tags(best_art)) >= 450:
+        scoped = re.sub(r"<(nav|aside|footer)[^>]*>.*?</\1>", " ", best_art, flags=re.I | re.S)
+        return scoped, no_scripts
+
+    main_blocks = re.findall(r"<main\b[^>]*>(.*?)</main>", no_scripts, flags=re.I | re.S)
+    best_main = max(main_blocks, key=lambda b: len(_strip_html_tags(b)), default="")
+    if len(_strip_html_tags(best_main)) >= 450:
+        scoped = re.sub(r"<(header|footer|nav|aside)[^>]*>.*?</\1>", " ", best_main, flags=re.I | re.S)
+        return scoped, no_scripts
+
+    m_body = re.search(r"<body\b[^>]*>(.*?)</body>", no_scripts, flags=re.I | re.S)
+    body_frag = m_body.group(1) if m_body else no_scripts
+    scoped = re.sub(r"<(header|footer|nav|aside)[^>]*>.*?</\1>", " ", body_frag, flags=re.I | re.S)
+    return scoped, no_scripts
+
+
+def _classify_competitor_link_role(path: str, anchor: str) -> str:
+    p = str(path or "").lower()
+    a = str(anchor or "").lower()
+    if re.search(r"/(contact|pricing|price|quote|demo|consult|book|get-started|request|schedule|talk-to)", p) or re.search(r"\b(book a|get a quote|pricing|schedule a|contact us|talk to|free consultation|request demo|get started)\b", a):
+        return "Pricing / Contact / CTA"
+    if re.search(r"/(calculator|tool|tools|benchmark|estimator|roi|quiz|assessment)", p):
+        return "Tool / Calculator"
+    if re.search(r"/(case-stud|testimonial|client|customer-stor|portfolio|white-?paper|ebook|e-book|report|playbook|webinar)", p):
+        return "Case Study / Resource"
+    if re.search(r"/(blog|blogs|insights|articles|article|news|guides|learn|knowledge|glossary|posts|resources)/", p):
+        return "Related Blog / Guide"
+    if re.search(r"/(locations?|philippines|colombia|mexico|india|latam|latin-america|cebu|manila|bogota|medellin)", p):
+        return "Location Page"
+    if re.search(r"/(industries|industry|sectors?|healthcare|medical|finance|accounting|insurance|real-estate|legal|fintech|ecommerce|engineering|construction)", p):
+        return "Industry / Vertical Page"
+    if re.search(r"/(services?|solutions?|teams?|roles?|capabilities|staffing|outsourc|offshor|nearshor|hire-|dedicated|bpo|virtual-assistant|co-management|eor)", p):
+        return "Commercial Service / Team Page"
+    if p in ("", "/"):
+        return "Homepage"
+    return "Other Internal Page"
+
+
+def _count_approx_syllables(word: str) -> int:
+    w = re.sub(r"[^a-z]", "", word.lower())
+    if not w:
+        return 0
+    if len(w) <= 3:
+        return 1
+    w = re.sub(r"(?:[^laeiouy]es|ed|[^laeiouy]e)$", "", w)
+    w = re.sub(r"^y", "", w)
+    groups = re.findall(r"[aeiouy]{1,2}", w)
+    return max(1, len(groups))
+
+
+def _analyze_blog_tone_and_voice(body_text: str, headings: list[str], cta_texts: list[str]) -> dict:
+    """Deterministically profiles editorial tone, POV, readability, and proof/sales density from real article prose."""
+    words = re.findall(r"[A-Za-z][A-Za-z'\-]*", body_text)
+    wc = len(words)
+    sents = [s.strip() for s in re.split(r"[.!?]+(?:\s+|$)", body_text) if len(s.strip().split()) >= 3]
+    sc = max(len(sents), 1)
+    avg_wps = round(wc / sc, 1) if wc > 0 else 0.0
+
+    if wc >= 40:
+        sample_w = words[:1200]
+        sylls = sum(_count_approx_syllables(w) for w in sample_w)
+        flesch = round(206.835 - 1.015 * (wc / sc) - 84.6 * (sylls / max(len(sample_w), 1)), 1)
+        flesch = max(0.0, min(100.0, flesch))
+    else:
+        flesch = 0.0
+
+    if flesch >= 65:
+        read_lbl = f"Accessible & Scannable (Flesch {flesch:.0f})"
+    elif flesch >= 50:
+        read_lbl = f"Standard B2B Professional (Flesch {flesch:.0f})"
+    elif flesch >= 35:
+        read_lbl = f"Executive / Technical B2B (Flesch {flesch:.0f})"
+    elif flesch > 0:
+        read_lbl = f"Dense / Academic (Flesch {flesch:.0f})"
+    else:
+        read_lbl = "Insufficient Text"
+
+    low = body_text.lower()
+    you_cnt = len(re.findall(r"\b(?:you|your|yours|yourself)\b", low))
+    we_cnt = len(re.findall(r"\b(?:we|our|ours|us)\b", low))
+    per_1k = max(wc / 1000.0, 0.25)
+
+    if (you_cnt / per_1k) >= 14:
+        pov_lbl = "Direct Buyer-Facing (2nd-Person 'You/Your')"
+    elif (we_cnt / per_1k) >= 10:
+        pov_lbl = "Brand-Centric (1st-Person 'We/Our')"
+    else:
+        pov_lbl = "Editorial / Objective (3rd-Person Neutral)"
+
+    stat_hits = len(re.findall(r"(?:\b\d+(?:\.\d+)?%|\$[\d,]+(?:\.\d+)?(?:[kKmMbB])?|\b\d+(?:\.\d+)?x\b|\b(?:study|survey|report|benchmark|according to|data shows|research shows|gartner|deloitte|mckinsey|forbes|bls)\b)", body_text, re.I))
+    instr_hits = len(re.findall(r"\b(?:how to|step\s*\d+|steps to|checklist|best practices?|framework|playbook|follow these|make sure|ensure that|implement|audit|evaluate)\b", low))
+    sales_hits = len(re.findall(r"\b(?:book a|schedule a|get started|contact us|free consultation|request a quote|talk to our|partner with us|our experts|why choose|trusted by|seamless|world-class)\b", low)) + len(cta_texts)
+    exec_hits = len(re.findall(r"\b(?:roi|scalability|compliance|governance|margin|operating cost|overhead|sla|kpi|kpis|enterprise|roadmap|retention|mitigate|risk management|strategic)\b", low))
+    q_headings = sum(1 for h in headings if "?" in h or re.match(r"^(?:how|what|why|when|which|can|does|is|are|should)\b", h.strip(), re.I))
+
+    tone_scores = {
+        "Data-Driven & Analytical": (stat_hits / per_1k) * 2.2 + (exec_hits / per_1k) * 0.6,
+        "Instructional & Actionable (How-To)": (instr_hits / per_1k) * 2.4 + (q_headings * 1.4),
+        "Executive & Advisory": (exec_hits / per_1k) * 2.0 + (1.5 if 35 <= flesch <= 58 else 0.0),
+        "Sales / Conversion-Focused": (sales_hits / per_1k) * 2.5 + (we_cnt / per_1k) * 0.35,
+        "Conversational & Accessible": (you_cnt / per_1k) * 0.6 + (3.5 if flesch >= 60 else 0.0),
+    }
+    ranked_tones = sorted(tone_scores.items(), key=lambda kv: kv[1], reverse=True)
+    primary_tone = ranked_tones[0][0] if ranked_tones[0][1] > 0.8 else "Informational B2B Editorial"
+    secondary_tone = ranked_tones[1][0] if len(ranked_tones) > 1 and ranked_tones[1][1] > 0.8 else "Neutral Educational"
+
+    diagnosis = (
+        f"{primary_tone} with a {secondary_tone.lower()} angle. Uses {pov_lbl.lower()} "
+        f"(avg {avg_wps:.1f} words/sentence; {stat_hits} data/proof signals, {instr_hits} instructional cues, {sales_hits} conversion/sales cues)."
+    )
+    return {
+        "primary_tone": primary_tone,
+        "secondary_tone": secondary_tone,
+        "pov": pov_lbl,
+        "readability_label": read_lbl,
+        "flesch_score": flesch,
+        "avg_words_per_sentence": avg_wps,
+        "stat_signals": stat_hits,
+        "instructional_signals": instr_hits,
+        "sales_signals": sales_hits,
+        "executive_signals": exec_hits,
+        "you_count": you_cnt,
+        "we_count": we_cnt,
+        "diagnosis": diagnosis,
+    }
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def deep_scrape_competitor_blog(url: str) -> dict:
+    """
+    Deeply scrapes a specific competitor blog post ($0, cached 24h) and extracts:
+    - Tone, POV, readability, word count, reading time & author/publish metadata
+    - Content overview (opening paragraphs + key statistics quoted)
+    - Full H2/H3 section outline with section previews
+    - Extra UX/AEO/Conversion modules detected (TOC, Key Takeaways, FAQ, Tables, Lists, CTAs, Forms, Images/Alt %, Videos, Schemas)
+    - Every internal page linked (classified by Commercial vs Editorial role + anchor text) & external citations.
+    """
+    ok, clean_url = _validate_public_scrape_url(url)
+    if not ok:
+        return {"error": clean_url}
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Accept-Encoding": "gzip",
+    }
+    try:
+        req = urllib.request.Request(clean_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            raw_bytes = resp.read(450000)
+            if (resp.headers.get("Content-Encoding") or "").lower() == "gzip" or raw_bytes[:2] == b"\x1f\x8b":
+                raw_bytes = gzip.decompress(raw_bytes)
+            raw_html = raw_bytes.decode("utf-8", errors="ignore")
+            final_url = resp.geturl() or clean_url
+    except Exception as exc:
+        return {"error": f"Could not fetch live competitor blog HTML ({exc}). The site may block automated requests or require JS rendering."}
+
+    parsed_final = urlparse(final_url)
+    base_domain = (parsed_final.hostname or "").lower().replace("www.", "")
+
+    # 1. Schemas, dates & author extraction
+    schemas, pub_date = _extract_schemas_from_html(raw_html)
+    author_name = ""
+    for m_sc in re.findall(r"""<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>""", raw_html, re.I | re.S):
+        try:
+            obj = json.loads(m_sc.strip())
+            stack = [obj]
+            while stack and not author_name:
+                cur = stack.pop()
+                if isinstance(cur, dict):
+                    if "author" in cur:
+                        au = cur["author"]
+                        if isinstance(au, dict) and au.get("name"):
+                            author_name = str(au["name"]).strip()
+                        elif isinstance(au, list) and au and isinstance(au[0], dict) and au[0].get("name"):
+                            author_name = str(au[0]["name"]).strip()
+                        elif isinstance(au, str) and len(au.strip()) >= 2:
+                            author_name = au.strip()
+                    for v in cur.values():
+                        if isinstance(v, (dict, list)):
+                            stack.append(v)
+                elif isinstance(cur, list):
+                    stack.extend(cur)
+        except Exception:
+            continue
+    if not author_name:
+        m_au = (
+            re.search(r"""<meta[^>]+name=["']author["'][^>]+content=["'](.*?)["']""", raw_html, re.I)
+            or re.search(r"""<meta[^>]+content=["'](.*?)["'][^>]+name=["']author["']""", raw_html, re.I)
+            or re.search(r"""rel=["']author["'][^>]*>(.*?)</a>""", raw_html, re.I | re.S)
+        )
+        if m_au:
+            author_name = _strip_html_tags(m_au.group(1))[:60]
+
+    # 2. Title, Meta Desc, Canonical, H1
+    m_t = re.search(r"<title[^>]*>(.*?)</title>", raw_html, re.I | re.S)
+    title_txt = _strip_html_tags(m_t.group(1)) if m_t else ""
+    m_desc = (
+        re.search(r"""<meta[^>]+name=["']description["'][^>]+content=["'](.*?)["']""", raw_html, re.I | re.S)
+        or re.search(r"""<meta[^>]+content=["'](.*?)["'][^>]+name=["']description["']""", raw_html, re.I | re.S)
+        or re.search(r"""<meta[^>]+property=["']og:description["'][^>]+content=["'](.*?)["']""", raw_html, re.I | re.S)
+    )
+    meta_desc = _strip_html_tags(m_desc.group(1)) if m_desc else ""
+    m_canon = re.search(r"""<link[^>]+rel=["']canonical["'][^>]+href=["'](.*?)["']""", raw_html, re.I)
+    canonical_url = m_canon.group(1).strip() if m_canon else final_url
+
+    article_html, full_no_script = _extract_article_html_scope(raw_html)
+    m_h1 = re.search(r"<h1[^>]*>(.*?)</h1>", full_no_script, re.I | re.S)
+    h1_txt = _strip_html_tags(m_h1.group(1)) if m_h1 else (title_txt.split("|")[0].strip() if title_txt else final_url)
+
+    # 3. Paragraphs, Content Overview, Word Count & Reading Time
+    raw_paras = [_strip_html_tags(p) for p in re.findall(r"<p\b[^>]*>(.*?)</p>", article_html, flags=re.I | re.S)]
+    substantive_paras = [
+        p for p in raw_paras
+        if len(p.split()) >= 12 and not re.search(r"(?:cookie|privacy policy|all rights reserved|subscribe to our newsletter)", p, re.I)
+    ]
+    body_text = _strip_html_tags(article_html)
+    word_count = len(body_text.split())
+    read_time_min = max(1, int(round(word_count / 220.0))) if word_count > 0 else 0
+    avg_words_para = round(float(np.mean([len(p.split()) for p in substantive_paras])), 1) if substantive_paras else 0.0
+    opening_overview = "\n\n".join(substantive_paras[:3]) if substantive_paras else trunc_text(body_text, 650)
+
+    # Extract concrete numeric statistics/facts quoted in the article
+    stat_sentences = []
+    seen_stat = set()
+    for p_txt in substantive_paras:
+        for sent in re.split(r"(?<=[.!?])\s+", p_txt):
+            sc_clean = sent.strip()
+            if 35 <= len(sc_clean) <= 240 and re.search(r"(?:\d+(?:\.\d+)?%|\$[\d,]+(?:\.\d+)?(?:[kKmMbB])?|\b\d+x\b)", sc_clean):
+                key_s = sc_clean.lower()[:60]
+                if key_s not in seen_stat:
+                    seen_stat.add(key_s)
+                    stat_sentences.append(sc_clean)
+            if len(stat_sentences) >= 8:
+                break
+        if len(stat_sentences) >= 8:
+            break
+
+    # 4. Full H2 / H3 Section Outline with Section Snippets
+    heading_matches = list(re.finditer(r"<(h2|h3)\b[^>]*>(.*?)</\1>", article_html, flags=re.I | re.S))
+    outline_rows = []
+    h2_list, h3_list = [], []
+    for idx_h, hm in enumerate(heading_matches[:45]):
+        lvl = hm.group(1).upper()
+        htxt = _strip_html_tags(hm.group(2))
+        if len(htxt) < 3 or len(htxt) > 150:
+            continue
+        if lvl == "H2":
+            h2_list.append(htxt)
+        else:
+            h3_list.append(htxt)
+        seg_start = hm.end()
+        seg_end = heading_matches[idx_h + 1].start() if idx_h + 1 < len(heading_matches) else min(len(article_html), seg_start + 1800)
+        seg_html = article_html[seg_start:seg_end]
+        seg_paras = [_strip_html_tags(sp) for sp in re.findall(r"<p\b[^>]*>(.*?)</p>", seg_html, flags=re.I | re.S)]
+        preview_txt = next((sp for sp in seg_paras if len(sp.split()) >= 7), "")
+        if not preview_txt:
+            preview_txt = trunc_text(_strip_html_tags(seg_html), 160)
+        else:
+            preview_txt = trunc_text(preview_txt, 170)
+        outline_rows.append({
+            "Level": lvl,
+            "Section Heading": htxt,
+            "Section Preview": preview_txt or "—",
+        })
+    outline_df = pd.DataFrame(outline_rows)
+
+    # 5. Extra Modules, UX Blocks & Conversion Components Detection
+    has_toc = bool(
+        re.search(r"""(?:table[- _]of[- _]contents|id=["'][^"']*toc[^"']*["']|class=["'][^"']*\btoc\b[^"']*["'])""", article_html, re.I)
+        or len(re.findall(r"""href=["']#[a-z0-9_-]{3,}["']""", article_html, re.I)) >= 3
+    )
+    has_takeaways = bool(
+        re.search(r"\b(?:key takeaways?|tl;?dr|at a glance|executive summary|quick summary|in summary|highlights)\b", body_text[:3500], re.I)
+        or any(re.search(r"\b(?:key takeaways?|tl;?dr|summary|at a glance)\b", h, re.I) for h in h2_list + h3_list)
+    )
+    details_cnt = len(re.findall(r"<details\b", article_html, re.I))
+    has_faq_mod = bool(
+        ("FAQPage" in schemas)
+        or details_cnt >= 2
+        or any(re.search(r"\b(?:faq|frequently asked questions?)\b", h, re.I) for h in h2_list + h3_list)
+    )
+
+    tables_html = re.findall(r"<table\b[^>]*>(.*?)</table>", article_html, flags=re.I | re.S)
+    table_headers = []
+    for tbl in tables_html[:3]:
+        ths = [_strip_html_tags(th) for th in re.findall(r"<th\b[^>]*>(.*?)</th>", tbl, flags=re.I | re.S)]
+        ths = [t for t in ths if t]
+        if ths:
+            table_headers.append(" | ".join(ths[:5]))
+
+    ul_cnt = len(re.findall(r"<ul\b", article_html, re.I))
+    ol_cnt = len(re.findall(r"<ol\b", article_html, re.I))
+    li_cnt = len(re.findall(r"<li\b", article_html, re.I))
+    bq_cnt = len(re.findall(r"<blockquote\b", article_html, re.I))
+
+    forms_cnt = len(re.findall(r"<form\b", article_html, re.I))
+    embed_form_tools = sorted({
+        m.group(0).lower()
+        for m in re.finditer(r"(?:hsforms|hubspot|calendly|typeform|marketo|pardot|jotform|tally\.so)", full_no_script, re.I)
+    })
+
+    img_tags = re.findall(r"<img\b[^>]*>", article_html, re.I)
+    img_cnt = len(img_tags)
+    img_with_alt = sum(
+        1 for tag in img_tags
+        if (m_alt := re.search(r"""alt=["']([^"']+)["']""", tag, re.I)) and len(m_alt.group(1).strip()) >= 3
+    )
+    alt_pct = int(round((img_with_alt / img_cnt) * 100)) if img_cnt > 0 else 0
+
+    video_embeds = re.findall(r"(?:youtube\.com/embed|youtu\.be|player\.vimeo\.com|wistia|loom\.com/embed|<video\b)", article_html, re.I)
+    has_author_box = bool(
+        author_name
+        or re.search(r"""class=["'][^"']*(?:author-bio|author-box|byline|written-by)[^"']*["']""", full_no_script, re.I)
+    )
+    has_related_posts = bool(
+        re.search(r"(?:related (?:posts|articles|reading|resources)|you may also like|further reading|recommended articles)", full_no_script, re.I)
+    )
+
+    # Extract Inline CTA Buttons / Links & All Article Body Links
+    cta_re = re.compile(
+        r"\b(book a|schedule a|get started|get a quote|request a quote|contact us|talk to|speak with|free consultation|download|learn more|calculate|try our|build your team|hire now|request pricing)\b",
+        re.I,
+    )
+    cta_texts = []
+    seen_cta = set()
+    for btn_m in re.findall(r"<button\b[^>]*>(.*?)</button>", article_html, flags=re.I | re.S):
+        bt = _strip_html_tags(btn_m)
+        if 3 <= len(bt) <= 65 and cta_re.search(bt) and bt.lower() not in seen_cta:
+            seen_cta.add(bt.lower())
+            cta_texts.append(bt)
+
+    internal_agg: dict[str, dict] = {}
+    external_agg: dict[str, dict] = {}
+    social_skip_domains = {"facebook.com", "twitter.com", "x.com", "linkedin.com", "instagram.com", "pinterest.com", "whatsapp.com", "t.me", "reddit.com"}
+
+    for a_m in re.finditer(r"<a\b([^>]*)>(.*?)</a>", article_html, flags=re.I | re.S):
+        attrs, inner = a_m.group(1), a_m.group(2)
+        m_href = re.search(r"""href=["']([^"']+)["']""", attrs, re.I)
+        if not m_href:
+            continue
+        raw_href = html.unescape(m_href.group(1)).strip()
+        if not raw_href or raw_href.startswith(("#", "mailto:", "tel:", "javascript:")):
+            continue
+        abs_url = urllib.parse.urljoin(final_url, raw_href).split("#")[0].strip()
+        p_u = urlparse(abs_url)
+        if p_u.scheme not in ("http", "https") or not p_u.hostname:
+            continue
+        link_host = p_u.hostname.lower().replace("www.", "")
+        anchor = _strip_html_tags(inner)
+        if not anchor:
+            m_img_alt = re.search(r"""alt=["']([^"']+)["']""", inner, re.I)
+            anchor = f"[Image: {m_img_alt.group(1).strip()}]" if m_img_alt else "[Button / Graphic Link]"
+        anchor = trunc_text(anchor, 95)
+
+        if 3 <= len(anchor) <= 65 and cta_re.search(anchor) and anchor.lower() not in seen_cta:
+            seen_cta.add(anchor.lower())
+            cta_texts.append(anchor)
+
+        m_rel = re.search(r"""rel=["']([^"']+)["']""", attrs, re.I)
+        rel_str = m_rel.group(1).lower() if m_rel else ""
+        rel_lbl = "nofollow" if "nofollow" in rel_str else ("sponsored" if "sponsored" in rel_str else "follow")
+
+        # Skip social share links
+        if any(link_host == sd or link_host.endswith("." + sd) for sd in social_skip_domains) and re.search(r"/(share|sharer|intent/tweet)", p_u.path.lower()):
+            continue
+
+        norm_dest = f"{p_u.scheme}://{p_u.netloc}{p_u.path}".rstrip("/") or abs_url
+        if link_host == base_domain or link_host.endswith("." + base_domain):
+            # Ignore self-links to the exact same post
+            if norm_dest.rstrip("/").lower() == final_url.split("?")[0].split("#")[0].rstrip("/").lower():
+                continue
+            l_path = p_u.path or "/"
+            role_lbl = _classify_competitor_link_role(l_path, anchor)
+            if norm_dest not in internal_agg:
+                internal_agg[norm_dest] = {
+                    "Destination URL": norm_dest,
+                    "Path": l_path,
+                    "Inferred Page Role": role_lbl,
+                    "Anchor Text": anchor,
+                    "Rel": rel_lbl,
+                    "Link Count": 1,
+                }
+            else:
+                internal_agg[norm_dest]["Link Count"] += 1
+                if anchor not in internal_agg[norm_dest]["Anchor Text"] and len(internal_agg[norm_dest]["Anchor Text"]) < 140:
+                    internal_agg[norm_dest]["Anchor Text"] += f" | {anchor}"
+        else:
+            if norm_dest not in external_agg:
+                external_agg[norm_dest] = {
+                    "External Domain": link_host,
+                    "Destination URL": norm_dest,
+                    "Anchor Text": anchor,
+                    "Rel": rel_lbl,
+                    "Link Count": 1,
+                }
+            else:
+                external_agg[norm_dest]["Link Count"] += 1
+
+    internal_links_df = (
+        pd.DataFrame(list(internal_agg.values())).sort_values(["Link Count", "Inferred Page Role"], ascending=[False, True]).reset_index(drop=True)
+        if internal_agg else pd.DataFrame(columns=["Destination URL", "Path", "Inferred Page Role", "Anchor Text", "Rel", "Link Count"])
+    )
+    external_links_df = (
+        pd.DataFrame(list(external_agg.values())).sort_values(["Link Count", "External Domain"], ascending=[False, True]).reset_index(drop=True)
+        if external_agg else pd.DataFrame(columns=["External Domain", "Destination URL", "Anchor Text", "Rel", "Link Count"])
+    )
+
+    commercial_roles_set = {"Commercial Service / Team Page", "Industry / Vertical Page", "Pricing / Contact / CTA", "Location Page", "Tool / Calculator"}
+    int_comm_cnt = int(internal_links_df["Inferred Page Role"].isin(commercial_roles_set).sum()) if not internal_links_df.empty else 0
+    int_blog_cnt = int((internal_links_df["Inferred Page Role"] == "Related Blog / Guide").sum()) if not internal_links_df.empty else 0
+
+    # Assemble Extra Modules & Components Matrix
+    modules_rows = [
+        {"Module / Element": "Table of Contents (TOC)", "Detected": "Yes" if has_toc else "No", "Evidence / Details": "Anchor jump links / TOC container found" if has_toc else "Not detected"},
+        {"Module / Element": "Key Takeaways / TL;DR Box", "Detected": "Yes" if has_takeaways else "No", "Evidence / Details": "Summary / Key Takeaways block detected" if has_takeaways else "Not detected — AEO gap"},
+        {"Module / Element": "FAQ / Accordion Section", "Detected": "Yes" if has_faq_mod else "No", "Evidence / Details": f"FAQPage schema={('FAQPage' in schemas)}, <details> blocks={details_cnt}" if has_faq_mod else "No FAQ module or FAQPage schema"},
+        {"Module / Element": "Data / Comparison Tables", "Detected": "Yes" if tables_html else "No", "Evidence / Details": f"{len(tables_html)} table(s)" + (f" — Headers: {table_headers[0]}" if table_headers else "") if tables_html else "No HTML tables"},
+        {"Module / Element": "Bulleted / Numbered Lists", "Detected": "Yes" if (ul_cnt + ol_cnt) > 0 else "No", "Evidence / Details": f"{ul_cnt} bulleted + {ol_cnt} numbered lists ({li_cnt} items)"},
+        {"Module / Element": "Blockquotes / Callouts", "Detected": "Yes" if bq_cnt > 0 else "No", "Evidence / Details": f"{bq_cnt} blockquote callout(s)" if bq_cnt > 0 else "None"},
+        {"Module / Element": "Inline CTAs / Conversion Buttons", "Detected": "Yes" if cta_texts else "No", "Evidence / Details": f"{len(cta_texts)} CTA(s): {', '.join(cta_texts[:4])}" if cta_texts else "No explicit inline CTA buttons"},
+        {"Module / Element": "Embedded Forms / Calculators", "Detected": "Yes" if (forms_cnt > 0 or embed_form_tools) else "No", "Evidence / Details": f"{forms_cnt} HTML form(s)" + (f" • Tools: {', '.join(embed_form_tools)}" if embed_form_tools else "") if (forms_cnt > 0 or embed_form_tools) else "None detected"},
+        {"Module / Element": "Images & Alt-Text (AEO)", "Detected": "Yes" if img_cnt > 0 else "No", "Evidence / Details": f"{img_cnt} image(s) in article ({alt_pct}% with descriptive alt text)" if img_cnt > 0 else "No inline images"},
+        {"Module / Element": "Embedded Video", "Detected": "Yes" if video_embeds else "No", "Evidence / Details": f"{len(video_embeds)} video embed(s)" if video_embeds else "None"},
+        {"Module / Element": "Author Bio / E-E-A-T Byline", "Detected": "Yes" if has_author_box else "No", "Evidence / Details": f"Author: {author_name}" if author_name else ("Author section detected" if has_author_box else "Anonymous / No author byline")},
+        {"Module / Element": "Related Posts / Content Silo", "Detected": "Yes" if has_related_posts else "No", "Evidence / Details": "Related articles section detected" if has_related_posts else "Not detected"},
+        {"Module / Element": "JSON-LD Structured Data", "Detected": "Yes" if schemas else "No", "Evidence / Details": ", ".join(schemas[:8]) if schemas else "None"},
+    ]
+    modules_df = pd.DataFrame(modules_rows)
+    detected_mod_cnt = int((modules_df["Detected"] == "Yes").sum())
+
+    # 6. Tone & Editorial Voice Analysis
+    tone_info = _analyze_blog_tone_and_voice(body_text, h2_list + h3_list, cta_texts)
+
+    return {
+        "url": final_url,
+        "domain": base_domain,
+        "title": title_txt,
+        "h1": h1_txt,
+        "meta_desc": meta_desc,
+        "canonical": canonical_url,
+        "pub_date": pub_date or "—",
+        "author": author_name or "Not Listed",
+        "word_count": word_count,
+        "read_time_min": read_time_min,
+        "paragraph_count": len(substantive_paras),
+        "avg_words_per_para": avg_words_para,
+        "opening_overview": opening_overview,
+        "stat_sentences": stat_sentences,
+        "h2_list": h2_list,
+        "h3_list": h3_list,
+        "outline_df": outline_df,
+        "modules_df": modules_df,
+        "detected_modules_count": detected_mod_cnt,
+        "total_modules_checked": len(modules_df),
+        "cta_texts": cta_texts,
+        "schemas": schemas,
+        "tone": tone_info,
+        "internal_links_df": internal_links_df,
+        "external_links_df": external_links_df,
+        "internal_links_count": len(internal_links_df),
+        "internal_commercial_count": int_comm_cnt,
+        "internal_blog_count": int_blog_cnt,
+        "external_links_count": len(external_links_df),
+        "body_excerpt": body_text[:3500],
+    }
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str]]:
     """
@@ -7746,7 +8248,8 @@ elif active_module == "comp_blogs":
                     st.session_state["comp_blog_scan_id"] = datetime.now(timezone.utc).strftime("%H%M%S")
             if _do_clr_b:
                 scan_competitor_new_blogs_auto.clear()
-                for k_pop in ("comp_blogs_df", "comp_sitemap_df", "comp_comm_pages_df", "comp_blog_notes", "comp_counter_brief", "comp_blog_days_used", "comp_blog_scan_id"):
+                deep_scrape_competitor_blog.clear()
+                for k_pop in ("comp_blogs_df", "comp_sitemap_df", "comp_comm_pages_df", "comp_blog_notes", "comp_counter_brief", "comp_deep_teardown_ai", "comp_deep_scrapes", "comp_blog_days_used", "comp_blog_scan_id"):
                     st.session_state.pop(k_pop, None)
 
         comp_sitemap_df = st.session_state.get("comp_sitemap_df", pd.DataFrame())
@@ -7945,68 +8448,392 @@ elif active_module == "comp_blogs":
                                 icon=":material/download:",
                             )
 
-                        # --- SECTION 3: COMPETITOR BLOG DEEP-DIVE & GEMINI COUNTER-ARTICLE BRIEF ---
-                        st.divider()
-                        st.markdown("#### :material/auto_awesome: 3. Competitor Blog X-Ray & Counter-Article AEO Brief")
-                        b_choices = [f"[{r['Competitor']}] {r['Blog Headline']} ({r['Connext Status']})" for _, r in bview.iterrows()]
-                        sel_b_idx = st.selectbox("Select a Competitor Blog to Inspect Its Full Structure:", range(len(b_choices)), format_func=lambda i: b_choices[i], key="sel_comp_blog_xray")
-                        cb = bview.iloc[sel_b_idx]
-                        h2_items = cb["_h2_list"] if "_h2_list" in cb and isinstance(cb["_h2_list"], list) else []
+                        st.session_state["_comp_bview_ref"] = bview
 
-                        xr1, xr2 = st.columns([1.2, 1])
-                        with xr1:
+        # --- SECTION 3: DEEP COMPETITOR BLOG SCRAPER, TONE, MODULES, LINKED PAGES & COUNTER-ARTICLE STUDIO ---
+        st.divider()
+        st.markdown("#### :material/biotech: 3. Deep Competitor Blog Scraper & Content Teardown ($0 On-Demand)")
+        st.caption("Scrape any specific competitor blog post in depth: editorial tone & readability, opening overview, key stats quoted, extra UX/AEO modules (TOC, Key Takeaways, tables, FAQs, CTAs, forms, videos, alt-text %), every internal & external page linked, plus Gemini Teardown & Counter-Article Briefs.")
+
+        _bview_avail = st.session_state.get("_comp_bview_ref", pd.DataFrame())
+        if comp_blogs_df.empty:
+            _bview_avail = pd.DataFrame()
+
+        _cb_meta_row = None
+        _target_scrape_url = ""
+        with st.container(border=True):
+            if not _bview_avail.empty:
+                _src_mode = render_segmented(
+                    "Blog Source:",
+                    ["Pick from Scanned Rival Blogs", "Paste Any Competitor Blog URL"],
+                    default="Pick from Scanned Rival Blogs",
+                    key="seg_comp_xray_src",
+                )
+            else:
+                _src_mode = "Paste Any Competitor Blog URL"
+
+            _sc_c1, _sc_c2 = st.columns([2.55, 1.0])
+            if _src_mode == "Pick from Scanned Rival Blogs" and not _bview_avail.empty:
+                _b_choices = [f"[{r['Competitor']}] {r['Blog Headline']} ({r['Connext Status']})" for _, r in _bview_avail.iterrows()]
+                _sel_b_idx = _sc_c1.selectbox(
+                    "Select a Competitor Blog to Deep-Scrape:",
+                    range(len(_b_choices)),
+                    format_func=lambda i: _b_choices[i],
+                    key="sel_comp_blog_xray",
+                )
+                _cb_meta_row = _bview_avail.iloc[_sel_b_idx]
+                _target_scrape_url = str(_cb_meta_row["Blog URL"]).strip()
+            else:
+                _target_scrape_url = _sc_c1.text_input(
+                    "Paste Any Competitor Blog URL to Deep-Scrape:",
+                    placeholder="e.g., https://emapta.com/blog/... or https://www.cloudstaff.com/...",
+                    key="in_custom_comp_blog_url",
+                ).strip()
+
+            with _sc_c2:
+                st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+                _run_deep_scrape = st.button(
+                    "Deep-Scrape Blog ($0)",
+                    icon=":material/biotech:",
+                    type="primary",
+                    key="btn_run_deep_blog_scrape",
+                    width="stretch",
+                    disabled=not bool(_target_scrape_url),
+                )
+
+            if _cb_meta_row is not None:
+                st.caption(
+                    f"Selected: **{_cb_meta_row['Competitor']}** • {_cb_meta_row['Vertical']} • {_cb_meta_row.get('Content Format', '—')} • "
+                    f"Connext Status: **{_cb_meta_row['Connext Status']}** • Target Connext Page: `{url_to_path(str(_cb_meta_row['Connext Service Page']))}`"
+                )
+
+            if "comp_deep_scrapes" not in st.session_state:
+                st.session_state["comp_deep_scrapes"] = {}
+
+            if _run_deep_scrape and _target_scrape_url:
+                with st.spinner(f"Deep-scraping HTML structure, tone, modules & linked pages from {_target_scrape_url}..."):
+                    st.session_state["comp_deep_scrapes"][_target_scrape_url] = deep_scrape_competitor_blog(_target_scrape_url)
+
+        _ds = st.session_state.get("comp_deep_scrapes", {}).get(_target_scrape_url) if _target_scrape_url else None
+
+        if _ds is not None:
+            if "error" in _ds:
+                st.warning(_ds["error"])
+            else:
+                _t_info = _ds["tone"]
+                render_kpi_strip([
+                    {"label": "Article Depth & Pace", "icon": "file", "value": f"{_ds['word_count']:,}w", "pill": f"{_ds['read_time_min']} MIN READ", "tone": "blue", "sub": f"{_ds['paragraph_count']} paragraphs (~{_ds['avg_words_per_para']}w/para)"},
+                    {"label": "Editorial Tone", "icon": "sparkles", "value": trunc_text(_t_info["primary_tone"].split("&")[0].strip(), 18), "pill": f"FLESCH {_t_info['flesch_score']:.0f}", "tone": "ai", "sub": trunc_text(_t_info["pov"], 38)},
+                    {"label": "Extra Modules Active", "icon": "layers", "value": f"{_ds['detected_modules_count']} / {_ds['total_modules_checked']}", "pill": f"{len(_ds['h2_list'])} H2 • {len(_ds['h3_list'])} H3", "tone": "ok", "sub": f"{len(_ds['cta_texts'])} inline CTAs • {len(_ds['schemas'])} schemas"},
+                    {"label": "Internal Pages Linked", "icon": "link", "value": f"{_ds['internal_links_count']:,}", "pill": f"{_ds['internal_commercial_count']} COMMERCIAL", "tone": "warn", "sub": f"{_ds['internal_blog_count']} related blogs linked inside body"},
+                    {"label": "External Citations", "icon": "globe", "value": f"{_ds['external_links_count']:,}", "pill": "OUTBOUND", "tone": "blue", "sub": f"{_t_info['stat_signals']} numeric proof/stat cues"},
+                ])
+
+                # Export full teardown workbook
+                _ds_overview_sheet = pd.DataFrame([
+                    {"Field": "Scraped URL", "Value": _ds["url"]},
+                    {"Field": "Domain", "Value": _ds["domain"]},
+                    {"Field": "H1 Headline", "Value": _ds["h1"]},
+                    {"Field": "SEO Title", "Value": _ds["title"]},
+                    {"Field": "Meta Description", "Value": _ds["meta_desc"]},
+                    {"Field": "Author / Byline", "Value": _ds["author"]},
+                    {"Field": "Publish / Modified Date", "Value": _ds["pub_date"]},
+                    {"Field": "Word Count", "Value": _ds["word_count"]},
+                    {"Field": "Est. Reading Time (Min)", "Value": _ds["read_time_min"]},
+                    {"Field": "Primary Tone", "Value": _t_info["primary_tone"]},
+                    {"Field": "Secondary Tone", "Value": _t_info["secondary_tone"]},
+                    {"Field": "Perspective (POV)", "Value": _t_info["pov"]},
+                    {"Field": "Readability", "Value": _t_info["readability_label"]},
+                    {"Field": "Avg Words / Sentence", "Value": _t_info["avg_words_per_sentence"]},
+                    {"Field": "Inline CTAs Detected", "Value": " | ".join(_ds["cta_texts"]) or "None"},
+                    {"Field": "Active Schemas", "Value": ", ".join(_ds["schemas"]) or "None"},
+                    {"Field": "Opening Content Overview", "Value": _ds["opening_overview"]},
+                ])
+                _ds_xlsx = build_enterprise_excel_bytes({
+                    "Overview & Tone": _ds_overview_sheet,
+                    "Extra Modules & UX": _ds["modules_df"],
+                    "H2-H3 Section Outline": _ds["outline_df"],
+                    "Internal Pages Linked": _ds["internal_links_df"],
+                    "External Citations": _ds["external_links_df"],
+                })
+                _ds_slug = re.sub(r"[^a-z0-9]+", "_", urlparse(_ds["url"]).path.lower()).strip("_")[:40] or "blog"
+                st.download_button(
+                    "Download Full Blog Teardown Workbook (.xlsx)",
+                    _ds_xlsx,
+                    file_name=f"competitor_blog_teardown_{_ds['domain']}_{_ds_slug}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    icon=":material/download:",
+                    key=make_stable_key("dl_ds_xlsx", _ds["url"]),
+                )
+
+                _xt1, _xt2, _xt3, _xt4 = st.tabs([
+                    ":material/record_voice_over: Tone & Content Overview",
+                    f":material/widgets: Extra Modules & Sections ({_ds['detected_modules_count']}/{_ds['total_modules_checked']})",
+                    f":material/link: Pages Linked ({_ds['internal_links_count']} Int • {_ds['external_links_count']} Ext)",
+                    ":material/auto_awesome: AI Teardown & Counter-Article Brief",
+                ])
+
+                with _xt1:
+                    _ov_c1, _ov_c2 = st.columns([1.15, 1.0])
+                    with _ov_c1:
+                        with st.container(border=True):
+                            st.markdown("##### :material/record_voice_over: Editorial Tone & Voice Profile")
                             st.markdown(
                                 f"""<div class="cnxt-callout">
-<strong>{html.escape(str(cb['Blog Headline']))}</strong><br/>
-<strong>Competitor:</strong> {html.escape(str(cb['Competitor']))} • <strong>Published:</strong> {html.escape(str(cb['Published']))} ({html.escape(str(cb.get('Date Source', 'Sitemap')))}) • <strong>Source Sitemap:</strong> <code>{html.escape(str(cb.get('Source Sitemap', '—')))}</code><br/>
-<strong>Vertical &amp; Funnel:</strong> {html.escape(str(cb['Vertical']))} • {html.escape(str(cb.get('Funnel', '—')))} • <strong>Format:</strong> {html.escape(str(cb.get('Content Format', '—')))}<br/>
-<strong>Depth &amp; Schema:</strong> ~{int(cb.get('Est. Words', 0)):,} words • {int(cb.get('H2 Count', 0))} H2s • Schemas: <code>{html.escape(str(cb.get('Schemas', 'None')))}</code> • FAQ Detected: <strong>{'Yes' if cb.get('Has FAQ?') else 'No'}</strong><br/>
-<strong>Meta Summary:</strong> {html.escape(str(cb.get('Meta Summary', '—')))}<br/>
-<strong>Connext Target Service Page:</strong> <code>{html.escape(str(cb['Connext Service Page']))}</code>
+<strong>Primary Tone:</strong> {html.escape(_t_info['primary_tone'])} &nbsp;•&nbsp; <strong>Secondary:</strong> {html.escape(_t_info['secondary_tone'])}<br/>
+<strong>Voice Perspective:</strong> {html.escape(_t_info['pov'])}<br/>
+<strong>Readability:</strong> {html.escape(_t_info['readability_label'])} (avg {_t_info['avg_words_per_sentence']} words/sentence)<br/>
+<strong>Diagnosis:</strong> {html.escape(_t_info['diagnosis'])}
 </div>""",
                                 unsafe_allow_html=True,
                             )
-                        with xr2:
-                            st.markdown("**Extracted Competitor H2 Outline**")
-                            if h2_items:
-                                st.markdown("\n".join(f"- {h}" for h in h2_items))
+                            _sig_df = pd.DataFrame([
+                                {"Signal": "Data & Proof Signals (stats, %, $, studies)", "Count": _t_info["stat_signals"]},
+                                {"Signal": "Instructional / Action Cues (how-to, steps, checklists)", "Count": _t_info["instructional_signals"]},
+                                {"Signal": "Executive / Strategic Terms (ROI, SLA, compliance)", "Count": _t_info["executive_signals"]},
+                                {"Signal": "Sales / Conversion Cues (CTAs, book a call, demo)", "Count": _t_info["sales_signals"]},
+                                {"Signal": "2nd-Person Buyer Address ('you/your')", "Count": _t_info["you_count"]},
+                                {"Signal": "1st-Person Brand Voice ('we/our')", "Count": _t_info["we_count"]},
+                            ])
+                            st.dataframe(_sig_df, width="stretch", hide_index=True, key=make_stable_key("tbl_tone_sig", _ds["url"]))
+                    with _ov_c2:
+                        with st.container(border=True):
+                            st.markdown("##### :material/article: Article Metadata & Opening Overview")
+                            st.markdown(
+                                f"""<div class="cnxt-callout">
+<strong>H1:</strong> {html.escape(_ds['h1'])}<br/>
+<strong>Author:</strong> {html.escape(_ds['author'])} &nbsp;•&nbsp; <strong>Date:</strong> {html.escape(_ds['pub_date'])} &nbsp;•&nbsp; <strong>Domain:</strong> <code>{html.escape(_ds['domain'])}</code><br/>
+<strong>Meta Description:</strong> {html.escape(_ds['meta_desc'] or '—')}
+</div>""",
+                                unsafe_allow_html=True,
+                            )
+                            st.markdown("**Opening Content Overview (First Substantive Paragraphs):**")
+                            st.markdown(_ds["opening_overview"] or "_No opening body paragraphs extracted._")
+
+                    _st_c1, _st_c2 = st.columns([1.25, 1.0])
+                    with _st_c1:
+                        with st.container(border=True):
+                            st.markdown(f"##### :material/query_stats: Key Statistics & Numeric Proofs Quoted ({len(_ds['stat_sentences'])})")
+                            if _ds["stat_sentences"]:
+                                st.markdown("\n".join(f"- {s}" for s in _ds["stat_sentences"]))
                             else:
-                                st.caption("No H2 subheadings extracted (page may render content via JS or block direct scraping).")
+                                st.info("No explicit numeric percentages, dollar figures, or multiplier stats detected in the body — strong opportunity for Connext to win with concrete benchmark data.")
+                    with _st_c2:
+                        with st.container(border=True):
+                            st.markdown(f"##### :material/ads_click: Inline Conversion CTAs Detected ({len(_ds['cta_texts'])})")
+                            if _ds["cta_texts"]:
+                                st.markdown("\n".join(f"- `{c}`" for c in _ds["cta_texts"][:12]))
+                            else:
+                                st.info("No explicit inline CTA buttons or conversion links detected inside the article body.")
 
-                        if gemini_secret_key:
-                            if st.button("Generate Superior Connext Counter-Article AEO Brief (Gemini AI)", icon=":material/auto_awesome:", type="primary", key="btn_comp_counter_brief"):
-                                with st.spinner(f"Building Connext counter-article AEO brief to beat {cb['Competitor']}..."):
-                                    counter_prompt = f"""You are Head of SEO & AEO Content Strategy at Connext Global Solutions (US-focused co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
-A tracked competitor just published/updated this blog post:
-- Competitor: {cb['Competitor']}
-- Headline: {cb['Blog Headline']}
-- URL: {cb['Blog URL']}
-- Extracted Target Keywords: {cb['Main Target Keywords']}
-- Vertical & Funnel: {cb['Vertical']} ({cb.get('Funnel', '')})
-- Content Format & Word Count: {cb.get('Content Format', '')} (~{int(cb.get('Est. Words', 0)):,} words)
-- Schemas Used by Rival: {cb.get('Schemas', 'None')} | FAQ Detected: {cb.get('Has FAQ?', False)}
-- Rival H2 Outline: {json.dumps(h2_items)}
-- Meta Summary: {cb.get('Meta Summary', '')}
-- Connext Current Status: {cb['Connext Status']} (Existing Match: {cb['Connext Existing Match'] or 'None — True Gap'})
-- Verified Connext Commercial Service Page to Link To: {cb['Connext Service Page']}
+                with _xt2:
+                    _md_c1, _md_c2 = st.columns([1.05, 1.2])
+                    with _md_c1:
+                        with st.container(border=True):
+                            st.markdown(f"##### :material/widgets: Extra UX, Conversion & AEO Modules ({_ds['detected_modules_count']}/{_ds['total_modules_checked']} Active)")
+                            st.dataframe(
+                                _ds["modules_df"],
+                                width="stretch",
+                                hide_index=True,
+                                height=495,
+                                key=make_stable_key("tbl_ds_mods", _ds["url"]),
+                            )
+                    with _md_c2:
+                        with st.container(border=True):
+                            st.markdown(f"##### :material/format_list_numbered: Full H2 & H3 Section Outline ({len(_ds['outline_df'])} Headings)")
+                            if _ds["outline_df"].empty:
+                                st.info("No H2/H3 subheadings detected inside the article body.")
+                            else:
+                                st.dataframe(
+                                    _ds["outline_df"],
+                                    width="stretch",
+                                    hide_index=True,
+                                    height=495,
+                                    key=make_stable_key("tbl_ds_out", _ds["url"]),
+                                    column_config={
+                                        "Level": st.column_config.TextColumn("Tag", width="small"),
+                                        "Section Heading": st.column_config.TextColumn("Section Heading", width="medium"),
+                                        "Section Preview": st.column_config.TextColumn("First-Sentence Preview", width="large"),
+                                    },
+                                )
 
-Create a crisp Counter-Article AEO Brief so Connext outranks {cb['Competitor']} and wins Google AI Overviews:
-1. **Where {cb['Competitor']}'s Post Is Weak / Missing Angles** (3 concrete gaps based on their outline, schema & depth).
-2. **Winning Connext Working Title (50–60 chars) & Meta Description (140–155 chars)**.
-3. **45-Word Citation-Ready AI Overview Opening Block** (neutral, authoritative, directly quotable).
-4. **Superior Connext H2/H3 Outline (7–9 sections)** that covers everything the rival covers PLUS Connext's co-management, compliance & transparent cost differentiators.
-5. **3 High-Intent FAQ Questions & Answers** to ship with `FAQPage` schema, plus internal link placement to `{cb['Connext Service Page']}`."""
-                                    cb_txt, cb_mod = query_gemini_deep_ai(counter_prompt, gemini_secret_key, mode="balanced")
-                                    st.session_state["comp_counter_brief"] = (cb["Competitor"], cb["Blog Headline"], cb_txt, cb_mod)
-                            if "comp_counter_brief" in st.session_state:
-                                c_name, c_hl, c_txt, c_mod = st.session_state["comp_counter_brief"]
-                                if c_txt:
-                                    st.success(f"Counter-Article AEO Brief vs. `{c_name}` generated via `{c_mod}` (cached 24h)")
-                                    st.markdown(c_txt)
-                                else:
-                                    st.error(c_mod)
+                with _xt3:
+                    _il_df = _ds["internal_links_df"]
+                    _el_df = _ds["external_links_df"]
+                    with st.container(border=True):
+                        st.markdown(f"##### :material/link: Internal Pages Linked Inside Article Body ({len(_il_df)} Unique URLs)")
+                        st.caption("Reveals exactly which commercial service pages, pricing/CTA pages, tools, and supporting blogs the competitor pushes link equity and readers toward.")
+                        if _il_df.empty:
+                            st.info("No internal hyperlinks detected inside the main article body.")
                         else:
-                            st.caption("Connect your Google AI Studio Gemini key in Streamlit Secrets to unlock 1-Click Counter-Article AEO Briefs.")
+                            _role_counts_il = _il_df["Inferred Page Role"].value_counts().to_dict()
+                            _role_summary = " • ".join(f"**{k}:** {v}" for k, v in _role_counts_il.items())
+                            st.markdown(f"Internal Link Mix: {_role_summary}")
+                            _lf1, _lf2 = st.columns([1.2, 1.2])
+                            _il_roles = ["All Link Roles"] + sorted(_il_df["Inferred Page Role"].unique().tolist())
+                            _sel_il_r = _lf1.selectbox("Filter by Page Role:", _il_roles, key=make_stable_key("sel_ds_ilr", _ds["url"]))
+                            _il_q = _lf2.text_input("Search Path or Anchor Text:", placeholder="e.g., pricing, billing, guide", key=make_stable_key("in_ds_ilq", _ds["url"]))
+                            _vil = _il_df.copy()
+                            if _sel_il_r != "All Link Roles":
+                                _vil = _vil[_vil["Inferred Page Role"] == _sel_il_r]
+                            if _il_q.strip():
+                                _li, _le = _parse_search_terms(_il_q)
+                                _vil = _vil[_vil.apply(lambda r: _matches_search_terms(f"{r['Path']} {r['Anchor Text']} {r['Inferred Page Role']}", _li, _le), axis=1)]
+                            st.dataframe(
+                                _vil,
+                                width="stretch",
+                                hide_index=True,
+                                key=make_stable_key("tbl_ds_il", _ds["url"]),
+                                column_config={
+                                    "Destination URL": st.column_config.LinkColumn("Open Page", display_text="Open ↗"),
+                                    "Anchor Text": st.column_config.TextColumn("Anchor Text Used", width="large"),
+                                    "Link Count": st.column_config.NumberColumn("Count", format="%d"),
+                                },
+                            )
+                            st.download_button(
+                                "Download Internal Pages Linked CSV",
+                                _vil.to_csv(index=False).encode("utf-8"),
+                                file_name=f"competitor_internal_links_{_ds['domain']}.csv",
+                                mime="text/csv",
+                                icon=":material/download:",
+                                key=make_stable_key("dl_ds_il", _ds["url"]),
+                            )
+
+                    with st.container(border=True):
+                        st.markdown(f"##### :material/public: External Outbound Citations & Sources Linked ({len(_el_df)} Unique URLs)")
+                        if _el_df.empty:
+                            st.info("No external outbound citations found inside the article body (opportunity for Connext to strengthen E-E-A-T by citing authoritative US industry data).")
+                        else:
+                            st.dataframe(
+                                _el_df,
+                                width="stretch",
+                                hide_index=True,
+                                key=make_stable_key("tbl_ds_el", _ds["url"]),
+                                column_config={
+                                    "Destination URL": st.column_config.LinkColumn("Open Source", display_text="Open ↗"),
+                                    "Anchor Text": st.column_config.TextColumn("Anchor Text Used", width="large"),
+                                    "Link Count": st.column_config.NumberColumn("Count", format="%d"),
+                                },
+                            )
+                            st.download_button(
+                                "Download External Citations CSV",
+                                _el_df.to_csv(index=False).encode("utf-8"),
+                                file_name=f"competitor_external_citations_{_ds['domain']}.csv",
+                                mime="text/csv",
+                                icon=":material/download:",
+                                key=make_stable_key("dl_ds_el", _ds["url"]),
+                            )
+
+                with _xt4:
+                    _infer_vert = str(_cb_meta_row["Vertical"]) if _cb_meta_row is not None else classify_sector(f"{_ds['h1']} {_ds['meta_desc']}")
+                    _infer_chk = check_topic_against_sitemap(_ds["h1"], _ds["meta_desc"], _infer_vert, live_set, live_df, live_vec, live_mat)
+                    _cnxt_svc_url = str(_cb_meta_row["Connext Service Page"]) if _cb_meta_row is not None else _infer_chk["best_money_url"]
+                    _cnxt_p1_matches = match_page1_links_for_topic(f"{_ds['h1']} {_ds['meta_desc']}", page1_hubs_all_df, vertical_hint=_infer_vert, top_n=4)
+                    _cnxt_p1_list = [url_to_path(u) for u in _cnxt_p1_matches["Page URL"].tolist()] if not _cnxt_p1_matches.empty else [url_to_path(_cnxt_svc_url)]
+
+                    st.markdown(
+                        f"""<div class="cnxt-callout">
+<strong>Connext Counter-Positioning Context:</strong> Vertical: <strong>{html.escape(_infer_vert)}</strong> • Target Connext Commercial Page: <code>{html.escape(_cnxt_svc_url)}</code><br/>
+<strong>Suggested Connext Page 1 Internal Links to Use:</strong> {', '.join(f'<code>{html.escape(p)}</code>' for p in _cnxt_p1_list)}
+</div>""",
+                        unsafe_allow_html=True,
+                    )
+
+                    if gemini_secret_key:
+                        _ai_c1, _ai_c2 = st.columns(2)
+                        _td_key = make_stable_key("comp_deep_td_ai", _ds["url"])
+                        _cb_key = make_stable_key("comp_deep_cb_ai", _ds["url"])
+
+                        _ds_payload = {
+                            "url": _ds["url"],
+                            "domain": _ds["domain"],
+                            "h1": _ds["h1"],
+                            "meta_desc": _ds["meta_desc"],
+                            "author": _ds["author"],
+                            "word_count": _ds["word_count"],
+                            "tone": _t_info,
+                            "modules": _ds["modules_df"].to_dict(orient="records"),
+                            "ctas": _ds["cta_texts"][:8],
+                            "h2_h3_outline": _ds["outline_df"].head(20).to_dict(orient="records"),
+                            "internal_links_sample": _ds["internal_links_df"].head(15).to_dict(orient="records"),
+                            "external_citations_sample": _ds["external_links_df"].head(10).to_dict(orient="records"),
+                            "opening_excerpt": _ds["body_excerpt"][:2400],
+                        }
+
+                        if _ai_c1.button("Run Gemini Deep Qualitative Teardown", icon=":material/psychology:", key=f"btn_{_td_key}", width="stretch"):
+                            with st.spinner(f"Analyzing {_ds['domain']}'s tone, modules, CTAs & linking strategy with Gemini..."):
+                                _td_prompt = f"""You are Principal Competitive SEO & Content Strategist at Connext Global Solutions.
+Analyze this LIVE SCRAPED competitor blog post strictly using the extracted HTML facts below (do not invent elements not in the data):
+{json.dumps(_ds_payload, default=str)}
+
+Deliver a sharp, practical teardown:
+1. **Tone, Positioning & Reader Psychology** (how they speak to the buyer, persuasion hooks, strengths & blind spots)
+2. **Content & Module Architecture Audit** (which extra UX/AEO modules they use well—tables, TOC, FAQs, CTAs, forms—and which critical AEO modules they missed)
+3. **Internal Linking & Conversion Funnel Analysis** (which commercial pages they push from this article and how aggressively they convert)
+4. **3 Concrete Ways Connext Can Beat This Exact Page** (using Connext's co-management model, verified Service Page `{_cnxt_svc_url}`, and Page 1 link hubs `{_cnxt_p1_list}`)."""
+                                _td_txt, _td_mod = query_gemini_deep_ai(_td_prompt, gemini_secret_key, mode=st.session_state.get("sb_ai_analyst_mode", "balanced"))
+                                st.session_state[_td_key] = (_td_txt, _td_mod)
+
+                        if _ai_c2.button("Generate Superior Counter-Article AEO Brief", icon=":material/auto_awesome:", type="primary", key=f"btn_{_cb_key}", width="stretch"):
+                            with st.spinner(f"Drafting superior Connext counter-article AEO brief vs. {_ds['domain']}..."):
+                                _cb_prompt = f"""You are Head of SEO & AEO Content Strategy at Connext Global Solutions (US-focused co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Build a superior Counter-Article AEO Brief to outrank this live-scraped competitor article:
+{json.dumps(_ds_payload, default=str)}
+
+Connext Internal Architecture:
+- Vertical: {_infer_vert}
+- Verified Connext Commercial Service Page: {_cnxt_svc_url}
+- Verified Connext Page 1 Internal Link Hubs to weave in: {json.dumps(_cnxt_p1_list)}
+
+Deliver:
+1. **Exact Gaps to Exploit** (3 concrete weaknesses in the rival's modules, depth, proof, or tone)
+2. **Winning Connext SEO Title (50–60 chars)** & **Meta Description (140–155 chars)**
+3. **45-Word Citation-Ready AI Overview Opening Block** (neutral, authoritative, directly quotable)
+4. **Superior H2/H3 Outline (7–9 sections)** + **Required Extra Modules** (e.g., Key Takeaways box, Comparison Table, FAQPage schema, inline CTA) that clearly outperform the rival's module set
+5. **Internal Linking Blueprint** specifying exact anchor text to `{_cnxt_svc_url}` and Connext's Page 1 hubs."""
+                                _cb_txt, _cb_mod = query_gemini_deep_ai(_cb_prompt, gemini_secret_key, mode=st.session_state.get("sb_ai_analyst_mode", "balanced"))
+                                st.session_state[_cb_key] = (_cb_txt, _cb_mod)
+
+                        if _td_key in st.session_state:
+                            _td_txt, _td_mod = st.session_state[_td_key]
+                            if _td_txt:
+                                with st.container(border=True):
+                                    st.success(f"Gemini Qualitative Teardown (`{_td_mod}` • cached 24h)")
+                                    st.markdown(_td_txt)
+                            else:
+                                st.error(_td_mod)
+
+                        if _cb_key in st.session_state:
+                            _cb_txt, _cb_mod = st.session_state[_cb_key]
+                            if _cb_txt:
+                                with st.container(border=True):
+                                    st.success(f"Superior Connext Counter-Article AEO Brief (`{_cb_mod}` • cached 24h)")
+                                    st.markdown(_cb_txt)
+                                    st.download_button("Download Counter-Article Brief (.md)", _cb_txt.encode("utf-8"), file_name=f"connext_counter_brief_{_ds_slug}.md", mime="text/markdown", icon=":material/download:", key=f"dl_{_cb_key}")
+                            else:
+                                st.error(_cb_mod)
+                    else:
+                        st.caption("Connect your Google AI Studio Gemini key in Streamlit Secrets to unlock 1-Click Gemini Qualitative Teardowns & Counter-Article AEO Briefs.")
+        elif _cb_meta_row is not None:
+            # Show lightweight preview from sitemap scan before user clicks Deep-Scrape
+            _h2_prev_l = _cb_meta_row["_h2_list"] if "_h2_list" in _cb_meta_row and isinstance(_cb_meta_row["_h2_list"], list) else []
+            _xr1, _xr2 = st.columns([1.2, 1])
+            with _xr1:
+                st.markdown(
+                    f"""<div class="cnxt-callout">
+<strong>{html.escape(str(_cb_meta_row['Blog Headline']))}</strong><br/>
+<strong>Quick Sitemap Preview:</strong> ~{int(_cb_meta_row.get('Est. Words', 0)):,} words • {int(_cb_meta_row.get('H2 Count', 0))} H2s • Schemas: <code>{html.escape(str(_cb_meta_row.get('Schemas', 'None')))}</code> • FAQ: <strong>{'Yes' if _cb_meta_row.get('Has FAQ?') else 'No'}</strong><br/>
+<strong>Meta Summary:</strong> {html.escape(str(_cb_meta_row.get('Meta Summary', '—')))}<br/>
+<em>Click <strong>Deep-Scrape Blog ($0)</strong> above to extract full editorial tone, opening overview, key stats, extra UX/AEO modules, CTAs, and every internal &amp; external page linked.</em>
+</div>""",
+                    unsafe_allow_html=True,
+                )
+            with _xr2:
+                st.markdown("**Quick H2 Preview (From Sitemap Scan)**")
+                if _h2_prev_l:
+                    st.markdown("\n".join(f"- {h}" for h in _h2_prev_l))
+                else:
+                    st.caption("Click Deep-Scrape Blog ($0) to inspect full headings & page modules.")
 
     with r_sub2:
         _gt_tf_labels = {
