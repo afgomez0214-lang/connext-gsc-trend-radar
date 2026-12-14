@@ -117,6 +117,174 @@ INDUSTRY_NEWS_FEEDS = {
     "Finance & Accounting": '("offshore accounting" OR "outsourced accounting" OR "CPA shortage" OR "finance outsourcing") when:14d',
     "Tech, IT & AI Staffing": '("nearshore software developers" OR "AI staffing" OR "IT staff augmentation" OR "offshore developers") when:14d',
     "Customer Experience (CX)": '("customer support outsourcing" OR "AI customer service" OR "contact center BPO" OR "virtual assistant") when:14d',
+    "Insurance, Real Estate & Legal": '("insurance outsourcing" OR "mortgage processing outsourcing" OR "paralegal outsourcing" OR "claims outsourcing") when:14d',
+    "Offshore & Nearshore Talent Markets": '("Philippines BPO" OR "Colombia nearshore" OR "Mexico nearshore" OR "global capability center") when:14d',
+}
+
+GOOGLE_TRENDS_TOPIC_LIBRARY = {
+    "Core Outsourcing & Delivery Models": [
+        "bpo outsourcing",
+        "offshore staffing",
+        "nearshore staffing",
+        "staff augmentation",
+        "employer of record",
+        "co-management outsourcing",
+        "dedicated offshore team",
+        "back office outsourcing",
+        "global capability center",
+        "contractor transition",
+    ],
+    "Healthcare & RCM": [
+        "medical billing outsourcing",
+        "revenue cycle management outsourcing",
+        "prior authorization outsourcing",
+        "medical coding outsourcing",
+        "dental billing outsourcing",
+        "virtual medical assistant",
+        "healthcare credentialing outsourcing",
+        "hipaa compliant virtual assistant",
+        "claims management outsourcing",
+        "remote patient monitoring staffing",
+    ],
+    "Finance, Accounting & Tax": [
+        "offshore accounting",
+        "outsourced bookkeeping",
+        "offshore cpa staffing",
+        "finance and accounting outsourcing",
+        "accounts payable outsourcing",
+        "payroll outsourcing",
+        "outsourced controller",
+        "tax preparation outsourcing",
+        "debt collection outsourcing",
+        "quickbooks virtual assistant",
+    ],
+    "Tech, IT & AI Staffing": [
+        "nearshore software developers",
+        "offshore software developers",
+        "it staff augmentation",
+        "ai staffing",
+        "python developers outsourcing",
+        "servicenow staffing",
+        "help desk outsourcing",
+        "qa testing outsourcing",
+        "data engineering outsourcing",
+        "machine learning engineers offshore",
+    ],
+    "Customer Experience (CX) & VAs": [
+        "virtual assistant outsourcing",
+        "customer support outsourcing",
+        "call center outsourcing",
+        "technical support outsourcing",
+        "customer success outsourcing",
+        "executive assistant outsourcing",
+        "zendesk staffing",
+        "omnichannel support outsourcing",
+    ],
+    "Insurance, Real Estate, Legal & Eng.": [
+        "insurance outsourcing",
+        "insurance claims outsourcing",
+        "mortgage processing outsourcing",
+        "title and escrow outsourcing",
+        "property management virtual assistant",
+        "paralegal outsourcing",
+        "legal support outsourcing",
+        "engineering outsourcing",
+        "cad drafting outsourcing",
+        "construction estimating outsourcing",
+        "ecommerce outsourcing",
+        "digital marketing outsourcing",
+        "hr outsourcing",
+    ],
+    "Offshore & Nearshore Locations": [
+        "outsource to philippines",
+        "outsource to colombia",
+        "outsource to mexico",
+        "outsource to india",
+        "latam nearshore staffing",
+        "offshore staffing philippines",
+        "nearshore outsourcing latin america",
+    ],
+    "Competitor Brands (Share of Search)": [
+        "connext global",
+        "emapta",
+        "cloudstaff",
+        "microsourcing",
+        "solvo global",
+        "taskus",
+        "toa global",
+        "bairesdev",
+        "lean solutions group",
+        "op360",
+        "hire with near",
+        "outsourced philippines",
+    ],
+}
+
+GOOGLE_TRENDS_PRESET_PACKS = {
+    "Core Connext Verticals (5)": [
+        "medical billing outsourcing",
+        "offshore accounting",
+        "virtual assistant outsourcing",
+        "nearshore software developers",
+        "bpo outsourcing",
+    ],
+    "Healthcare & RCM Demand": [
+        "medical billing outsourcing",
+        "medical coding outsourcing",
+        "prior authorization outsourcing",
+        "dental billing outsourcing",
+        "virtual medical assistant",
+    ],
+    "Finance, Accounting & CPA": [
+        "offshore accounting",
+        "outsourced bookkeeping",
+        "payroll outsourcing",
+        "accounts payable outsourcing",
+        "tax preparation outsourcing",
+    ],
+    "Tech, IT & AI Staffing": [
+        "nearshore software developers",
+        "it staff augmentation",
+        "ai staffing",
+        "help desk outsourcing",
+        "qa testing outsourcing",
+    ],
+    "CX & Virtual Assistants": [
+        "virtual assistant outsourcing",
+        "customer support outsourcing",
+        "call center outsourcing",
+        "technical support outsourcing",
+        "executive assistant outsourcing",
+    ],
+    "Offshore vs Nearshore Locations": [
+        "outsource to philippines",
+        "outsource to colombia",
+        "outsource to mexico",
+        "outsource to india",
+        "latam nearshore staffing",
+    ],
+    "Delivery Models (BPO vs Staff Aug vs EOR)": [
+        "bpo outsourcing",
+        "offshore staffing",
+        "nearshore staffing",
+        "staff augmentation",
+        "employer of record",
+    ],
+    "Insurance, Real Estate & Legal BPO": [
+        "insurance outsourcing",
+        "mortgage processing outsourcing",
+        "title and escrow outsourcing",
+        "paralegal outsourcing",
+        "engineering outsourcing",
+    ],
+    "Competitor Share of Search (Connext vs Rivals)": [
+        "connext global",
+        "emapta",
+        "cloudstaff",
+        "microsourcing",
+        "solvo global",
+    ],
+    "Top 5 Surging Topics From Live GSC": [],
 }
 
 # --- PAGE CONFIGURATION ---
@@ -645,9 +813,9 @@ def build_overview_insights(vdf: pd.DataFrame, f_decay: pd.DataFrame, raw_df: pd
             "action": "Optimize Title/H1, add FAQ schema & internal blog links to enter Top 3",
         })
 
-    # Non-Branded Acquisition Share (matches 7d or 30d window)
-    _nb_days = min(30, len(all_cal_dates)) if _use_30d else 7
-    if not raw_df.empty and len(all_cal_dates) >= 7:
+    # Non-Branded Acquisition Share (matches 7d or 30d window, safe for short custom periods)
+    _nb_days = min(30, len(all_cal_dates)) if _use_30d else min(7, len(all_cal_dates))
+    if not raw_df.empty and len(all_cal_dates) >= 1 and _nb_days >= 1:
         wk_slice = raw_df[raw_df["date"].isin(all_cal_dates[-_nb_days:])]
         nb_imp = int(wk_slice[~wk_slice["is_branded"]]["impressions"].sum())
         tot_imp = max(int(wk_slice["impressions"].sum()), 1)
@@ -3485,14 +3653,28 @@ def run_on_demand_us_ads_transparency_scan(
     return t_df, p_df, f"Completed US Google Ads Transparency scan ({credits_used} SerpApi credits used • cached 7 days • {ts_str})"
 
 
+def _is_trends_rising_relevant(rq_clean: str, strict_b2b: bool = True) -> bool:
+    if not rq_clean:
+        return False
+    if STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(rq_clean):
+        return False
+    if is_relevant_to_connext(rq_clean, strict=strict_b2b):
+        return True
+    # Preserve tracked brand / competitor searches when running Brand Share of Search comparisons
+    if "connext" in rq_clean or any(re.search(pat, rq_clean, re.I) for _, _, pat in COMPETITORS_REGISTRY):
+        return True
+    return False
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def fetch_free_google_trends_b2b(seed_queries: tuple[str, ...], geo: str = "US", timeframe: str = "today 1-m", strict_b2b: bool = True):
     interest_rows, rising_rows, notes = [], [], []
+    geo_param = "" if geo == "Worldwide" else geo
     if HAS_TRENDSPY and seed_queries:
         try:
             tr = TrendsPyClient()
             batch_kws = list(seed_queries[:5])
-            iot_df = tr.interest_over_time(batch_kws, geo=geo, timeframe=timeframe)
+            iot_df = tr.interest_over_time(batch_kws, geo=geo_param, timeframe=timeframe)
             if iot_df is not None and not iot_df.empty:
                 iot_reset = iot_df.reset_index()
                 date_col = iot_reset.columns[0]
@@ -3500,45 +3682,57 @@ def fetch_free_google_trends_b2b(seed_queries: tuple[str, ...], geo: str = "US",
                     if kw in iot_reset.columns:
                         for _, r in iot_reset.iterrows():
                             interest_rows.append({"date": pd.to_datetime(r[date_col]), "keyword": kw, "interest_score": int(r[kw])})
-                notes.append("Relative Interest loaded via free Google Trends")
+                notes.append("Relative Interest loaded via free Google Trends ($0 • cached 24h)")
             for kw in batch_kws[:3]:
                 try:
-                    rq_dict = tr.related_queries(kw, geo=geo, timeframe=timeframe)
+                    rq_dict = tr.related_queries(kw, geo=geo_param, timeframe=timeframe)
                     if isinstance(rq_dict, dict):
                         rising_df = rq_dict.get("rising")
                         if isinstance(rising_df, pd.DataFrame) and not rising_df.empty:
                             q_c = "query" if "query" in rising_df.columns else rising_df.columns[0]
                             v_c = "value" if "value" in rising_df.columns else rising_df.columns[-1]
-                            for _, rr in rising_df.head(10).iterrows():
+                            for _, rr in rising_df.head(12).iterrows():
                                 rq_clean = str(rr[q_c]).lower().strip()
-                                if rq_clean and not (STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(rq_clean)) and is_relevant_to_connext(rq_clean, strict=strict_b2b):
+                                if _is_trends_rising_relevant(rq_clean, strict_b2b=strict_b2b):
                                     rising_rows.append({"Seed Topic": kw, "Rising B2B Query": rq_clean, "Surge": str(rr[v_c])})
                 except Exception:
                     continue
         except Exception:
-            notes.append("Google Trends chart rate-limited on cloud IP — B2B Industry Feed below remains active.")
+            notes.append("Free Google Trends was rate-limited on this cloud IP ($0 spent) — use 'Open Live in Google Trends ↗' or switch to SerpApi 1-Credit Chart mode.")
+    elif not HAS_TRENDSPY:
+        notes.append("Free Trends client unavailable ($0 spent) — use 'Open Live in Google Trends ↗' or switch to SerpApi 1-Credit Chart mode.")
     return pd.DataFrame(interest_rows), (pd.DataFrame(rising_rows).drop_duplicates(subset=["Rising B2B Query"]).reset_index(drop=True) if rising_rows else pd.DataFrame()), notes
 
 
 @st.cache_data(ttl=604800, show_spinner=False)
-def fetch_serpapi_google_trends_b2b(api_key: str, seed_queries: tuple[str, ...], geo: str = "US", timeframe: str = "today 1-m", strict_b2b: bool = True):
-    """Reliable SerpApi Google Trends fallback (1 credit for 5-topic TIMESERIES + 1 credit for lead RELATED_QUERIES, cached 7 days)."""
+def fetch_serpapi_google_trends_b2b(
+    api_key: str,
+    seed_queries: tuple[str, ...],
+    geo: str = "US",
+    timeframe: str = "today 1-m",
+    strict_b2b: bool = True,
+    include_rising: bool = False,
+    rising_focus_kw: str = "",
+):
+    """Credit-safe SerpApi Google Trends fetcher: 1 credit for 5-topic TIMESERIES (+ optional 1 credit for RELATED_QUERIES on chosen focus topic), cached 7 days."""
     interest_rows, rising_rows, notes = [], [], []
     if not api_key or not seed_queries:
         return pd.DataFrame(), pd.DataFrame(), notes
     batch_kws = list(seed_queries[:5])
+    geo_param = "" if geo == "Worldwide" else geo
+    credits_spent = 0
     try:
-        ts_data = _serpapi_get(
-            {
-                "engine": "google_trends",
-                "q": ",".join(batch_kws),
-                "geo": geo,
-                "date": timeframe,
-                "data_type": "TIMESERIES",
-                "hl": "en",
-            },
-            api_key,
-        )
+        ts_params = {
+            "engine": "google_trends",
+            "q": ",".join(batch_kws),
+            "date": timeframe,
+            "data_type": "TIMESERIES",
+            "hl": "en",
+        }
+        if geo_param:
+            ts_params["geo"] = geo_param
+        ts_data = _serpapi_get(ts_params, api_key)
+        credits_spent += 1
         if "error" in ts_data:
             notes.append(f"SerpApi Google Trends error: {ts_data['error']}")
         else:
@@ -3556,38 +3750,126 @@ def fetch_serpapi_google_trends_b2b(api_key: str, seed_queries: tuple[str, ...],
                     score = int(v.get("extracted_value") or 0)
                     if kw_name:
                         interest_rows.append({"date": dt_val, "keyword": kw_name, "interest_score": score})
-            if interest_rows:
-                notes.append("Relative Interest loaded via SerpApi Google Trends (cached 7 days)")
     except Exception as exc:
         notes.append(f"SerpApi Google Trends error: {exc}")
 
-    try:
-        rq_data = _serpapi_get(
-            {
+    if include_rising:
+        focus_kw = rising_focus_kw.strip().lower() if (rising_focus_kw and rising_focus_kw.strip().lower() in [k.lower() for k in batch_kws]) else batch_kws[0]
+        try:
+            rq_params = {
                 "engine": "google_trends",
-                "q": batch_kws[0],
-                "geo": geo,
+                "q": focus_kw,
                 "date": timeframe,
                 "data_type": "RELATED_QUERIES",
                 "hl": "en",
-            },
-            api_key,
-        )
-        rising_list = (rq_data.get("related_queries") or {}).get("rising") or []
-        for item in rising_list[:15]:
-            rq_clean = str(item.get("query") or "").lower().strip()
-            if rq_clean and not (STRICT_NON_INDUSTRY_REGEX.search(rq_clean) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(rq_clean)) and is_relevant_to_connext(rq_clean, strict=strict_b2b):
-                rising_rows.append({
-                    "Seed Topic": batch_kws[0],
-                    "Rising B2B Query": rq_clean,
-                    "Surge": str(item.get("value") or "Rising"),
-                })
-    except Exception:
-        pass
+            }
+            if geo_param:
+                rq_params["geo"] = geo_param
+            rq_data = _serpapi_get(rq_params, api_key)
+            credits_spent += 1
+            rising_list = (rq_data.get("related_queries") or {}).get("rising") or []
+            for item in rising_list[:18]:
+                rq_clean = str(item.get("query") or "").lower().strip()
+                if _is_trends_rising_relevant(rq_clean, strict_b2b=strict_b2b):
+                    rising_rows.append({
+                        "Seed Topic": focus_kw,
+                        "Rising B2B Query": rq_clean,
+                        "Surge": str(item.get("value") or "Rising"),
+                    })
+        except Exception:
+            pass
+
+    if interest_rows:
+        notes.append(f"Loaded via SerpApi Google Trends ({credits_spent} credit{'s' if credits_spent != 1 else ''} • cached 7 days)")
 
     iot_df = pd.DataFrame(interest_rows)
     ris_df = pd.DataFrame(rising_rows).drop_duplicates(subset=["Rising B2B Query"]).reset_index(drop=True) if rising_rows else pd.DataFrame()
     return iot_df, ris_df, notes
+
+
+def build_google_trends_scorecard(
+    iot_df: pd.DataFrame,
+    live_set: set[str],
+    live_df: pd.DataFrame,
+    live_vec: TfidfVectorizer,
+    live_mat,
+    raw_b2b_df: pd.DataFrame,
+) -> pd.DataFrame:
+    """Computes Demand Share, 2nd-Half vs 1st-Half Momentum %, Peak Date, and live Connext GSC + Sitemap readiness per compared Google Trends topic."""
+    if iot_df is None or iot_df.empty:
+        return pd.DataFrame()
+
+    # Cross-reference Connext GSC strictly within the active Global Date Picker window
+    gsc_30 = raw_b2b_df.copy() if (raw_b2b_df is not None and not raw_b2b_df.empty) else pd.DataFrame()
+
+    rows = []
+    tot_avg_sum = 0.0
+    for kw, grp in iot_df.groupby("keyword"):
+        g = grp.sort_values("date").reset_index(drop=True)
+        vals = g["interest_score"].astype(float).values
+        avg_sc = round(float(np.mean(vals)), 1) if len(vals) else 0.0
+        tot_avg_sum += avg_sc
+        latest_sc = int(vals[-1]) if len(vals) else 0
+        peak_idx = int(np.argmax(vals)) if len(vals) else 0
+        peak_sc = int(vals[peak_idx]) if len(vals) else 0
+        peak_dt = pd.Timestamp(g.loc[peak_idx, "date"]).strftime("%b %d, %Y") if len(g) else "—"
+
+        if len(vals) >= 4:
+            mid = len(vals) // 2
+            first_half = float(np.mean(vals[:mid]))
+            second_half = float(np.mean(vals[mid:]))
+            mom_pct = int(round(((second_half - first_half) / max(first_half, 1.0)) * 100)) if first_half > 0 else (100 if second_half > 0 else 0)
+        else:
+            mom_pct = 0
+
+        vert = classify_sector(str(kw))
+        is_rival_brand = any(re.search(pat, str(kw), re.I) for _, _, pat in COMPETITORS_REGISTRY)
+        if is_rival_brand:
+            cov_lbl = "Competitor Brand"
+            target_url = "https://connextglobal.com/our-differentiator"
+        elif "connext" in str(kw).lower():
+            cov_lbl = "Connext Brand"
+            target_url = "https://connextglobal.com/"
+        else:
+            chk = check_topic_against_sitemap(str(kw), "", vert, live_set, live_df, live_vec, live_mat)
+            cov_lbl = "Covered in Sitemap" if chk["already_exists_in_sitemap"] else "New Topic Gap"
+            target_url = chk["best_money_url"]
+
+        # Live Connext GSC 30d impressions & weighted rank matching this topic phrase
+        gsc_impr_30, gsc_rank_lbl = 0, "Not in GSC (30d)"
+        if not gsc_30.empty:
+            kw_low = str(kw).lower().strip()
+            toks = [t for t in re.findall(r"[a-z0-9]+", kw_low) if len(t) > 2]
+            m_mask = gsc_30["query"].str.contains(re.escape(kw_low), regex=True, na=False)
+            if not m_mask.any() and len(toks) >= 2:
+                # Require all core tokens present
+                m_mask = pd.Series(True, index=gsc_30.index)
+                for tk in toks[:3]:
+                    m_mask &= gsc_30["query"].str.contains(rf"{re.escape(tk)}", regex=True, na=False)
+            sub_g = gsc_30[m_mask]
+            if not sub_g.empty:
+                gsc_impr_30 = int(sub_g["impressions"].sum())
+                w_pos = float((sub_g["position"] * sub_g["impressions"]).sum() / max(gsc_impr_30, 1))
+                gsc_rank_lbl = human_rank_label(w_pos)
+
+        rows.append({
+            "Topic": str(kw),
+            "Vertical": vert,
+            "Avg Interest": avg_sc,
+            "Latest": latest_sc,
+            "Peak": peak_sc,
+            "Peak Date": peak_dt,
+            "_mom_num": mom_pct,
+            "Momentum": fmt_signed_pct(mom_pct),
+            "Connext GSC 30d Impr.": gsc_impr_30,
+            "Connext Google Rank": gsc_rank_lbl,
+            "Connext Status": cov_lbl,
+            "Target Connext Page": target_url,
+        })
+
+    sc_df = pd.DataFrame(rows).sort_values("Avg Interest", ascending=False).reset_index(drop=True)
+    sc_df["Demand Share (%)"] = ((sc_df["Avg Interest"] / max(tot_avg_sum, 1.0)) * 100).round(1)
+    return sc_df
 
 
 NEWS_SPAM_SOURCE_RE = re.compile(
@@ -3940,16 +4222,25 @@ def fetch_free_reddit_b2b_discussions(seed_topic: str, serpapi_key: str = "", ti
 # MEMORY-SAFE CLUSTERING, MUTUALLY EXCLUSIVE SURGE/DECAY & INTERNAL LINKING
 # ==============================================================================
 @st.cache_data(show_spinner=False)
-def cluster_queries(df: pd.DataFrame, distance_threshold: float) -> pd.DataFrame:
+def cluster_queries(
+    df: pd.DataFrame,
+    distance_threshold: float,
+    active_start: pd.Timestamp | None = None,
+    active_end: pd.Timestamp | None = None,
+) -> pd.DataFrame:
     non_brand = df[~df["is_branded"]].copy()
     if non_brand.empty:
         return non_brand
     non_brand["norm_page"] = non_brand["page"].apply(normalize_url)
     non_brand["path"] = non_brand["norm_page"].apply(url_to_path)
-    _max_dt = non_brand["date"].max()
-    _rec7_cut = _max_dt - pd.Timedelta(days=6)
-    _tot_q = non_brand.groupby("query", as_index=False).agg(total_impressions=("impressions", "sum"))
-    _rec7_q = non_brand[non_brand["date"] >= _rec7_cut].groupby("query", as_index=False).agg(recent_7d_impr=("impressions", "sum"))
+    _end_dt = pd.Timestamp(active_end).normalize() if active_end is not None else non_brand["date"].max()
+    _start_dt = pd.Timestamp(active_start).normalize() if active_start is not None else non_brand["date"].min()
+    _rec7_cut = max(_start_dt, _end_dt - pd.Timedelta(days=6))
+    _active_slice = non_brand[(non_brand["date"] >= _start_dt) & (non_brand["date"] <= _end_dt)]
+    if _active_slice.empty:
+        _active_slice = non_brand
+    _tot_q = _active_slice.groupby("query", as_index=False).agg(total_impressions=("impressions", "sum"))
+    _rec7_q = _active_slice[_active_slice["date"] >= _rec7_cut].groupby("query", as_index=False).agg(recent_7d_impr=("impressions", "sum"))
     _q_pool = _tot_q.merge(_rec7_q, on="query", how="left").fillna({"recent_7d_impr": 0})
     _top_recent_set = set(_q_pool.sort_values(["recent_7d_impr", "total_impressions"], ascending=False).head(1800)["query"].tolist())
     _top_total_set = set(_q_pool.sort_values("total_impressions", ascending=False).head(1500)["query"].tolist())
@@ -3999,21 +4290,51 @@ def analyze_trends_and_decay(
     min_norm_slope: float,
     min_lift: float,
     strict_b2b: bool = True,
+    active_start: pd.Timestamp | None = None,
+    active_end: pd.Timestamp | None = None,
 ):
-    """Uses 100% real GSC clicks, impressions, CTR (7d & 30d), and position—with calendar-complete windows and mutually exclusive Surge vs Decay."""
+    """Uses 100% real GSC clicks, impressions, CTR, and position strictly coinciding with [active_start, active_end] (even for short custom ranges)."""
     if non_brand_df.empty:
         return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DatetimeIndex([])
 
-    all_dates = pd.date_range(non_brand_df["date"].min(), non_brand_df["date"].max(), freq="D")
+    hist_min = non_brand_df["date"].min()
+    hist_max = non_brand_df["date"].max()
+    sel_start = max(hist_min, pd.Timestamp(active_start).normalize()) if active_start is not None else hist_min
+    sel_end = min(hist_max, pd.Timestamp(active_end).normalize()) if active_end is not None else hist_max
+    if sel_start > sel_end:
+        sel_start, sel_end = sel_end, sel_start
+
+    all_dates = pd.date_range(sel_start, sel_end, freq="D")
     n_days = len(all_dates)
-    if n_days < 14:
+    if n_days < 2:
         return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), all_dates
 
-    today_dates, week_dates = all_dates[-3:], all_dates[-7:]
-    prior_14_dates = all_dates[-21:-7] if n_days >= 21 else all_dates[:-7]
-    month_dates = all_dates[-min(30, n_days):]
-    month_comp = min(30, n_days // 2)
-    month_recent, month_prior = all_dates[-month_comp:], (all_dates[-(month_comp * 2):-month_comp] if n_days >= month_comp * 2 else all_dates[:-month_comp])
+    if n_days >= 14:
+        today_dates = all_dates[-3:]
+        week_dates = all_dates[-7:]
+        prior_14_dates = all_dates[-21:-7] if n_days >= 21 else all_dates[:-7]
+        month_dates = all_dates[-min(30, n_days):]
+        month_comp = min(30, n_days // 2)
+        month_recent = all_dates[-month_comp:]
+        month_prior = all_dates[-(month_comp * 2):-month_comp] if n_days >= month_comp * 2 else all_dates[:-month_comp]
+    else:
+        # Short specific period (2-13 days): keep displayed metrics & charts strictly inside [sel_start, sel_end],
+        # while pulling preceding history (up to 14d before sel_start) as the comparison baseline when available.
+        today_dates = all_dates[-min(3, n_days):]
+        week_dates = all_dates
+        if hist_min < sel_start:
+            pre_end = sel_start - pd.Timedelta(days=1)
+            pre_start = max(hist_min, sel_start - pd.Timedelta(days=14))
+            prior_14_dates = pd.date_range(pre_start, pre_end, freq="D")
+        else:
+            mid_pt = max(1, n_days // 2)
+            prior_14_dates = all_dates[:mid_pt]
+            week_dates = all_dates[mid_pt:] if n_days >= 4 else all_dates
+        month_dates = all_dates
+        month_recent = week_dates
+        month_prior = prior_14_dates
+
+    calc_dates = pd.date_range(min(all_dates[0], prior_14_dates[0], month_prior[0]), all_dates[-1], freq="D")
 
     df = non_brand_df.copy()
     if "clicks" not in df.columns:
@@ -4071,7 +4392,7 @@ def analyze_trends_and_decay(
         if strict_b2b and not is_relevant_to_connext(topic, strict=True):
             continue
 
-        series = group.set_index("date")["impressions"].reindex(all_dates, fill_value=0)
+        series = group.set_index("date")["impressions"].reindex(calc_dates, fill_value=0)
         arr_today, arr_week, arr_prior14 = series.loc[today_dates].values, series.loc[week_dates].values, series.loc[prior_14_dates].values
         arr_m_rec, arr_m_base = series.loc[month_recent].values, series.loc[month_prior].values
 
@@ -4098,23 +4419,26 @@ def analyze_trends_and_decay(
         drop_pct_7d = round((lift_week - 1.0) * 100, 1)
 
         # Weekend-safe 3-day spike check (avoids dropping valid spikes when the latest day is Sat/Sun)
+        _t_tail_max = max(arr_today[-1], arr_today[-2]) if len(arr_today) >= 2 else arr_today[-1]
         is_today = bool(
             m_today >= min_daily_imp
             and lift_today >= (min_lift + 0.15)
-            and (arr_today[-1] >= arr_today[0] or max(arr_today[-1], arr_today[-2]) > m_prior)
+            and (arr_today[-1] >= arr_today[0] or _t_tail_max > m_prior)
         )
-        up_days = int(np.sum(np.diff(arr_week) > 0))
+        up_days = int(np.sum(np.diff(arr_week) > 0)) if len(arr_week) >= 2 else 0
         norm_slope_w = float(np.polyfit(np.arange(len(arr_week)), arr_week, 1)[0]) / max(m_week, 1.0) if len(arr_week) >= 2 else 0.0
-        # Weekend-safe & step-change-safe weekly surge: catches both rising intra-week ramps AND sustained multi-day breakouts (immune to 1-day flukes)
+        # Weekend-safe & step-change-safe weekly surge: scales cleanly if user picks a short custom window (<7d)
         days_above_base_w = int(np.sum(arr_week >= (m_prior * min_lift)))
+        _eff_up_req = min(min_up_days, max(1, len(arr_week) - 1))
+        _eff_above_req = min(max(4, min_up_days), max(2, len(arr_week) - 1)) if len(arr_week) >= 3 else max(1, len(arr_week))
         sustained_week_breakout = bool(
-            days_above_base_w >= max(4, min_up_days)
+            days_above_base_w >= _eff_above_req
             and float(np.median(arr_week)) >= (m_prior * min_lift)
         )
         is_week = bool(
             m_week >= min_daily_imp
             and lift_week >= min_lift
-            and ((up_days >= min_up_days and norm_slope_w >= min_norm_slope) or sustained_week_breakout)
+            and ((up_days >= _eff_up_req and norm_slope_w >= min_norm_slope) or sustained_week_breakout)
         )
         lift_month = m_mrec / m_mbase
         norm_slope_m = float(np.polyfit(np.arange(len(arr_m_rec)), arr_m_rec, 1)[0]) / max(m_mrec, 1.0) if len(arr_m_rec) >= 2 else 0.0
@@ -4277,7 +4601,7 @@ def analyze_trends_and_decay(
     q_merged["clicks_30d"] = q_merged["clicks_30d"].astype(int)
     q_merged["imp_30d"] = q_merged["imp_30d"].astype(int)
     q_merged["real_ctr_30d_%"] = ((q_merged["clicks_30d"] / np.maximum(q_merged["imp_30d"], 1)) * 100).round(2)
-    q_merged["daily_7d"] = (q_merged["imp_7d"] / 7.0).round(1)
+    q_merged["daily_7d"] = (q_merged["imp_7d"] / max(len(week_dates), 1)).round(1)
     q_merged["query_growth_pct"] = (((q_merged["daily_7d"] / np.maximum(q_merged["imp_base14"] / max(len(prior_14_dates), 1), 0.5)) - 1.0) * 100).round(0).astype(int)
     q_merged["connext_org_pos"] = (q_merged["weighted_pos"] / np.maximum(q_merged["imp_7d"], 1)).round(1)
     q_merged["sector"] = q_merged.apply(lambda r: classify_sector(f"{r['query']} {r['top_page']}"), axis=1)
@@ -4288,7 +4612,8 @@ def analyze_trends_and_decay(
     pages_merged = pages_agg[pages_agg["topic"].isin(trends_df["topic"])].copy()
     tot_map = trends_df.set_index("topic")["impressions_7d"].to_dict()
     pages_merged["topic_imp_share_%"] = ((pages_merged["page_imp_7d"] / pages_merged["topic"].map(tot_map).replace(0, 1)) * 100).round(1)
-    return trends_df, decay_df, daily_topic, q_merged, pages_merged, all_dates
+    daily_topic_scoped = daily_topic[(daily_topic["date"] >= all_dates[0]) & (daily_topic["date"] <= all_dates[-1])].copy()
+    return trends_df, decay_df, daily_topic_scoped, q_merged, pages_merged, all_dates
 
 
 
@@ -6003,7 +6328,7 @@ with st.sidebar.expander("Data Source & Live Sync", icon=":material/cloud_sync:"
         if has_secrets:
             site_url = st.secrets["gsc_config"].get("site_url", DEFAULT_SITE_URL)
             brand_regex = st.secrets["gsc_config"].get("brand_regex", DEFAULT_BRAND_REGEX)
-            lookback = st.slider("GSC History Window (Days)", 30, 90, 45, key="sb_lookback", help="Controls how many complete days of Google Search Console history are synced (30–90d). Expanding to 60–90d enables true 30d vs. prior-30d comparisons.")
+            lookback = st.slider("GSC History Window (Days)", 30, 180, 45, key="sb_lookback", help="Controls how many complete days of Google Search Console history are synced (30–180d) and available in the Global Date Picker.")
             if st.button("Force Refresh Live GSC", icon=":material/refresh:", type="primary", key="btn_force_gsc"):
                 fetch_gsc_api_raw.clear()
                 fetch_live_sitemap_paths.clear()
@@ -6015,7 +6340,7 @@ with st.sidebar.expander("Data Source & Live Sync", icon=":material/cloud_sync:"
         else:
             uploaded_json = st.file_uploader("Service Account JSON", type=["json"], key="sb_sa_json")
             site_url = st.text_input("GSC Property", value=DEFAULT_SITE_URL, key="sb_site_url")
-            lookback = st.slider("GSC History Window (Days)", 30, 90, 45, key="sb_lookback_no_sec")
+            lookback = st.slider("GSC History Window (Days)", 30, 180, 45, key="sb_lookback_no_sec")
     else:
         uploaded_csv = st.file_uploader("Upload GSC Web CSV / ZIP", type=["csv", "zip"], key="sb_gsc_csv")
 
@@ -6134,40 +6459,36 @@ else:
                 st.sidebar.error(str(err))
 
 _mem_filt_sig = (_gsc_src_sig, brand_regex, custom_negatives, bool(exclude_local_ph), bool(strict_b2b_filter), bool(exclude_glossary))
-if _pc.get("filt_sig") == _mem_filt_sig and "raw_df" in _pc:
-    raw_df, harvested_neg_df = _pc["raw_df"], _pc["harvested_neg_df"]
+if _pc.get("filt_sig") == _mem_filt_sig and "raw_df_full" in _pc:
+    raw_df_full, harvested_neg_full_df = _pc["raw_df_full"], _pc["harvested_neg_full_df"]
 else:
-    raw_df, harvested_neg_df = apply_gsc_memory_filters(
+    raw_df_full, harvested_neg_full_df = apply_gsc_memory_filters(
         unfiltered_gsc_df, brand_regex, custom_negatives, exclude_local_ph, strict_b2b_filter, exclude_glossary
     )
     _pc["filt_sig"] = _mem_filt_sig
-    _pc["raw_df"] = raw_df
-    _pc["harvested_neg_df"] = harvested_neg_df
+    _pc["raw_df_full"] = raw_df_full
+    _pc["harvested_neg_full_df"] = harvested_neg_full_df
 
-# ==============================================================================
-# COMPACT SITE EXPLORER TOP TARGET BAR (AHREFS / SEMRUSH STYLE)
-# ==============================================================================
-_gsc_cal_days = int((raw_df["date"].max() - raw_df["date"].min()).days + 1) if not raw_df.empty else 0
-_gsc_win_lbl = (
-    f"{raw_df['date'].min().strftime('%b %d')} – {raw_df['date'].max().strftime('%b %d, %Y')} ({_gsc_cal_days}d)"
-    if not raw_df.empty
-    else "Not Synced"
-)
-_conn_pills = [
-    '<span class="cnxt-chip cnxt-chip-ok">GSC Live</span>' if not raw_df.empty else '<span class="cnxt-chip cnxt-chip-warn">GSC Pending</span>',
-    '<span class="cnxt-chip cnxt-chip-ai">Gemini AI</span>' if gemini_secret_key else '<span class="cnxt-chip">Gemini Off</span>',
-]
-if has_serpapi_secret:
-    _conn_pills.append('<span class="cnxt-chip cnxt-chip-blue">SerpApi Ready</span>')
-if has_bing_secret:
-    _conn_pills.append('<span class="cnxt-chip cnxt-chip-blue">Bing WMT</span>')
+# Reserve topbar slot so it displays the exact active Global Date Picker window on the same render
+_topbar_slot = st.empty()
 
-st.markdown(
-    f"""<div class="cnxt-topbar">
+def _render_site_topbar(win_lbl: str, is_custom_win: bool = False):
+    _conn_pills = [
+        '<span class="cnxt-chip cnxt-chip-ok">GSC Live</span>' if not raw_df_full.empty else '<span class="cnxt-chip cnxt-chip-warn">GSC Pending</span>',
+        '<span class="cnxt-chip cnxt-chip-ai">Gemini AI</span>' if gemini_secret_key else '<span class="cnxt-chip">Gemini Off</span>',
+    ]
+    if is_custom_win:
+        _conn_pills.insert(0, '<span class="cnxt-chip cnxt-chip-warn">Custom Period Active</span>')
+    if has_serpapi_secret:
+        _conn_pills.append('<span class="cnxt-chip cnxt-chip-blue">SerpApi Ready</span>')
+    if has_bing_secret:
+        _conn_pills.append('<span class="cnxt-chip cnxt-chip-blue">Bing WMT</span>')
+    _topbar_slot.markdown(
+        f"""<div class="cnxt-topbar">
 <div class="cnxt-topbar-left">
   <span class="cnxt-domain-pill"><span class="cnxt-live-dot"></span>{svg_icon('globe', size=14, color='#005AAC')}connextglobal.com</span>
   <div class="cnxt-topbar-meta">
-    <span><strong>Window:</strong> {html.escape(_gsc_win_lbl)}</span>
+    <span><strong>Active Period:</strong> {html.escape(win_lbl)}</span>
     <span>•</span>
     <span><strong>Index:</strong> {html.escape(sitemap_source_label)}</span>
     <span>•</span>
@@ -6176,38 +6497,185 @@ st.markdown(
 </div>
 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">{"".join(_conn_pills)}</div>
 </div>""",
-    unsafe_allow_html=True,
-)
+        unsafe_allow_html=True,
+    )
 
 if unfiltered_gsc_df.empty:
+    _render_site_topbar("Not Synced")
     _render_sidebar_nav()
     st.info("Open **Data Source & Live Sync** in the left sidebar to connect Google Search Console or upload a GSC CSV.")
     st.stop()
 
-if raw_df.empty:
+if raw_df_full.empty:
+    _render_site_topbar("Filtered Out")
     _render_sidebar_nav()
     st.warning("GSC data loaded successfully, but your current sidebar exclusions filtered out every row. Open **B2B Scope & Noise Filters** in the sidebar to relax exclusions.")
     st.stop()
 
-if (raw_df["date"].max() - raw_df["date"].min()).days + 1 < 14:
+# ==============================================================================
+# GLOBAL DATE PICKER (SYNCS ALL TRENDS, DECAY, AI QUERIES, PAGE 1 HUBS & GOOGLE TRENDS)
+# ==============================================================================
+_sync_min_d = raw_df_full["date"].min().date()
+_sync_max_d = raw_df_full["date"].max().date()
+_sync_total_days = int((_sync_max_d - _sync_min_d).days) + 1
+
+def _compute_global_preset_bounds(preset_name: str, min_d, max_d):
+    if preset_name == "Last 7 Days":
+        return max(min_d, max_d - timedelta(days=6)), max_d
+    if preset_name == "Last 14 Days":
+        return max(min_d, max_d - timedelta(days=13)), max_d
+    if preset_name == "Last 30 Days":
+        return max(min_d, max_d - timedelta(days=29)), max_d
+    if preset_name == "This Month (MTD)":
+        mtd_start = max_d.replace(day=1)
+        return max(min_d, mtd_start), max_d
+    if preset_name == "Previous Month":
+        first_curr = max_d.replace(day=1)
+        prev_end = first_curr - timedelta(days=1)
+        prev_start = prev_end.replace(day=1)
+        if prev_end < min_d:
+            return min_d, max_d
+        return max(min_d, prev_start), min(max_d, prev_end)
+    return min_d, max_d
+
+_GLOBAL_DT_PRESETS = [
+    "Full Synced Window",
+    "Last 7 Days",
+    "Last 14 Days",
+    "Last 30 Days",
+    "This Month (MTD)",
+    "Previous Month",
+    "Custom Date Range",
+]
+
+if "global_dt_preset" not in st.session_state or st.session_state["global_dt_preset"] not in _GLOBAL_DT_PRESETS:
+    st.session_state["global_dt_preset"] = "Full Synced Window"
+if st.session_state.get("_global_dt_bounds_sig") != (_sync_min_d, _sync_max_d):
+    st.session_state["_global_dt_bounds_sig"] = (_sync_min_d, _sync_max_d)
+    if st.session_state["global_dt_preset"] != "Custom Date Range":
+        _ps, _pe = _compute_global_preset_bounds(st.session_state["global_dt_preset"], _sync_min_d, _sync_max_d)
+        st.session_state["global_dt_start"] = _ps
+        st.session_state["global_dt_end"] = _pe
+    else:
+        st.session_state["global_dt_start"] = min(max(st.session_state.get("global_dt_start", _sync_min_d), _sync_min_d), _sync_max_d)
+        st.session_state["global_dt_end"] = min(max(st.session_state.get("global_dt_end", _sync_max_d), _sync_min_d), _sync_max_d)
+
+if "global_dt_start" not in st.session_state:
+    st.session_state["global_dt_start"] = _sync_min_d
+if "global_dt_end" not in st.session_state:
+    st.session_state["global_dt_end"] = _sync_max_d
+
+def _on_global_preset_change():
+    _p_lbl = st.session_state.get("global_dt_preset", "Full Synced Window")
+    if _p_lbl != "Custom Date Range":
+        _ps, _pe = _compute_global_preset_bounds(_p_lbl, _sync_min_d, _sync_max_d)
+        st.session_state["global_dt_start"] = _ps
+        st.session_state["global_dt_end"] = _pe
+
+def _on_global_date_manual_change():
+    st.session_state["global_dt_preset"] = "Custom Date Range"
+
+def _reset_global_date_full():
+    st.session_state["global_dt_preset"] = "Full Synced Window"
+    st.session_state["global_dt_start"] = _sync_min_d
+    st.session_state["global_dt_end"] = _sync_max_d
+
+with st.container(border=True):
+    _gd1, _gd2, _gd3, _gd4 = st.columns([1.45, 1.0, 1.0, 0.78])
+    _gd1.selectbox(
+        "Global Date Period (Syncs Trends & All Modules)",
+        _GLOBAL_DT_PRESETS,
+        key="global_dt_preset",
+        on_change=_on_global_preset_change,
+        help="Choose a specific period or edit Start/End dates. All surging trends, decay alerts, charts, AI queries, Page 1 link hubs, and Google Trends coincide with this exact window.",
+    )
+    _global_start_d = _gd2.date_input(
+        "Start Date",
+        min_value=_sync_min_d,
+        max_value=_sync_max_d,
+        key="global_dt_start",
+        on_change=_on_global_date_manual_change,
+    )
+    _global_end_d = _gd3.date_input(
+        "End Date",
+        min_value=_sync_min_d,
+        max_value=_sync_max_d,
+        key="global_dt_end",
+        on_change=_on_global_date_manual_change,
+    )
+    with _gd4:
+        st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+        st.button(
+            "Full Window",
+            icon=":material/date_range:",
+            on_click=_reset_global_date_full,
+            key="btn_reset_global_dt",
+            width="stretch",
+            disabled=(_global_start_d == _sync_min_d and _global_end_d == _sync_max_d),
+        )
+
+if _global_start_d > _global_end_d:
+    _global_start_d, _global_end_d = _global_end_d, _global_start_d
+    st.caption("Start Date was after End Date — automatically swapped to a valid period.")
+
+_g_start_ts = pd.Timestamp(_global_start_d).normalize()
+_g_end_ts = pd.Timestamp(_global_end_d).normalize()
+_global_span_days = int((_global_end_d - _global_start_d).days) + 1
+_is_custom_global_period = (_global_start_d != _sync_min_d) or (_global_end_d != _sync_max_d)
+_gsc_cal_days = _global_span_days
+_gsc_win_lbl = f"{_global_start_d.strftime('%b %d')} – {_global_end_d.strftime('%b %d, %Y')} ({_global_span_days}d)"
+_render_site_topbar(_gsc_win_lbl, is_custom_win=_is_custom_global_period)
+
+if _is_custom_global_period:
+    st.caption(
+        f"Global period active: **{_gsc_win_lbl}** (from **{_sync_min_d.strftime('%b %d')} – {_sync_max_d.strftime('%b %d, %Y')}** synced GSC history; "
+        "widen **Sidebar → Data Source → GSC History Window** up to 180d for older periods)."
+    )
+
+_date_slice_sig = (_mem_filt_sig, str(_global_start_d), str(_global_end_d))
+if _pc.get("date_slice_sig") == _date_slice_sig and "raw_df_sliced" in _pc:
+    raw_df, raw_df_upto_end, harvested_neg_df = _pc["raw_df_sliced"]
+else:
+    raw_df = raw_df_full[(raw_df_full["date"] >= _g_start_ts) & (raw_df_full["date"] <= _g_end_ts)].copy()
+    raw_df_upto_end = raw_df_full[raw_df_full["date"] <= _g_end_ts].copy()
+    if _is_custom_global_period:
+        _unf_period = unfiltered_gsc_df[(unfiltered_gsc_df["date"] >= _g_start_ts) & (unfiltered_gsc_df["date"] <= _g_end_ts)]
+        _, harvested_neg_df = apply_gsc_memory_filters(
+            _unf_period, brand_regex, custom_negatives, exclude_local_ph, strict_b2b_filter, exclude_glossary
+        )
+    else:
+        harvested_neg_df = harvested_neg_full_df
+    _pc["date_slice_sig"] = _date_slice_sig
+    _pc["raw_df_sliced"] = (raw_df, raw_df_upto_end, harvested_neg_df)
+
+if raw_df.empty:
     _render_sidebar_nav()
-    st.warning("At least 14 calendar days of GSC data are required to compare recent 7-day trends against the prior baseline.")
+    st.warning(f"No B2B GSC data exists inside **{_gsc_win_lbl}**. Click **Full Window** above or pick a different date range.")
     st.stop()
 
-_trend_pipe_sig = (_mem_filt_sig, sitemap_source_label, int(min_daily_imp), int(min_up_days), int(min_slope_pct), float(min_lift), float(cluster_dist), bool(strict_b2b_filter))
+if _global_span_days < 3:
+    _render_sidebar_nav()
+    st.warning("Select at least **3 calendar days** in the Global Date Picker so trend velocity and surge comparisons can be computed.")
+    st.stop()
+
+_trend_pipe_sig = (_date_slice_sig, sitemap_source_label, int(min_daily_imp), int(min_up_days), int(min_slope_pct), float(min_lift), float(cluster_dist), bool(strict_b2b_filter))
 if _pc.get("trend_sig") == _trend_pipe_sig and "trends_bundle" in _pc:
     clustered_df, trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates = _pc["trends_bundle"]
 else:
-    with st.spinner("Clustering B2B queries, scoring funnel intent & mapping verified Service Pages..."):
-        clustered_df = cluster_queries(raw_df, cluster_dist)
+    with st.spinner(f"Analyzing trends & verified Service Pages for {_gsc_win_lbl}..."):
+        # Pass raw_df_upto_end when custom period <14d so preceding baseline days remain available while all outputs strictly coincide with [_g_start_ts, _g_end_ts]
+        _cluster_src_df = raw_df_upto_end if _global_span_days < 14 else raw_df
+        clustered_df = cluster_queries(_cluster_src_df, cluster_dist, active_start=_g_start_ts, active_end=_g_end_ts)
         if clustered_df.empty:
             _render_sidebar_nav()
-            st.warning("Only branded Connext searches remained after sidebar filtering. Open **B2B Scope & Noise Filters** in the sidebar and relax exclusions.")
+            st.warning("Only branded Connext searches remained in this date period. Widen the Global Date Picker or relax sidebar exclusions.")
             st.stop()
         trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates = analyze_trends_and_decay(
             clustered_df, live_set, live_df, live_vec, live_mat,
             min_daily_imp, min_up_days, min_slope_pct / 100.0, min_lift,
             strict_b2b=strict_b2b_filter,
+            active_start=_g_start_ts,
+            active_end=_g_end_ts,
         )
     _pc["trend_sig"] = _trend_pipe_sig
     _pc["trends_bundle"] = (clustered_df, trends_df, decay_df, daily_topic_df, all_queries_df, pages_df, all_cal_dates)
@@ -6222,12 +6690,14 @@ def _reset_global_filters():
     st.session_state["gf_search"] = ""
 
 
-# Pre-load weekly AI queries (memoized) so AI-only verticals are also selectable in the global Vertical filter
-_ai7_sig = (_mem_filt_sig, sitemap_source_label, 7)
+# Pre-load weekly AI queries (memoized & strictly coinciding with active Global Date Picker)
+_ai_default_win = min(7, _global_span_days)
+_ai_src_df = raw_df_upto_end if _global_span_days <= 14 else raw_df
+_ai7_sig = (_date_slice_sig, sitemap_source_label, int(_ai_default_win))
 if _pc.get("ai7_sig") == _ai7_sig and "ai7_bundle" in _pc:
     ai_weekly_all_df, ai_weekly_meta = _pc["ai7_bundle"]
 else:
-    ai_weekly_all_df, ai_weekly_meta = analyze_ai_overview_and_new_queries(raw_df, tuple(sorted(live_set)), new_window_days=7)
+    ai_weekly_all_df, ai_weekly_meta = analyze_ai_overview_and_new_queries(_ai_src_df, tuple(sorted(live_set)), new_window_days=_ai_default_win)
     _pc["ai7_sig"] = _ai7_sig
     _pc["ai7_bundle"] = (ai_weekly_all_df, ai_weekly_meta)
 
@@ -6373,12 +6843,12 @@ if show_global_toolbar:
     elif f_trends.empty and active_module in ("overview", "content", "paid_ads"):
         st.info("No surging topics match your active global filters. Click **Reset Filters** above or switch workspace in the left rail.")
 
-# --- PAGE 1 INTERNAL LINK HUBS (ORGANIC POSITION #1-#10, MEMOIZED) ---
-_p1_sig = (_mem_filt_sig, sitemap_source_label, 30)
+# --- PAGE 1 INTERNAL LINK HUBS (ORGANIC POSITION #1-#10, STRICTLY INSIDE GLOBAL DATE PICKER) ---
+_p1_sig = (_date_slice_sig, sitemap_source_label, int(_global_span_days))
 if _pc.get("p1_sig") == _p1_sig and "page1_hubs_all_df" in _pc:
     page1_hubs_all_df = _pc["page1_hubs_all_df"]
 else:
-    page1_hubs_all_df = build_page1_internal_link_hubs(raw_df, live_set, lookback_days=30, max_pos=10.0, include_branded=False)
+    page1_hubs_all_df = build_page1_internal_link_hubs(raw_df, live_set, lookback_days=_global_span_days, max_pos=10.0, include_branded=False)
     _pc["p1_sig"] = _p1_sig
     _pc["page1_hubs_all_df"] = page1_hubs_all_df
 
@@ -6656,11 +7126,154 @@ if active_module == "overview":
             fig_l.update_layout(margin=dict(l=8, r=8, t=8, b=48), xaxis=dict(tickformat="%b %d"))
             st.plotly_chart(style_plotly_light(fig_l, height=245, legend_bottom=True, unified_hover=True), width="stretch")
 
-        # Row 4: Full Surging Topics Explorer Table
+        # Row 4: Full Surging Topics Explorer Table with Dedicated Multi-Facet Filters
         with st.container(border=True):
-            _ov_tbl_h1, _ov_tbl_h2 = st.columns([3.2, 1.15])
-            _ov_tbl_h1.markdown(f"#### :material/table_chart: All Surging Topics Explorer ({len(vdf)})")
-            _ov_export_df = vdf[[
+            def _reset_explorer_filters():
+                for _ek in ("exp_ms_surging", "exp_ms_funnel", "exp_ms_rank", "exp_ms_action", "exp_ms_vert", "exp_ms_prole"):
+                    st.session_state[_ek] = []
+                st.session_state["exp_sl_prio"] = 0
+                st.session_state["exp_in_q"] = ""
+
+            _exp_hdr_slot = st.empty()
+
+            # Explorer Filter Row 1: Surging In, Funnel Stage, Google Rank Tier, Next Step
+            _ex1, _ex2, _ex3, _ex4 = st.columns([1.2, 1.15, 1.25, 1.15])
+            _exp_surging_opts = [
+                "Today",
+                "Week",
+                "Month",
+                "Multi-Horizon (2+)",
+                "All 3 (Today | Week | Month)",
+            ]
+            _exp_sel_surging = _ex1.multiselect(
+                "Surging In:",
+                _exp_surging_opts,
+                placeholder="All horizons...",
+                key="exp_ms_surging",
+            )
+            _exp_funnel_opts = [f for f in ["BOFU — Ready to Buy", "MOFU — Evaluating", "TOFU — Awareness"] if f in set(vdf["funnel"].tolist())]
+            _exp_sel_funnel = _ex2.multiselect(
+                "Funnel Stage:",
+                _exp_funnel_opts,
+                placeholder="All funnel stages...",
+                key="exp_ms_funnel",
+            )
+            _exp_rank_opts = [
+                "Top 3 (#1–3)",
+                "Page 1 (#4–10)",
+                "Striking Distance (#4–15)",
+                "Page 2 (#11–20)",
+                "Page 3+ (#21+)",
+                "Not Ranking",
+            ]
+            _exp_sel_rank = _ex3.multiselect(
+                "Google Rank:",
+                _exp_rank_opts,
+                placeholder="All rank tiers...",
+                key="exp_ms_rank",
+            )
+            _exp_act_opts = sorted(vdf["team_action"].dropna().unique().tolist())
+            _exp_sel_act = _ex4.multiselect(
+                "Next Step:",
+                _exp_act_opts,
+                placeholder="All actions...",
+                key="exp_ms_action",
+            )
+
+            # Explorer Filter Row 2: Vertical, Ranking Page Type, Min Priority, Quick Search
+            _ex5, _ex6, _ex7, _ex8 = st.columns([1.25, 1.15, 1.0, 1.35])
+            _exp_vert_opts = sorted(vdf["sector"].dropna().unique().tolist())
+            _exp_sel_vert = _ex5.multiselect(
+                "Vertical:",
+                _exp_vert_opts,
+                placeholder="All verticals...",
+                key="exp_ms_vert",
+            )
+            _exp_prole_opts = sorted(vdf["primary_page_role"].dropna().unique().tolist())
+            _exp_sel_prole = _ex6.multiselect(
+                "Ranking Page Type:",
+                _exp_prole_opts,
+                placeholder="All page types...",
+                key="exp_ms_prole",
+            )
+            _exp_min_prio = _ex7.slider(
+                "Min Priority:",
+                0, 100, 0, step=5,
+                key="exp_sl_prio",
+            )
+            _exp_q_txt = _ex8.text_input(
+                "Search Explorer:",
+                placeholder="e.g., billing, philippines, -dental",
+                key="exp_in_q",
+            )
+
+            exp_vdf = vdf.copy()
+            if _exp_sel_surging:
+                _s_mask = pd.Series(False, index=exp_vdf.index)
+                _h_cnt = exp_vdf["is_today"].astype(int) + exp_vdf["is_week"].astype(int) + exp_vdf["is_month"].astype(int)
+                if "Today" in _exp_sel_surging:
+                    _s_mask |= exp_vdf["is_today"]
+                if "Week" in _exp_sel_surging:
+                    _s_mask |= exp_vdf["is_week"]
+                if "Month" in _exp_sel_surging:
+                    _s_mask |= exp_vdf["is_month"]
+                if "Multi-Horizon (2+)" in _exp_sel_surging:
+                    _s_mask |= (_h_cnt >= 2)
+                if "All 3 (Today | Week | Month)" in _exp_sel_surging:
+                    _s_mask |= (_h_cnt == 3)
+                exp_vdf = exp_vdf[_s_mask]
+
+            if _exp_sel_funnel:
+                exp_vdf = exp_vdf[exp_vdf["funnel"].isin(_exp_sel_funnel)]
+
+            if _exp_sel_rank:
+                _r_mask = pd.Series(False, index=exp_vdf.index)
+                _pos_s = exp_vdf["connext_org_pos"].astype(float)
+                if "Top 3 (#1–3)" in _exp_sel_rank:
+                    _r_mask |= ((_pos_s > 0) & (_pos_s <= 3.0))
+                if "Page 1 (#4–10)" in _exp_sel_rank:
+                    _r_mask |= ((_pos_s > 3.0) & (_pos_s <= 10.0))
+                if "Striking Distance (#4–15)" in _exp_sel_rank:
+                    _r_mask |= ((_pos_s >= 4.0) & (_pos_s <= 15.0))
+                if "Page 2 (#11–20)" in _exp_sel_rank:
+                    _r_mask |= ((_pos_s > 10.0) & (_pos_s <= 20.0))
+                if "Page 3+ (#21+)" in _exp_sel_rank:
+                    _r_mask |= (_pos_s > 20.0)
+                if "Not Ranking" in _exp_sel_rank:
+                    _r_mask |= (_pos_s <= 0)
+                exp_vdf = exp_vdf[_r_mask]
+
+            if _exp_sel_act:
+                exp_vdf = exp_vdf[exp_vdf["team_action"].isin(_exp_sel_act)]
+
+            if _exp_sel_vert:
+                exp_vdf = exp_vdf[exp_vdf["sector"].isin(_exp_sel_vert)]
+
+            if _exp_sel_prole:
+                exp_vdf = exp_vdf[exp_vdf["primary_page_role"].isin(_exp_sel_prole)]
+
+            if _exp_min_prio > 0:
+                exp_vdf = exp_vdf[exp_vdf["priority_score"] >= int(_exp_min_prio)]
+
+            if _exp_q_txt.strip():
+                _ei, _ee = _parse_search_terms(_exp_q_txt)
+                exp_vdf = exp_vdf[
+                    exp_vdf.apply(
+                        lambda r: _matches_search_terms(
+                            f"{r['topic']} {r['top_rising_queries']} {r['sector']} {r['primary_page']} {r['recommended_money_page']}",
+                            _ei, _ee,
+                        ),
+                        axis=1,
+                    )
+                ]
+
+            exp_vdf = exp_vdf.reset_index(drop=True)
+            _exp_has_filters = any([
+                _exp_sel_surging, _exp_sel_funnel, _exp_sel_rank, _exp_sel_act,
+                _exp_sel_vert, _exp_sel_prole, _exp_min_prio > 0, bool(_exp_q_txt.strip()),
+            ])
+
+            _ov_export_df = exp_vdf[[
                 "priority_score", "topic", "horizons", "top_rising_queries", "sector",
                 "funnel", "funnel_reason", "team_action", _imp_col, _clk_col, _ctr_col,
                 "signed_growth", "google_rank_label", "primary_page", "primary_page_role",
@@ -6684,38 +7297,55 @@ if active_module == "overview":
                 "recommended_money_page": "Target Service Page",
             })
             _h_slug = re.sub(r"[^a-z0-9]+", "_", horizon.lower()).strip("_")
-            _ov_tbl_h2.download_button(
-                "Download Explorer CSV",
-                _ov_export_df.to_csv(index=False).encode("utf-8"),
-                file_name=f"connext_surging_topics_{_h_slug}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
-                mime="text/csv",
-                icon=":material/download:",
-                key="dl_overview_explorer_csv",
-                width="stretch",
-            )
-            st.dataframe(
-                vdf[["priority_score", "topic", "horizons", "top_rising_queries", "sector", "funnel", "funnel_reason", "team_action", "sparkline_7d", _imp_col, _clk_col, _ctr_col, "signed_growth", "google_rank_label", "primary_page", "primary_page_role", "recommended_money_page"]],
-                width="stretch", hide_index=True, key="tbl_overview",
-                column_config={
-                    "priority_score": st.column_config.ProgressColumn("Priority", min_value=0, max_value=100, format="%d"),
-                    "topic": "Topic",
-                    "horizons": "Surging In",
-                    "top_rising_queries": st.column_config.TextColumn("Top Keywords in Cluster", width="medium"),
-                    "sector": "Vertical",
-                    "funnel": "Funnel Stage",
-                    "funnel_reason": "Why This Funnel",
-                    "team_action": "Next Step",
-                    "sparkline_7d": st.column_config.LineChartColumn("7d Trend", width="small"),
-                    _imp_col: st.column_config.NumberColumn(f"{_win_tag} Impr."),
-                    _clk_col: st.column_config.NumberColumn(f"{_win_tag} Clicks"),
-                    _ctr_col: st.column_config.NumberColumn(f"{_win_tag} CTR", format="%.2f%%"),
-                    "signed_growth": g_lbl,
-                    "google_rank_label": "Google Rank",
-                    "primary_page": st.column_config.LinkColumn("Currently Ranking URL"),
-                    "primary_page_role": "Ranking Page Type",
-                    "recommended_money_page": st.column_config.LinkColumn("Target Service Page"),
-                },
-            )
+
+            with _exp_hdr_slot.container():
+                _ov_tbl_h1, _ov_tbl_h2, _ov_tbl_h3 = st.columns([2.7, 0.85, 1.15])
+                _cnt_str = f"Showing {len(exp_vdf)} of {len(vdf)}" if _exp_has_filters else f"{len(vdf)}"
+                _ov_tbl_h1.markdown(f"#### :material/table_chart: All Surging Topics Explorer ({_cnt_str})")
+                if _exp_has_filters:
+                    _ov_tbl_h2.button(
+                        "Reset Table",
+                        icon=":material/filter_alt_off:",
+                        on_click=_reset_explorer_filters,
+                        key="btn_reset_exp_tbl",
+                        width="stretch",
+                    )
+                _ov_tbl_h3.download_button(
+                    "Download Explorer CSV",
+                    _ov_export_df.to_csv(index=False).encode("utf-8"),
+                    file_name=f"connext_surging_topics_{_h_slug}_{_global_start_d.strftime('%Y%m%d')}_{_global_end_d.strftime('%Y%m%d')}.csv",
+                    mime="text/csv",
+                    icon=":material/download:",
+                    key="dl_overview_explorer_csv",
+                    width="stretch",
+                )
+
+            if exp_vdf.empty:
+                st.info("No surging topics match your Explorer table filters above. Click **Reset Table** to clear table filters.")
+            else:
+                st.dataframe(
+                    exp_vdf[["priority_score", "topic", "horizons", "top_rising_queries", "sector", "funnel", "funnel_reason", "team_action", "sparkline_7d", _imp_col, _clk_col, _ctr_col, "signed_growth", "google_rank_label", "primary_page", "primary_page_role", "recommended_money_page"]],
+                    width="stretch", hide_index=True, key="tbl_overview",
+                    column_config={
+                        "priority_score": st.column_config.ProgressColumn("Priority", min_value=0, max_value=100, format="%d"),
+                        "topic": "Topic",
+                        "horizons": "Surging In",
+                        "top_rising_queries": st.column_config.TextColumn("Top Keywords in Cluster", width="medium"),
+                        "sector": "Vertical",
+                        "funnel": "Funnel Stage",
+                        "funnel_reason": "Why This Funnel",
+                        "team_action": "Next Step",
+                        "sparkline_7d": st.column_config.LineChartColumn("7d Trend", width="small"),
+                        _imp_col: st.column_config.NumberColumn(f"{_win_tag} Impr."),
+                        _clk_col: st.column_config.NumberColumn(f"{_win_tag} Clicks"),
+                        _ctr_col: st.column_config.NumberColumn(f"{_win_tag} CTR", format="%.2f%%"),
+                        "signed_growth": g_lbl,
+                        "google_rank_label": "Google Rank",
+                        "primary_page": st.column_config.LinkColumn("Currently Ranking URL"),
+                        "primary_page_role": "Ranking Page Type",
+                        "recommended_money_page": st.column_config.LinkColumn("Target Service Page"),
+                    },
+                )
 
         with st.expander("1-Click Teams Executive Summary & Gemini Leadership Brief", icon=":material/summarize:", expanded=False):
             lines = [f"{i+1}. **{r['topic'].title()}** ({r['sector']}, {r['funnel']}) — {r[_imp_col]:,} {_win_tag} impr., {r[_clk_col]:,} clicks ({r['signed_growth']}), Rank {r['google_rank_label']} → **{r['team_action']}**" for i, r in vdf.head(5).iterrows()]
@@ -7630,15 +8260,17 @@ elif active_module == "ai_topics":
             help="Comma or pipe-separated terms to hide strictly inside this AI Topics tab.",
         )
 
-        if ai_win_days == 7:
+        _eff_req_ai_win = min(int(ai_win_days), int(_global_span_days))
+        if _eff_req_ai_win == _ai_default_win:
             ai_base_df, ai_meta = ai_weekly_all_df, ai_weekly_meta
         else:
             _aiw_cache = _pc.setdefault("ai_win_cache", {})
-            _aiw_sig = (_mem_filt_sig, sitemap_source_label, int(ai_win_days))
+            _aiw_sig = (_date_slice_sig, sitemap_source_label, _eff_req_ai_win)
             if _aiw_sig in _aiw_cache:
                 ai_base_df, ai_meta = _aiw_cache[_aiw_sig]
             else:
-                ai_base_df, ai_meta = analyze_ai_overview_and_new_queries(raw_df, tuple(sorted(live_set)), new_window_days=ai_win_days)
+                _ai_custom_src = raw_df_upto_end if _global_span_days <= (_eff_req_ai_win + 7) else raw_df
+                ai_base_df, ai_meta = analyze_ai_overview_and_new_queries(_ai_custom_src, tuple(sorted(live_set)), new_window_days=_eff_req_ai_win)
                 _aiw_cache[_aiw_sig] = (ai_base_df, ai_meta)
         ai_eff_days = int(ai_meta.get("eff_win") or ai_win_days)
         _synth_cnt = int(ai_base_df["is_synthetic_prompt"].sum()) if (not ai_base_df.empty and "is_synthetic_prompt" in ai_base_df.columns) else 0
@@ -8836,24 +9468,155 @@ Deliver:
                     st.caption("Click Deep-Scrape Blog ($0) to inspect full headings & page modules.")
 
     with r_sub2:
+        _gt_g_end = _global_end_d
+        _gt_g_start = _global_start_d if _global_start_d < _gt_g_end else (_gt_g_end - timedelta(days=6))
+        _gt_global_tf_lbl = f"Match Global Date Picker ({_gt_g_start.strftime('%b %d')} – {_gt_g_end.strftime('%b %d, %Y')})"
         _gt_tf_labels = {
+            _gt_global_tf_lbl: f"{_gt_g_start.strftime('%Y-%m-%d')} {_gt_g_end.strftime('%Y-%m-%d')}",
             "Last 30 Days": "today 1-m",
             "Last 90 Days": "today 3-m",
             "Last 12 Months": "today 12-m",
+            "Last 5 Years": "today 5-y",
         }
+
+        # Build comprehensive topic pool: 75+ curated Connext B2B topics + top 20 live surging GSC topics
+        _live_gsc_gt_topics = []
+        if not trends_df.empty:
+            _live_gsc_gt_topics = [
+                str(t).strip().lower()
+                for t in trends_df.sort_values("impressions_7d", ascending=False)["topic"].head(20).tolist()
+                if str(t).strip()
+            ]
+        _cat_pool = {**GOOGLE_TRENDS_TOPIC_LIBRARY}
+        if _live_gsc_gt_topics:
+            _cat_pool["Live Surging GSC Topics (Connext)"] = _live_gsc_gt_topics
+
+        _all_gt_topics_ordered = []
+        _seen_gt_opt = set()
+        for _tlist in _cat_pool.values():
+            for _t in _tlist:
+                if _t not in _seen_gt_opt:
+                    _seen_gt_opt.add(_t)
+                    _all_gt_topics_ordered.append(_t)
+
+        # Build dynamic preset packs (including Top 5 Surging from Live GSC)
+        _gt_packs_live = {k: list(v) for k, v in GOOGLE_TRENDS_PRESET_PACKS.items()}
+        _gt_packs_live["Top 5 Surging Topics From Live GSC"] = (
+            _live_gsc_gt_topics[:5] if _live_gsc_gt_topics else GOOGLE_TRENDS_PRESET_PACKS["Core Connext Verticals (5)"]
+        )
+
+        if "gt_selected_topics" not in st.session_state:
+            st.session_state["gt_selected_topics"] = list(_gt_packs_live["Core Connext Verticals (5)"])
+
+        def _apply_gt_preset_pack():
+            _chosen_pack = st.session_state.get("sel_gt_preset_pack", "Core Connext Verticals (5)")
+            if _chosen_pack in _gt_packs_live:
+                st.session_state["gt_selected_topics"] = list(_gt_packs_live[_chosen_pack])[:5]
+
         with st.container(border=True):
-            st.markdown("#### :material/trending_up: Google Trends Comparison & B2B Industry Radar")
-            tc1, tc2, tc3 = st.columns([2.2, 0.85, 0.95])
-            gt_seeds = tc1.text_input(
-                "Compare up to 5 B2B Topics in Google Trends:",
-                value="medical billing outsourcing, offshore accounting, virtual assistant outsourcing, nearshore software developers, bpo outsourcing",
-                key="gt_in",
+            st.markdown("#### :material/trending_up: Google Trends Topic Combiner & B2B Industry Radar")
+            st.caption(
+                f"Pick a 1-click strategic comparison pack OR mix and combine up to **5 topics** from **{len(_all_gt_topics_ordered)}** curated Connext B2B, location, model, competitor & live GSC topics. "
+                "Strict on-demand execution — **0 credits spent** unless you explicitly choose a SerpApi mode."
             )
-            gt_geo = tc2.selectbox("Region:", ["US", "CA", "AU", "GB"], index=0, key="gt_geo")
-            gt_tf_lbl = tc3.selectbox("Window:", list(_gt_tf_labels.keys()), index=0, key="gt_tf_lbl")
+
+            # Row 1: Quick-Load Pack + Category Browser + Region + Window
+            pr1, pr2, pr3, pr4 = st.columns([1.45, 1.35, 0.72, 0.88])
+            pr1.selectbox(
+                "Quick-Load Comparison Pack:",
+                list(_gt_packs_live.keys()),
+                index=0,
+                key="sel_gt_preset_pack",
+                on_change=_apply_gt_preset_pack,
+                help="1-click strategic topic combinations. You can customize any topic in the selector below afterward.",
+            )
+            _cat_filter_opts = [f"All Categories ({len(_all_gt_topics_ordered)} Topics)"] + [
+                f"{k} ({len(v)})" for k, v in _cat_pool.items()
+            ]
+            _sel_cat_lbl = pr2.selectbox(
+                "Browse Topic Category:",
+                _cat_filter_opts,
+                index=0,
+                key="sel_gt_cat_filter",
+                help="Filter the selector below by vertical, delivery model, location, competitor, or live GSC — your already-picked topics stay selected so you can combine across categories.",
+            )
+            gt_geo = pr3.selectbox("Region:", ["US", "CA", "AU", "GB", "Worldwide"], index=0, key="gt_geo")
+            gt_tf_lbl = pr4.selectbox("Timeframe:", list(_gt_tf_labels.keys()), index=0, key="gt_tf_lbl")
             gt_tf = _gt_tf_labels[gt_tf_lbl]
 
-            nf1, nf2, nf3 = st.columns([1.5, 0.85, 1.15])
+            # Build scoped multiselect options while always preserving currently selected topics (cross-category combining!)
+            if _sel_cat_lbl.startswith("All Categories"):
+                _ms_base_opts = _all_gt_topics_ordered
+            else:
+                _raw_cat_key = _sel_cat_lbl.rsplit(" (", 1)[0]
+                _ms_base_opts = list(_cat_pool.get(_raw_cat_key, _all_gt_topics_ordered))
+
+            _cur_picked = [t for t in st.session_state.get("gt_selected_topics", []) if str(t).strip()]
+            _ms_options = list(dict.fromkeys(_cur_picked + _ms_base_opts))
+
+            # Row 2: Big Multi-Select Topic Combiner + Optional Custom Topic Input
+            ms_c1, ms_c2 = st.columns([2.55, 1.15])
+            _picked_topics = ms_c1.multiselect(
+                "Select & Combine Topics to Compare (Up to 5 — Searchable):",
+                options=_ms_options,
+                max_selections=5,
+                key="gt_selected_topics",
+                placeholder="Search any vertical, role, location, competitor, or GSC topic...",
+            )
+            _custom_gt_raw = ms_c2.text_input(
+                "Optional Custom Topic(s):",
+                placeholder="e.g., dental va, medical scribing",
+                key="in_gt_custom_extra",
+                help="Add comma-separated custom topics not in the list above (combined total capped at 5 per Google Trends limit).",
+            )
+
+            _extra_customs = [s.strip().lower() for s in _custom_gt_raw.split(",") if s.strip()]
+            _combined_all = list(dict.fromkeys([t.strip().lower() for t in _picked_topics if t.strip()] + _extra_customs))
+            if len(_combined_all) > 5:
+                st.caption(f"Google Trends compares up to **5 topics** at once — using the first 5: `{', '.join(_combined_all[:5])}`.")
+            seed_preview_list = _combined_all[:5]
+
+            # Live visual preview of queued topics
+            if seed_preview_list:
+                _slot_chips = "".join(
+                    f'<span class="cnxt-chip cnxt-chip-blue">{idx+1}. {html.escape(t)}</span>'
+                    for idx, t in enumerate(seed_preview_list)
+                )
+                st.markdown(
+                    f'<div class="cnxt-filter-chips"><span style="font-size:0.74rem;font-weight:600;color:#475569;">Queued Comparison ({len(seed_preview_list)}/5):</span>{_slot_chips}</div>',
+                    unsafe_allow_html=True,
+                )
+
+            # Row 3: Credit-Safe Execution Mode Selector (On-Demand Only — Zero Wasted Credits!)
+            _exec_modes = [
+                "Free Trends + News ($0)",
+                "News Headlines Only ($0)",
+            ]
+            if has_serpapi_secret:
+                _exec_modes.extend([
+                    "SerpApi Chart Only (1 Credit • 7d Cache)",
+                    "SerpApi Chart + Rising Queries (2 Credits • 7d Cache)",
+                ])
+            _gt_mode = render_segmented(
+                "Execution & Credit Mode:",
+                _exec_modes,
+                default="Free Trends + News ($0)",
+                key="seg_gt_exec_mode",
+            )
+
+            _rising_focus_kw = seed_preview_list[0] if seed_preview_list else ""
+            if _gt_mode == "SerpApi Chart + Rising Queries (2 Credits • 7d Cache)" and len(seed_preview_list) >= 2:
+                _rf1, _rf2 = st.columns([1.8, 2.2])
+                _rising_focus_kw = _rf1.selectbox(
+                    "Focus Topic for Rising Breakout Queries (2nd Credit):",
+                    seed_preview_list,
+                    index=0,
+                    key="sel_gt_rising_focus",
+                )
+                _rf2.caption("Credit #1 pulls the full 5-topic comparison chart. Credit #2 pulls Rising Breakout Queries specifically for your chosen focus topic (both cached 7 days).")
+
+            # Row 4: News Radar Controls
+            nf1, nf2, nf3 = st.columns([1.55, 0.85, 1.15])
             news_vert = nf1.selectbox("B2B Industry News Feed:", list(INDUSTRY_NEWS_FEEDS.keys()), index=0, key="sel_news_vert")
             _news_win_map = {"Last 7 Days": 7, "Last 14 Days": 14, "Last 30 Days": 30}
             news_win_lbl = nf2.selectbox("News Window:", list(_news_win_map.keys()), index=1, key="sel_news_win")
@@ -8862,20 +9625,28 @@ Deliver:
                 st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
                 hide_news_spam = st.checkbox("Filter PR & Directory Spam", value=True, key="chk_hide_news_spam")
 
-            use_serpapi_trends = False
-            if has_serpapi_secret:
-                use_serpapi_trends = st.checkbox(
-                    "Auto-Fallback to SerpApi Google Trends if Cloud IP Is Rate-Limited (2 credits • cached 7 days)",
-                    value=True,
-                    key="chk_serpapi_gt",
-                    help="Cloud IPs (Streamlit Cloud) are frequently rate-limited by free Google Trends. Enabling this automatically falls back to your SerpApi key for the 5-topic chart & rising queries (cached 7 days).",
-                )
+            # Live $0 Google Trends Explore Deep Link
+            _geo_url_param = "" if gt_geo == "Worldwide" else f"&geo={urllib.parse.quote(gt_geo)}"
+            gt_explore_url = f"https://trends.google.com/trends/explore?date={urllib.parse.quote(gt_tf)}{_geo_url_param}&q={urllib.parse.quote(','.join(seed_preview_list))}"
 
-            seed_preview_list = [s.strip() for s in gt_seeds.split(",") if s.strip()][:5]
-            gt_explore_url = f"https://trends.google.com/trends/explore?date={urllib.parse.quote(gt_tf)}&geo={urllib.parse.quote(gt_geo)}&q={urllib.parse.quote(','.join(seed_preview_list))}"
+            _btn_label_map = {
+                "Free Trends + News ($0)": "Run Free Trends & News ($0)",
+                "News Headlines Only ($0)": "Load B2B News Only ($0)",
+                "SerpApi Chart Only (1 Credit • 7d Cache)": "Run SerpApi Chart + News (1 Credit)",
+                "SerpApi Chart + Rising Queries (2 Credits • 7d Cache)": "Run Full Trends + Rising Queries (2 Credits)",
+            }
+            _run_btn_lbl = _btn_label_map.get(_gt_mode, "Run Trends & Industry Headlines")
+            _need_topics = _gt_mode != "News Headlines Only ($0)"
 
-            gb1, gb2, gb3 = st.columns([1.65, 1.25, 0.75])
-            _do_load_gt = gb1.button("Load Trends & Industry Headlines", icon=":material/trending_up:", type="primary", key="btn_load_gt", width="stretch")
+            gb1, gb2, gb3 = st.columns([1.75, 1.25, 0.72])
+            _do_load_gt = gb1.button(
+                _run_btn_lbl,
+                icon=":material/trending_up:",
+                type="primary",
+                key="btn_load_gt",
+                width="stretch",
+                disabled=(_need_topics and not bool(seed_preview_list)),
+            )
             gb2.link_button("Open Live in Google Trends ↗", gt_explore_url, icon=":material/open_in_new:", width="stretch")
             _do_clr_gt = gb3.button("Clear Cache", icon=":material/delete_sweep:", key="btn_clr_gt", width="stretch")
 
@@ -8883,26 +9654,43 @@ Deliver:
             fetch_free_google_trends_b2b.clear()
             fetch_serpapi_google_trends_b2b.clear()
             fetch_b2b_industry_trending_feed.clear()
-            for _kpop in ("gt_iot_df", "gt_ris_df", "gt_notes", "b2b_news_df", "gt_loaded", "gem_news_angles", "gt_geo_used", "gt_tf_lbl_used", "b2b_news_days_used", "b2b_news_vert_lbl"):
+            for _kpop in (
+                "gt_iot_df", "gt_ris_df", "gt_scorecard_df", "gt_notes", "b2b_news_df",
+                "gt_loaded", "gem_news_angles", "gt_geo_used", "gt_tf_lbl_used",
+                "gt_seeds_used", "gt_mode_used", "b2b_news_days_used", "b2b_news_vert_lbl",
+            ):
                 st.session_state.pop(_kpop, None)
             st.rerun()
 
         if _do_load_gt:
-            seed_tup = tuple(s.strip().lower() for s in gt_seeds.split(",") if s.strip())[:5]
-            with st.spinner("Fetching B2B Google Trends & filtered industry headlines (~10s)..."):
-                if seed_tup:
+            seed_tup = tuple(seed_preview_list)
+            with st.spinner(f"Executing '{_gt_mode}'..."):
+                if _gt_mode == "News Headlines Only ($0)":
+                    iot_d, ris_d, g_n = pd.DataFrame(), pd.DataFrame(), ["Loaded B2B Industry News only ($0 — Google Trends skipped to save credits)."]
+                elif _gt_mode == "Free Trends + News ($0)":
                     iot_d, ris_d, g_n = fetch_free_google_trends_b2b(seed_tup, geo=gt_geo, timeframe=gt_tf, strict_b2b=strict_b2b_filter)
-                    if iot_d.empty and has_serpapi_secret and use_serpapi_trends:
-                        iot_d, ris_d, s_notes = fetch_serpapi_google_trends_b2b(
-                            str(st.secrets["serpapi"]["api_key"]).strip(),
-                            seed_tup,
-                            geo=gt_geo,
-                            timeframe=gt_tf,
-                            strict_b2b=strict_b2b_filter,
-                        )
-                        g_n = s_notes or g_n
+                elif _gt_mode == "SerpApi Chart Only (1 Credit • 7d Cache)" and has_serpapi_secret:
+                    iot_d, ris_d, g_n = fetch_serpapi_google_trends_b2b(
+                        str(st.secrets["serpapi"]["api_key"]).strip(),
+                        seed_tup,
+                        geo=gt_geo,
+                        timeframe=gt_tf,
+                        strict_b2b=strict_b2b_filter,
+                        include_rising=False,
+                    )
+                elif _gt_mode == "SerpApi Chart + Rising Queries (2 Credits • 7d Cache)" and has_serpapi_secret:
+                    iot_d, ris_d, g_n = fetch_serpapi_google_trends_b2b(
+                        str(st.secrets["serpapi"]["api_key"]).strip(),
+                        seed_tup,
+                        geo=gt_geo,
+                        timeframe=gt_tf,
+                        strict_b2b=strict_b2b_filter,
+                        include_rising=True,
+                        rising_focus_kw=_rising_focus_kw,
+                    )
                 else:
-                    iot_d, ris_d, g_n = pd.DataFrame(), pd.DataFrame(), ["Enter at least one B2B topic above to chart Google Trends."]
+                    iot_d, ris_d, g_n = pd.DataFrame(), pd.DataFrame(), ["Select at least one B2B topic above to chart Google Trends."]
+
                 if not ris_d.empty:
                     sm_s, sm_l = [], []
                     for _, rr in ris_d.iterrows():
@@ -8912,64 +9700,136 @@ Deliver:
                         sm_l.append(chk["best_money_url"])
                     ris_d["Connext Status"] = sm_s
                     ris_d["Target Service Page"] = sm_l
+
+                sc_d = build_google_trends_scorecard(iot_d, live_set, live_df, live_vec, live_mat, raw_df) if not iot_d.empty else pd.DataFrame()
+
                 st.session_state["gt_iot_df"] = iot_d
                 st.session_state["gt_ris_df"] = ris_d
+                st.session_state["gt_scorecard_df"] = sc_d
                 st.session_state["gt_notes"] = g_n
                 st.session_state["b2b_news_df"] = fetch_b2b_industry_trending_feed(news_vert, hide_pr_spam=hide_news_spam, days_window=news_win_days)
                 st.session_state["b2b_news_vert_lbl"] = news_vert
                 st.session_state["b2b_news_days_used"] = news_win_days
                 st.session_state["gt_geo_used"] = gt_geo
                 st.session_state["gt_tf_lbl_used"] = gt_tf_lbl
+                st.session_state["gt_seeds_used"] = seed_tup
+                st.session_state["gt_mode_used"] = _gt_mode
                 st.session_state["gt_loaded"] = True
 
         if not st.session_state.get("gt_loaded"):
-            st.info("Click **Load Trends & Industry Headlines** above to pull 0–100 search interest curves, rising B2B queries, and spam-filtered industry news.")
+            st.info(
+                "Choose a **Quick-Load Comparison Pack** or combine up to **5 topics** from the selector above, pick your credit-safe mode "
+                "(**Free $0**, **News Only $0**, **1-Credit Chart**, or **2-Credit Full**), and click **Run** — or click **Open Live in Google Trends ↗** anytime at $0."
+            )
         else:
             iot_df = st.session_state.get("gt_iot_df", pd.DataFrame())
             ris_df = st.session_state.get("gt_ris_df", pd.DataFrame())
+            sc_df = st.session_state.get("gt_scorecard_df", pd.DataFrame())
             b2b_news_df = st.session_state.get("b2b_news_df", pd.DataFrame())
             gt_notes_list = st.session_state.get("gt_notes") or []
             _used_geo = st.session_state.get("gt_geo_used", gt_geo)
             _used_tf_lbl = st.session_state.get("gt_tf_lbl_used", gt_tf_lbl)
+            _used_seeds = st.session_state.get("gt_seeds_used", tuple(seed_preview_list))
+            _used_mode = st.session_state.get("gt_mode_used", _gt_mode)
             _used_news_days = int(st.session_state.get("b2b_news_days_used", news_win_days))
             _used_news_vert = st.session_state.get("b2b_news_vert_lbl", news_vert)
 
-            if (_used_geo != gt_geo) or (_used_tf_lbl != gt_tf_lbl) or (_used_news_days != news_win_days) or (_used_news_vert != news_vert):
-                st.info(f"Showing previously loaded results (**{_used_geo} • {_used_tf_lbl}**, News: **Last {_used_news_days}d**). Click **Load Trends & Industry Headlines** to apply your updated selections.")
+            if (
+                (_used_geo != gt_geo)
+                or (_used_tf_lbl != gt_tf_lbl)
+                or (_used_seeds != tuple(seed_preview_list) and _gt_mode != "News Headlines Only ($0)")
+                or (_used_news_days != news_win_days)
+                or (_used_news_vert != news_vert)
+            ):
+                st.info(
+                    f"Showing previously loaded results (**{_used_geo} • {_used_tf_lbl}**, News: **Last {_used_news_days}d**). "
+                    f"Click **{_run_btn_lbl}** above to run your updated combination."
+                )
 
             _lead_gt_kw, _lead_gt_avg = "—", 0
-            if not iot_df.empty:
-                _gt_avgs = iot_df.groupby("keyword")["interest_score"].mean().sort_values(ascending=False)
-                _lead_gt_kw = trunc_text(str(_gt_avgs.index[0]).title(), 26)
-                _lead_gt_avg = int(round(float(_gt_avgs.iloc[0])))
+            _mom_win_kw, _mom_win_lbl = "—", "—"
+            if not sc_df.empty:
+                _lead_gt_kw = trunc_text(str(sc_df.iloc[0]["Topic"]).title(), 26)
+                _lead_gt_avg = int(round(float(sc_df.iloc[0]["Avg Interest"])))
+                _m_best = sc_df.sort_values("_mom_num", ascending=False).iloc[0]
+                _mom_win_kw = trunc_text(str(_m_best["Topic"]).title(), 24)
+                _mom_win_lbl = str(_m_best["Momentum"])
             _news_cnt = len(b2b_news_df)
             _news_srcs = int(b2b_news_df["Source"].nunique()) if not b2b_news_df.empty else 0
             _gt_gaps_cnt = int((ris_df["Connext Status"] == "New Topic Gap").sum()) if (not ris_df.empty and "Connext Status" in ris_df.columns) else 0
+            _sc_gaps_cnt = int((sc_df["Connext Status"] == "New Topic Gap").sum()) if (not sc_df.empty and "Connext Status" in sc_df.columns) else 0
+
             render_kpi_strip([
-                {"label": "Google Trends Chart", "icon": "trending", "value": f"{_lead_gt_avg}/100" if not iot_df.empty else "Rate-Limited", "pill": _used_geo, "tone": "ok" if not iot_df.empty else "warn", "sub": f"Lead topic: {_lead_gt_kw}" if not iot_df.empty else "Enable SerpApi fallback or open live ↗"},
-                {"label": "Rising Breakout Queries", "icon": "sparkles", "value": f"{len(ris_df):,}", "pill": f"{_gt_gaps_cnt} GAPS", "tone": "ai" if _gt_gaps_cnt > 0 else "blue", "sub": "Related B2B searches checked vs. sitemap"},
-                {"label": "Verified B2B Headlines", "icon": "file", "value": f"{_news_cnt:,}", "pill": f"LAST {_used_news_days}D", "tone": "blue", "sub": f"Across {_news_srcs} news sources (spam filtered)"},
-                {"label": "Active Vertical Focus", "icon": "globe", "value": f"{b2b_news_df['Vertical'].nunique() if not b2b_news_df.empty else 0}", "pill": "VERTICALS", "tone": "ok", "sub": trunc_text(_used_news_vert, 30)},
+                {
+                    "label": "Demand Leader",
+                    "icon": "trending",
+                    "value": f"{_lead_gt_avg}/100" if not sc_df.empty else ("News Only" if _used_mode == "News Headlines Only ($0)" else "Rate-Limited"),
+                    "pill": _used_geo,
+                    "tone": "ok" if not sc_df.empty else "warn",
+                    "sub": f"{_lead_gt_kw}" if not sc_df.empty else "Switch to SerpApi 1-Credit or Open Live ↗",
+                },
+                {
+                    "label": "Fastest Momentum",
+                    "icon": "zap",
+                    "value": _mom_win_lbl if not sc_df.empty else "—",
+                    "pill": "2ND VS 1ST HALF",
+                    "tone": "blue" if not sc_df.empty else "warn",
+                    "sub": f"{_mom_win_kw}" if not sc_df.empty else f"{_sc_gaps_cnt} sitemap gaps in selection",
+                },
+                {
+                    "label": "Rising Breakout Queries",
+                    "icon": "sparkles",
+                    "value": f"{len(ris_df):,}",
+                    "pill": f"{_gt_gaps_cnt} GAPS",
+                    "tone": "ai" if _gt_gaps_cnt > 0 else "blue",
+                    "sub": "Checked against connextglobal.com/sitemap.xml",
+                },
+                {
+                    "label": "Verified B2B Headlines",
+                    "icon": "file",
+                    "value": f"{_news_cnt:,}",
+                    "pill": f"LAST {_used_news_days}D",
+                    "tone": "ok" if _news_cnt > 0 else "blue",
+                    "sub": f"Across {_news_srcs} sources ({trunc_text(_used_news_vert, 22)})",
+                },
             ])
 
             _gt_findings = []
-            if not iot_df.empty:
-                _gt_avgs = iot_df.groupby("keyword")["interest_score"].mean().sort_values(ascending=False)
-                _top_k = str(_gt_avgs.index[0])
+            if not sc_df.empty:
+                _top_r = sc_df.iloc[0]
                 _gt_findings.append({
-                    "tag": "TRENDS LEADER",
+                    "tag": "DEMAND LEADER",
                     "tone": "ok",
-                    "title": f"Highest Search Interest ({_used_geo}): {trunc_text(_top_k.title(), 36)}",
-                    "body_html": f"Averaged <strong>{int(round(float(_gt_avgs.iloc[0])))}/100</strong> relative interest over <strong>{html.escape(_used_tf_lbl)}</strong> across your compared B2B topics.",
-                    "action": "Align paid search budgets & editorial calendar toward peak demand",
+                    "title": f"Highest Search Volume ({_used_geo}): {trunc_text(str(_top_r['Topic']).title(), 36)}",
+                    "body_html": f"Averaged <strong>{_top_r['Avg Interest']:.1f}/100</strong> ({_top_r['Demand Share (%)']:.0f}% relative share, peak <strong>{_top_r['Peak']}</strong> on {html.escape(str(_top_r['Peak Date']))}). Connext GSC 30d: <strong>{int(_top_r['Connext GSC 30d Impr.']):,}</strong> impr. ({html.escape(str(_top_r['Connext Google Rank']))}).",
+                    "action": f"Route paid & organic demand to {url_to_path(str(_top_r['Target Connext Page']))}",
                 })
-            else:
+                _m_top = sc_df.sort_values("_mom_num", ascending=False).iloc[0]
+                _gap_rows = sc_df[sc_df["Connext Status"] == "New Topic Gap"]
+                if not _gap_rows.empty:
+                    _g0 = _gap_rows.iloc[0]
+                    _gt_findings.append({
+                        "tag": "CONTENT GAP",
+                        "tone": "warn",
+                        "title": f"Gap in Compared Topics: {trunc_text(str(_g0['Topic']).title(), 34)}",
+                        "body_html": f"<strong>{html.escape(str(_g0['Topic']))}</strong> averaged <strong>{_g0['Avg Interest']:.1f}/100</strong> ({html.escape(str(_g0['Momentum']))} momentum) with no dedicated match in <code>sitemap.xml</code>.",
+                        "action": f"Publish a dedicated guide & link to {url_to_path(str(_g0['Target Connext Page']))}",
+                    })
+                else:
+                    _gt_findings.append({
+                        "tag": "MOMENTUM SHIFT",
+                        "tone": "ai",
+                        "title": f"Fastest Accelerating: {trunc_text(str(_m_top['Topic']).title(), 34)} ({_m_top['Momentum']})",
+                        "body_html": f"Second-half vs. first-half interest shifted <strong>{html.escape(str(_m_top['Momentum']))}</strong> over <strong>{html.escape(_used_tf_lbl)}</strong> (latest score: <strong>{_m_top['Latest']}/100</strong>).",
+                        "action": "Prioritize this topic for Paid Search & fresh Q&A content updates",
+                    })
+            elif _used_mode != "News Headlines Only ($0)":
                 _gt_findings.append({
-                    "tag": "CLOUD IP LIMIT",
+                    "tag": "CLOUD IP LIMIT ($0)",
                     "tone": "warn",
-                    "title": "Free Google Trends Rate-Limited on Cloud IP",
-                    "body_html": "Streamlit Cloud shared IPs often hit Google's 429 limit. Enable the <strong>SerpApi Google Trends fallback</strong> above (2 credits, cached 7d) or click <strong>Open Live in Google Trends ↗</strong>.",
-                    "action": "Check the SerpApi fallback toggle & click Load Trends to render the live chart",
+                    "title": "Free Google Trends Rate-Limited on Cloud IP (0 Credits Used)",
+                    "body_html": "No SerpApi credits were spent. Click <strong>Open Live in Google Trends ↗</strong> for free in your browser, or select <strong>SerpApi Chart Only (1 Credit • 7d Cache)</strong> above.",
+                    "action": "Use 1-Credit Chart Only mode to save 50% vs. full scan",
                 })
             if not b2b_news_df.empty:
                 _n0 = b2b_news_df.iloc[0]
@@ -8979,36 +9839,83 @@ Deliver:
                     "tone": "blue",
                     "title": f"Latest Story ({_n0['Date']}) • Top Vertical: {trunc_text(str(_top_nv), 24)}",
                     "body_html": f"Newest headline from <strong>{html.escape(str(_n0['Source']))}</strong>: <em>&ldquo;{html.escape(trunc_text(str(_n0['Trending B2B Headline']), 65))}&rdquo;</em>.",
-                    "action": "Generate timely LinkedIn/blog commentary angles with Gemini below",
+                    "action": "Generate timely blog & LinkedIn angles combining Trends + News below",
                 })
             _gt_ctx = {
                 "region": _used_geo,
                 "window": _used_tf_lbl,
-                "news_window_days": _used_news_days,
-                "feed": _used_news_vert,
-                "top_headlines": b2b_news_df.head(8)[["Date", "Trending B2B Headline", "Vertical", "Source"]].to_dict(orient="records") if not b2b_news_df.empty else [],
+                "compared_topics": list(_used_seeds),
+                "scorecard": sc_df.drop(columns=["_mom_num"], errors="ignore").to_dict(orient="records") if not sc_df.empty else [],
                 "rising_queries": ris_df.head(8).to_dict(orient="records") if not ris_df.empty else [],
+                "top_headlines": b2b_news_df.head(8)[["Date", "Trending B2B Headline", "Vertical", "Source"]].to_dict(orient="records") if not b2b_news_df.empty else [],
             }
             render_ai_insights_panel("gt_news", "Google Trends & B2B Industry Findings", _gt_findings, _gt_ctx, gemini_secret_key, auto_run_gemini_insights)
 
             if gt_notes_list:
                 st.caption(" • ".join(gt_notes_list))
 
-            if not iot_df.empty:
+            if not iot_df.empty and not sc_df.empty:
+                _gc1, _gc2 = st.columns([1.48, 1.0])
+                with _gc1:
+                    with st.container(border=True):
+                        st.markdown(f"#### :material/show_chart: Relative Search Interest ({_used_geo} • {_used_tf_lbl})")
+                        fig_gt = px.line(
+                            iot_df, x="date", y="interest_score", color="keyword",
+                            color_discrete_sequence=[CNXT_COLORS["blue"], CNXT_COLORS["sun"], CNXT_COLORS["teal"], CNXT_COLORS["indigo"], CNXT_COLORS["red"]],
+                            labels={"date": "", "interest_score": "Search Interest (0–100)", "keyword": ""},
+                        )
+                        fig_gt.update_traces(line=dict(width=2.4, shape="spline"))
+                        fig_gt.update_layout(margin=dict(l=8, r=8, t=8, b=48), xaxis=dict(tickformat="%b %d"))
+                        st.plotly_chart(style_plotly_light(fig_gt, height=325, legend_bottom=True, unified_hover=True), width="stretch")
+                with _gc2:
+                    with st.container(border=True):
+                        st.markdown("#### :material/leaderboard: Demand Share & Momentum")
+                        _bar_sc = sc_df.sort_values("Avg Interest", ascending=True).copy()
+                        _bar_sc["bar_lbl"] = _bar_sc.apply(lambda r: f"{r['Avg Interest']:.0f}/100 ({r['Momentum']})", axis=1)
+                        fig_sc = px.bar(
+                            _bar_sc, x="Avg Interest", y="Topic", orientation="h", text="bar_lbl",
+                            color_discrete_sequence=[CNXT_COLORS["blue"]],
+                            labels={"Avg Interest": "Avg Interest (0–100)", "Topic": ""},
+                        )
+                        fig_sc.update_traces(textposition="outside", cliponaxis=False)
+                        _max_bi = max(float(_bar_sc["Avg Interest"].max()), 10.0)
+                        fig_sc.update_layout(margin=dict(l=4, r=92, t=8, b=32), xaxis=dict(range=[0, _max_bi * 1.38]))
+                        st.plotly_chart(style_plotly_light(fig_sc, height=325), width="stretch")
+
                 with st.container(border=True):
-                    st.markdown(f"#### :material/show_chart: Relative Search Interest ({_used_geo} • {_used_tf_lbl})")
-                    fig_gt = px.line(
-                        iot_df, x="date", y="interest_score", color="keyword",
-                        color_discrete_sequence=[CNXT_COLORS["blue"], CNXT_COLORS["sun"], CNXT_COLORS["teal"], CNXT_COLORS["twilight"], CNXT_COLORS["red"]],
-                        labels={"date": "", "interest_score": "Search Interest (0–100)", "keyword": ""},
+                    _sh1, _sh2 = st.columns([2.6, 1.1])
+                    _sh1.markdown("#### :material/compare_arrows: Topic Momentum & Connext Readiness Scorecard")
+                    _gt_wb_bytes = build_enterprise_excel_bytes({
+                        "Topic Scorecard": sc_df.drop(columns=["_mom_num"], errors="ignore"),
+                        "Daily Interest Curves": iot_df,
+                        "Rising Breakout Queries": ris_df,
+                        "B2B Industry News": b2b_news_df,
+                    })
+                    _sh2.download_button(
+                        "Export Trends Workbook (.xlsx)",
+                        _gt_wb_bytes,
+                        file_name=f"connext_google_trends_{_used_geo}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        icon=":material/download:",
+                        key="dl_gt_workbook",
+                        width="stretch",
                     )
-                    fig_gt.update_traces(line=dict(width=2.4))
-                    fig_gt.update_layout(margin=dict(l=10, r=10, t=10, b=48), xaxis=dict(tickformat="%b %d"))
-                    st.plotly_chart(style_plotly_light(fig_gt, height=320, legend_bottom=True, unified_hover=True), width="stretch")
+                    st.dataframe(
+                        sc_df.drop(columns=["_mom_num"], errors="ignore"),
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_gt_scorecard",
+                        column_config={
+                            "Avg Interest": st.column_config.NumberColumn("Avg /100", format="%.1f"),
+                            "Demand Share (%)": st.column_config.NumberColumn("Share %", format="%.1f%%"),
+                            "Connext GSC 30d Impr.": st.column_config.NumberColumn("GSC 30d Impr.", format="%d"),
+                            "Target Connext Page": st.column_config.LinkColumn("Target Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        },
+                    )
 
             if not ris_df.empty:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/bolt: Rising B2B Queries ({len(ris_df)})")
+                    st.markdown(f"#### :material/bolt: Rising B2B Breakout Queries ({len(ris_df)})")
                     st.dataframe(
                         ris_df,
                         width="stretch",
@@ -9018,12 +9925,26 @@ Deliver:
                             "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                         },
                     )
+                    st.download_button(
+                        "Download Rising Breakout Queries CSV",
+                        ris_df.to_csv(index=False).encode("utf-8"),
+                        file_name="connext_google_trends_rising_queries.csv",
+                        mime="text/csv",
+                        icon=":material/download:",
+                        key="dl_gt_rising_csv",
+                    )
 
             if not b2b_news_df.empty:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/newspaper: Live B2B Industry Trend Headlines — {st.session_state.get('b2b_news_vert_lbl', news_vert)} ({len(b2b_news_df)})")
+                    _nh_c1, _nh_c2 = st.columns([2.2, 1.1])
+                    _nh_c1.markdown(f"#### :material/newspaper: Live B2B Industry Trend Headlines — {_used_news_vert} ({len(b2b_news_df)})")
+                    _news_q = _nh_c2.text_input("Filter Headlines:", placeholder="e.g., hipaa, ai, colombia", key="in_b2b_news_filter", label_visibility="collapsed")
+                    _view_news = b2b_news_df.copy()
+                    if _news_q.strip():
+                        _ni, _ne = _parse_search_terms(_news_q)
+                        _view_news = _view_news[_view_news.apply(lambda r: _matches_search_terms(f"{r['Trending B2B Headline']} {r['Vertical']} {r['Source']}", _ni, _ne), axis=1)]
                     st.dataframe(
-                        b2b_news_df,
+                        _view_news,
                         width="stretch",
                         hide_index=True,
                         key="tbl_b2b_news",
@@ -9032,26 +9953,28 @@ Deliver:
                             "Article Link": st.column_config.LinkColumn("Article", display_text="Read ↗"),
                         },
                     )
-                    _nb1, _nb2 = st.columns([1.1, 1.5])
+                    _nb1, _nb2 = st.columns([1.1, 1.6])
                     _nb1.download_button(
                         "Download B2B Industry News CSV",
-                        b2b_news_df.to_csv(index=False).encode("utf-8"),
+                        _view_news.to_csv(index=False).encode("utf-8"),
                         file_name="connext_b2b_industry_news.csv",
                         mime="text/csv",
                         key="dl_b2b_news",
                         icon=":material/download:",
                     )
-                    if gemini_secret_key and _nb2.button("Generate 3 Timely Blog & LinkedIn Angles from News (Gemini AI)", icon=":material/auto_awesome:", type="primary", key="btn_gem_news_angles"):
-                        with st.spinner("Turning latest B2B industry headlines into Connext thought-leadership angles..."):
-                            _nh_snap = b2b_news_df.head(10)[["Date", "Trending B2B Headline", "Vertical", "Source"]].to_dict(orient="records")
-                            _nh_prompt = f"""You are Content Strategy Lead at Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
-Review these real B2B outsourcing headlines from the last {_used_news_days} days:
-{json.dumps(_nh_snap, indent=2)}
+                    if gemini_secret_key and _nb2.button("Generate 3 Campaign & Newsjacking Angles (Gemini AI)", icon=":material/auto_awesome:", type="primary", key="btn_gem_news_angles"):
+                        with st.spinner("Synthesizing Google Trends momentum + B2B headlines into Connext campaign angles..."):
+                            _nh_snap = _view_news.head(10)[["Date", "Trending B2B Headline", "Vertical", "Source"]].to_dict(orient="records")
+                            _sc_snap = sc_df.drop(columns=["_mom_num"], errors="ignore").to_dict(orient="records") if not sc_df.empty else []
+                            _nh_prompt = f"""You are Content & Paid Growth Strategy Lead at Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Review these live market signals:
+- Google Trends Topic Comparison ({_used_geo} • {_used_tf_lbl}): {json.dumps(_sc_snap, indent=2)}
+- Latest B2B Industry Headlines (Last {_used_news_days}d): {json.dumps(_nh_snap, indent=2)}
 
-Propose **3 timely Newsjacking Content Angles** (for Connext's Blog & LinkedIn):
+Propose **3 timely Blog, LinkedIn & Paid Search Angles** for Connext:
 For each angle, provide:
-- **Working Headline**
-- **News Hook** (which headline/trend it ties to)
+- **Working Headline / Campaign Hook**
+- **Market Signal** (which Google Trends momentum shift or news headline it leverages)
 - **Connext Co-Management POV** (2 concise sentences)
 - **Best Commercial Service Page CTA**"""
                             _na_txt, _na_mod = query_gemini_deep_ai(_nh_prompt, gemini_secret_key, mode="balanced")
@@ -9059,12 +9982,12 @@ For each angle, provide:
                     if "gem_news_angles" in st.session_state:
                         _na_txt, _na_mod = st.session_state["gem_news_angles"]
                         if _na_txt:
-                            st.success(f"Newsjacking Angles generated via `{_na_mod}` (cached 24h)")
+                            st.success(f"Campaign & Newsjacking Angles generated via `{_na_mod}` (cached 24h)")
                             st.markdown(_na_txt)
                         else:
                             st.error(_na_mod)
             elif iot_df.empty and ris_df.empty:
-                st.info("No Google Trends or industry news rows were returned right now. Try adjusting your seed terms or unchecking the press-release filter.")
+                st.info("No Google Trends or industry news rows were returned right now. Try adjusting your topics or switching to **SerpApi Chart Only (1 Credit)**.")
 
     with r_sub3:
         if has_bing_secret:
@@ -9378,20 +10301,22 @@ elif active_module == "strategy_studio":
         "Select your exact date range and vertical below, then switch between the 3 option tabs to generate, refine, and export each deliverable.",
     )
 
-    _min_d = raw_df["date"].min().date()
-    _max_d = raw_df["date"].max().date()
+    _min_d = raw_df_full["date"].min().date()
+    _max_d = raw_df_full["date"].max().date()
     _avail_days = int((_max_d - _min_d).days) + 1
 
     with st.container(border=True):
         st.markdown("#### :material/date_range: Shared Date Range & Scope Filter")
-        _sr1, _sr2, _sr3, _sr4 = st.columns([1.25, 1.0, 1.0, 1.35])
+        _sr1, _sr2, _sr3, _sr4 = st.columns([1.35, 1.0, 1.0, 1.35])
         _dt_preset = _sr1.selectbox(
             "Date Window Preset:",
-            ["Last 7 Days", "Last 14 Days", "Last 30 Days", "Full GSC History", "Custom Date Range"],
-            index=2 if _avail_days >= 30 else 3,
+            ["Match Global Date Picker", "Last 7 Days", "Last 14 Days", "Last 30 Days", "Full GSC History", "Custom Date Range"],
+            index=0,
             key="st_dt_preset",
         )
-        if _dt_preset == "Last 7 Days":
+        if _dt_preset == "Match Global Date Picker":
+            _d_start, _d_end = _global_start_d, _global_end_d
+        elif _dt_preset == "Last 7 Days":
             _d_start, _d_end = max(_min_d, _max_d - timedelta(days=6)), _max_d
         elif _dt_preset == "Last 14 Days":
             _d_start, _d_end = max(_min_d, _max_d - timedelta(days=13)), _max_d
@@ -9400,8 +10325,8 @@ elif active_module == "strategy_studio":
         elif _dt_preset == "Full GSC History":
             _d_start, _d_end = _min_d, _max_d
         else:
-            _d_start = _sr2.date_input("Start Date:", value=max(_min_d, _max_d - timedelta(days=min(29, _avail_days - 1))), min_value=_min_d, max_value=_max_d, key="st_custom_start")
-            _d_end = _sr3.date_input("End Date:", value=_max_d, min_value=_min_d, max_value=_max_d, key="st_custom_end")
+            _d_start = _sr2.date_input("Start Date:", value=_global_start_d, min_value=_min_d, max_value=_max_d, key="st_custom_start")
+            _d_end = _sr3.date_input("End Date:", value=_global_end_d, min_value=_min_d, max_value=_max_d, key="st_custom_end")
 
         if _dt_preset != "Custom Date Range":
             _sr2.text_input("Start Date:", value=_d_start.strftime("%Y-%m-%d"), disabled=True, key=make_stable_key("st_ro_s", _dt_preset, _d_start))
@@ -9420,7 +10345,7 @@ elif active_module == "strategy_studio":
     else:
         with st.spinner(f"Computing verified GSC metrics for {_d_start.strftime('%b %d')} – {_d_end.strftime('%b %d, %Y')}..."):
             st_bundle = slice_gsc_by_date_range(
-                raw_df, unfiltered_gsc_df, _d_start, _d_end, live_set,
+                raw_df_full, unfiltered_gsc_df, _d_start, _d_end, live_set,
                 vertical_filter=None if _st_vert == "All Verticals" else _st_vert,
                 exclude_local_ph=exclude_local_ph,
                 custom_negatives=custom_negatives,
