@@ -322,20 +322,20 @@ def inject_connext_brand_css():
         "h4 { font-size: 1.02rem !important; margin-top: 0.25rem !important; margin-bottom: 0.45rem !important; }",
         "h5 { font-size: 0.92rem !important; color: #1E293B !important; }",
         # Crisp Bordered SaaS Cards (st.container(border=True))
-        '.stApp .main [data-testid="stVerticalBlockBorderWrapper"] { background-color: #FFFFFF !important; border: 1px solid #E2E8F0 !important; border-radius: 10px !important; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important; padding: 14px 16px !important; }',
+        '.stApp [data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"] { background-color: #FFFFFF !important; border: 1px solid #E2E8F0 !important; border-radius: 10px !important; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important; padding: 14px 16px !important; }',
         # Forms, Inputs & Selects — Precision SaaS Controls
         '.stApp [data-testid="stForm"] { background-color: #FFFFFF !important; border: 1px solid var(--cnxt-line) !important; border-radius: 10px !important; padding: 22px 24px !important; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05) !important; }',
-        '.stApp .main label, .stApp [data-testid="stWidgetLabel"] p { color: #334155 !important; font-weight: 500 !important; font-size: 0.80rem !important; letter-spacing: -0.005em; }',
-        ".stApp .main input, .stApp .main textarea { background-color: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; border-radius: 7px !important; font-size: 0.86rem !important; }",
-        ".stApp .main input:focus, .stApp .main textarea:focus { border-color: #005AAC !important; box-shadow: 0 0 0 3px rgba(0, 90, 172, 0.12) !important; }",
-        '.stApp .main [data-baseweb="select"] > div { background-color: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; border-radius: 7px !important; font-size: 0.85rem !important; min-height: 36px; }',
-        '.stApp .main [data-baseweb="select"] span, .stApp .main [data-baseweb="select"] input { color: #0F172A !important; }',
+        '.stApp [data-testid="stMain"] label, .stApp [data-testid="stWidgetLabel"] p { color: #334155 !important; font-weight: 500 !important; font-size: 0.80rem !important; letter-spacing: -0.005em; }',
+        '.stApp [data-testid="stMain"] input, .stApp [data-testid="stMain"] textarea { background-color: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; border-radius: 7px !important; font-size: 0.86rem !important; }',
+        '.stApp [data-testid="stMain"] input:focus, .stApp [data-testid="stMain"] textarea:focus { border-color: #005AAC !important; box-shadow: 0 0 0 3px rgba(0, 90, 172, 0.12) !important; }',
+        '.stApp [data-testid="stMain"] [data-baseweb="select"] > div { background-color: #FFFFFF !important; color: #0F172A !important; border: 1px solid #CBD5E1 !important; border-radius: 7px !important; font-size: 0.85rem !important; min-height: 36px; }',
+        '.stApp [data-testid="stMain"] [data-baseweb="select"] span, .stApp [data-testid="stMain"] [data-baseweb="select"] input { color: #0F172A !important; }',
         '[data-baseweb="popover"], [data-baseweb="menu"] { background-color: #FFFFFF !important; color: #0F172A !important; border: 1px solid #E2E8F0 !important; border-radius: 8px !important; box-shadow: 0 10px 25px rgba(15,23,42,0.10) !important; }',
         '[data-baseweb="menu"] li { color: #0F172A !important; font-size: 0.85rem !important; }',
-        '.stApp .main [data-testid="stRadio"] label p, .stApp .main [data-testid="stCheckbox"] label p { color: #1E293B !important; font-size: 0.84rem !important; }',
-        '.stApp .main [data-testid="stExpander"] { background-color: #FFFFFF !important; border: 1px solid var(--cnxt-line) !important; border-radius: 8px !important; box-shadow: 0 1px 2px rgba(15,23,42,0.03); }',
-        '.stApp .main [data-testid="stExpander"] summary p { color: #0F172A !important; font-weight: 600 !important; font-size: 0.86rem !important; }',
-        '.stApp .main [data-testid="stCodeBlock"] pre { background-color: #0B1221 !important; color: #E2E8F0 !important; border-radius: 8px !important; font-family: var(--font-mono) !important; font-size: 0.80rem !important; border: 1px solid #1E293B; }',
+        '.stApp [data-testid="stMain"] [data-testid="stRadio"] label p, .stApp [data-testid="stMain"] [data-testid="stCheckbox"] label p { color: #1E293B !important; font-size: 0.84rem !important; }',
+        '.stApp [data-testid="stMain"] [data-testid="stExpander"] { background-color: #FFFFFF !important; border: 1px solid var(--cnxt-line) !important; border-radius: 8px !important; box-shadow: 0 1px 2px rgba(15,23,42,0.03); }',
+        '.stApp [data-testid="stMain"] [data-testid="stExpander"] summary p { color: #0F172A !important; font-weight: 600 !important; font-size: 0.86rem !important; }',
+        '.stApp [data-testid="stMain"] [data-testid="stCodeBlock"] pre { background-color: #0B1221 !important; color: #E2E8F0 !important; border-radius: 8px !important; font-family: var(--font-mono) !important; font-size: 0.80rem !important; border: 1px solid #1E293B; }',
         # Crisp SaaS Buttons (No bulky marketing pills)
         '.stButton > button[kind="primary"], div[data-testid="stFormSubmitButton"] > button { background-color: #005AAC !important; color: #FFFFFF !important; font-family: var(--font-sans) !important; font-weight: 600 !important; font-size: 0.83rem !important; border: 1px solid #005AAC !important; border-radius: 7px !important; padding: 0.44rem 1.05rem !important; box-shadow: 0 1px 2px rgba(0, 90, 172, 0.20) !important; transition: all 0.15s ease; }',
         '.stButton > button[kind="primary"]:hover, div[data-testid="stFormSubmitButton"] > button:hover { background-color: #071776 !important; border-color: #071776 !important; color: #FFFFFF !important; }',
@@ -365,7 +365,7 @@ def inject_connext_brand_css():
         'section[data-testid="stSidebar"] [data-testid="stExpander"] .stButton > button { justify-content: center !important; background-color: #005AAC !important; color: #FFFFFF !important; border: 1px solid #005AAC !important; border-left: 1px solid #005AAC !important; margin-top: 4px !important; }',
         ".cnxt-nav-grp { font-family: var(--font-mono); font-size: 0.65rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.13em; color: #64748B !important; margin: 8px 0 3px 6px; }",
         # Segmented Control & Active Filter Chips Polish
-        '.stApp .main [data-testid="stSegmentedControl"] button { font-size: 0.81rem !important; font-weight: 600 !important; border-radius: 6px !important; }',
+        '.stApp [data-testid="stMain"] [data-testid="stSegmentedControl"] button { font-size: 0.81rem !important; font-weight: 600 !important; border-radius: 6px !important; }',
         ".cnxt-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px 0; }",
         # AI Insights & Key Findings Panel (Signature Enterprise AI Intelligence Card)
         ".cnxt-ai-panel { background: #FFFFFF; border: 1px solid #C7D2FE; border-radius: 10px; overflow: hidden; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(79, 70, 229, 0.06); }",
@@ -409,7 +409,7 @@ def inject_connext_brand_css():
         'section[data-testid="stSidebar"] .stButton > button:hover [data-testid="stIconMaterial"] { color: #E2E8F0 !important; }',
         'section[data-testid="stSidebar"] .stButton > button[kind="primary"] [data-testid="stIconMaterial"] { color: #38BDF8 !important; }',
         '.stTabs [data-baseweb="tab"] [data-testid="stIconMaterial"] { font-size: 0.98rem !important; vertical-align: -2px; margin-right: 2px; }',
-        '.stApp .main h4 [data-testid="stIconMaterial"], .stApp .main h5 [data-testid="stIconMaterial"] { color: #005AAC !important; font-size: 1.08rem !important; vertical-align: -3px; margin-right: 4px; }',
+        '.stApp [data-testid="stMain"] h4 [data-testid="stIconMaterial"], .stApp [data-testid="stMain"] h5 [data-testid="stIconMaterial"] { color: #005AAC !important; font-size: 1.08rem !important; vertical-align: -3px; margin-right: 4px; }',
         ".cnxt-breadcrumb { font-family: var(--font-mono); font-size: 0.69rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.11em; color: #005AAC; margin-bottom: 2px; }",
         ".cnxt-page-title { font-size: 1.38rem; font-weight: 700; color: #0F172A; letter-spacing: -0.025em; margin: 0; line-height: 1.25; }",
         ".cnxt-page-sub { font-size: 0.85rem; color: #64748B; margin: 3px 0 0 0; line-height: 1.45; }",
@@ -454,6 +454,14 @@ def inject_connext_brand_css():
         'span[data-baseweb="tag"] { background-color: #EFF6FF !important; color: #1E40AF !important; border: 1px solid #BFDBFE !important; border-radius: 5px !important; font-size: 0.78rem !important; font-weight: 600 !important; }',
         'span[data-baseweb="tag"] svg { fill: #1E40AF !important; }',
         '[data-testid="stDataFrame"] { border: 1px solid #E2E8F0; border-radius: 8px; overflow: hidden; }',
+        # Plain-English Coach Strip (For Non-SEO / Non-Paid Team Members)
+        ".cnxt-coach-card { background: linear-gradient(90deg, #F0F9FF 0%, #F8FAFC 100%); border: 1px solid #BAE6FD; border-left: 4px solid #005AAC; border-radius: 10px; padding: 11px 15px; margin-bottom: 13px; box-shadow: 0 1px 2px rgba(15,23,42,0.03); }",
+        ".cnxt-coach-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }",
+        ".cnxt-coach-pill { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #0369A1; background: #E0F2FE; border: 1px solid #BAE6FD; padding: 2px 8px; border-radius: 5px; }",
+        ".cnxt-coach-role { font-size: 0.74rem; font-weight: 600; color: #475569; }",
+        ".cnxt-coach-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }",
+        ".cnxt-coach-col { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 7px; padding: 9px 11px; font-size: 0.80rem; color: #334155; line-height: 1.45; }",
+        ".cnxt-coach-col strong { display: block; font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: #005AAC; margin-bottom: 3px; }",
     ]
     _inject_html_safe("<style>\n" + "\n".join(css_rules) + "\n</style>")
 
@@ -651,6 +659,48 @@ def render_workspace_header(breadcrumb: str, title: str, subtitle: str, guide_wh
         else:
             with st.expander("Guide", expanded=False):
                 st.markdown(f"**What:** {guide_what}\n\n**Expect:** {guide_expect}\n\n**Act:** {guide_act}")
+
+
+def render_plain_english_guide(what_it_shows: str, how_to_read: str, next_step: str, role_tag: str = "For Everyone"):
+    """Compact, zero-jargon 3-column coach bar shown at the top of each module when Plain-English Guide Mode is enabled."""
+    if not st.session_state.get("sb_plain_english_mode", True):
+        return
+    st.markdown(
+        f'<div class="cnxt-coach-card">'
+        f'<div class="cnxt-coach-top">'
+        f'<span class="cnxt-coach-pill">{svg_icon("book", size=12, color="#0369A1", stroke=2.1)} PLAIN-ENGLISH QUICK GUIDE</span>'
+        f'<span class="cnxt-coach-role">Best for: {html.escape(role_tag)} &nbsp;•&nbsp; Toggle off anytime in Sidebar → Workspace Settings</span>'
+        f'</div>'
+        f'<div class="cnxt-coach-grid">'
+        f'<div class="cnxt-coach-col"><strong>1. What You Are Looking At</strong>{what_it_shows}</div>'
+        f'<div class="cnxt-coach-col"><strong>2. How to Read the Numbers</strong>{how_to_read}</div>'
+        f'<div class="cnxt-coach-col"><strong>3. What to Do Next</strong>{next_step}</div>'
+        f'</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def render_goal_launcher(key_prefix: str = "gl"):
+    """1-click business-goal router so non-SEO/non-Paid team members jump straight to the right workspace."""
+    goals = [
+        ("Pull a Leadership Report", "strategy_studio", ":material/summarize:", "Export date-filtered executive summary, Excel & AI narrative"),
+        ("Pick a Blog to Write / Update", "content", ":material/article:", "See missing topics, page refreshes & Page 1 internal links"),
+        ("Find Paid Ads Keywords", "paid_ads", ":material/campaign:", "Get ready-to-buy B2B keywords, negatives & RSA ad copy"),
+        ("Fix Pages Losing Traffic", "pages", ":material/troubleshoot:", "Spot slipping Google pages & grade live Webflow HTML"),
+        ("Spy on 12 Competitors", "comp_blogs", ":material/hub:", "Audit rival blogs, Google Trends, Bing & US Ad Libraries"),
+    ]
+    cols = st.columns(len(goals))
+    for col, (lbl, target_mod, ico, tip) in zip(cols, goals):
+        col.button(
+            lbl,
+            icon=ico,
+            key=f"{key_prefix}_go_{target_mod}",
+            help=tip,
+            width="stretch",
+            on_click=_select_nav_module,
+            args=(target_mod,),
+        )
 
 
 
@@ -988,7 +1038,7 @@ def build_paid_ads_insights(view_ads_topics: pd.DataFrame, rec_kws_df: pd.DataFr
             "tone": "ai",
             "title": "Verify Live CPC Bids ($0 via Keyword Planner)",
             "body_html": f"Export up to 500 cleaned B2B keywords from your <strong>{len(rec_kws_df):,}</strong> GSC keywords into Google Keyword Planner and upload the CSV to unlock real bid ranges.",
-            "action": "Use 'Export Clean List for Google Keyword Planner (.txt)' in Sub-Tab B",
+            "action": "Use 'Export Clean List for Google Keyword Planner (.txt)' in the Keywords & Negatives tab",
         })
     return findings, ctx
 
@@ -1050,7 +1100,7 @@ def build_content_insights(truly_new_df: pd.DataFrame, existing_blogs_df: pd.Dat
             "tone": "warn",
             "title": f"{len(existing_services_df)} Commercial Pages Ready for FAQ Schema",
             "body_html": f"Highest-demand service page: <code>{html.escape(url_to_path(str(s0['Service / Industry Page'])))}</code> ({int(s0['7d Impr.']):,} 7d impr., {html.escape(str(s0['Google Rank']))}).",
-            "action": "Generate FAQPage JSON-LD in Sub-Tab D & embed in Webflow page head",
+            "action": "Generate FAQPage JSON-LD in the Writer Brief & FAQ Schema tab & embed in Webflow page head",
         })
     return findings, ctx
 
@@ -1134,7 +1184,7 @@ def build_ai_topics_insights(f_ai: pd.DataFrame, ai_groups_df: pd.DataFrame, ai_
             "tone": "blue",
             "title": f"{new_gap_cnt} Brand-New AI Content Gaps Identified",
             "body_html": f"Priority group: <strong>{html.escape(trunc_text(str(top_g['AI Topic Group']), 46))}</strong> ({int(top_g['Brand-New Queries'])} brand-new Qs, {int(top_g['Recent Impr.']):,} impr., {html.escape(str(top_g['Coverage']))}).",
-            "action": "Open Sub-Tab C to run Live Google Search Grounding & Gemini Copy Studio",
+            "action": "Open the Gemini, Grounding & AIO Studio tab to run Live Google Search Grounding & copy briefs",
         })
         ctx["top_5_ai_groups"] = ai_groups_df.head(5)[["AI Topic Group", "Vertical", "Funnel", "Brand-New Queries", "Avg AIO Score", "Recent Impr.", "Coverage", "Missing Fan-Out Gaps"]].to_dict(orient="records")
 
@@ -3835,21 +3885,21 @@ def build_google_trends_scorecard(
             cov_lbl = "Covered in Sitemap" if chk["already_exists_in_sitemap"] else "New Topic Gap"
             target_url = chk["best_money_url"]
 
-        # Live Connext GSC 30d impressions & weighted rank matching this topic phrase
-        gsc_impr_30, gsc_rank_lbl = 0, "Not in GSC (30d)"
+        # Live Connext GSC impressions & weighted rank inside the active Global Date Picker window
+        gsc_impr_win, gsc_rank_lbl = 0, "Not in GSC (Active Period)"
         if not gsc_30.empty:
             kw_low = str(kw).lower().strip()
             toks = [t for t in re.findall(r"[a-z0-9]+", kw_low) if len(t) > 2]
             m_mask = gsc_30["query"].str.contains(re.escape(kw_low), regex=True, na=False)
             if not m_mask.any() and len(toks) >= 2:
-                # Require all core tokens present
+                # Require all core tokens present as whole-word prefixes
                 m_mask = pd.Series(True, index=gsc_30.index)
                 for tk in toks[:3]:
-                    m_mask &= gsc_30["query"].str.contains(rf"{re.escape(tk)}", regex=True, na=False)
+                    m_mask &= gsc_30["query"].str.contains(rf"\b{re.escape(tk)}", regex=True, na=False)
             sub_g = gsc_30[m_mask]
             if not sub_g.empty:
-                gsc_impr_30 = int(sub_g["impressions"].sum())
-                w_pos = float((sub_g["position"] * sub_g["impressions"]).sum() / max(gsc_impr_30, 1))
+                gsc_impr_win = int(sub_g["impressions"].sum())
+                w_pos = float((sub_g["position"] * sub_g["impressions"]).sum() / max(gsc_impr_win, 1))
                 gsc_rank_lbl = human_rank_label(w_pos)
 
         rows.append({
@@ -3861,7 +3911,7 @@ def build_google_trends_scorecard(
             "Peak Date": peak_dt,
             "_mom_num": mom_pct,
             "Momentum": fmt_signed_pct(mom_pct),
-            "Connext GSC 30d Impr.": gsc_impr_30,
+            "Connext GSC Impr.": gsc_impr_win,
             "Connext Google Rank": gsc_rank_lbl,
             "Connext Status": cov_lbl,
             "Target Connext Page": target_url,
@@ -6297,6 +6347,14 @@ def _render_sidebar_nav(counts: dict | None = None):
 st.sidebar.divider()
 st.sidebar.markdown('<div class="cnxt-nav-grp">WORKSPACE SETTINGS</div>', unsafe_allow_html=True)
 
+_pe_ctrl = st.sidebar.toggle if hasattr(st.sidebar, "toggle") else st.sidebar.checkbox
+plain_english_mode = _pe_ctrl(
+    "Plain-English Guide Mode",
+    value=True,
+    key="sb_plain_english_mode",
+    help="Shows concise, zero-jargon explanations and 'What to Do Next' coach cards at the top of each workspace. Turn off for a more compact power-user view.",
+)
+
 unfiltered_gsc_df = pd.DataFrame()
 brand_regex = DEFAULT_BRAND_REGEX
 
@@ -6905,11 +6963,12 @@ brand_new_ai_badge = int(
 weighted_rank_kpi = compute_weighted_avg_rank(f_trends)
 
 _nav_bofu_cnt = int((f_trends["funnel"] == "BOFU — Ready to Buy").sum()) if not f_trends.empty else 0
+_nav_content_tasks = len(truly_new_df) + len(existing_blogs_df) + len(existing_services_df)
 _render_sidebar_nav({
     "overview": len(f_trends),
     "pages": len(f_decay),
     "ai_topics": brand_new_ai_badge,
-    "content": len(truly_new_df),
+    "content": _nav_content_tasks,
     "paid_ads": _nav_bofu_cnt,
     "strategy_studio": "3 Tools",
     "comp_ads": len(COMPETITORS_REGISTRY),
@@ -6924,10 +6983,19 @@ if active_module == "overview":
         "ORGANIC RESEARCH / OVERVIEW",
         "Domain Overview & Demand Radar",
         "Real-time Google Search Console demand velocity, SERP position distribution, funnel mix, and verified commercial page routing.",
-        "Shows Connext-relevant B2B topics gaining search visibility on Google using 100% real GSC Impressions, Clicks, 7d CTR, and Rank.",
+        "Shows Connext-relevant B2B topics gaining search visibility on Google using 100% real GSC Impressions, Clicks, CTR, and Rank.",
         "Unified domain KPI strip, Ahrefs-style SERP position distribution bar, branded vs. non-branded visibility curves, and a multi-sheet Excel workbook.",
         "Review surging B2B topics by horizon, inspect individual daily trend curves, export the Excel report, or generate an Executive Teams Brief.",
     )
+    render_plain_english_guide(
+        "Real Google searches where US B2B buyers are seeing Connext right now, filtered to your active Global Date Period.",
+        "<strong>Impressions</strong> = views on Google; <strong>CTR</strong> = % who clicked; <strong>Rank #1–#10</strong> = Google Page 1; <strong>BOFU</strong> = buyers ready to hire now.",
+        "Check the <strong>Next Step</strong> column in the table below, export Excel for leadership, or use a 1-click goal shortcut below.",
+        role_tag="Leadership, Marketing, Sales & Writers",
+    )
+    if st.session_state.get("sb_plain_english_mode", True):
+        with st.expander("What Do You Want to Do Today? (1-Click Shortcuts)", icon=":material/explore:", expanded=False):
+            render_goal_launcher("ov_gl")
 
     top_bar1, top_bar2 = st.columns([2.9, 1.1])
     with top_bar1:
@@ -6964,11 +7032,13 @@ if active_module == "overview":
         else:
             vdf["signed_growth"] = vdf.apply(format_peak_surge, axis=1)
 
+    _eff_recent_d = min(7, _global_span_days)
+    _eff_month_d = min(30, _global_span_days)
     _imp_col = "impressions_30d" if _use_30d_view else "impressions_7d"
     _clk_col = "clicks_30d" if _use_30d_view else "clicks_7d"
     _ctr_col = "real_ctr_30d_%" if _use_30d_view else "real_ctr_7d_%"
-    _win_tag = "30d" if _use_30d_view else "7d"
-    _win_long = "30-Day" if _use_30d_view else "7-Day"
+    _win_tag = f"{_eff_month_d}d" if _use_30d_view else f"{_eff_recent_d}d"
+    _win_long = f"{_eff_month_d}-Day" if _use_30d_view else f"{_eff_recent_d}-Day"
 
     _imp_view_tot = int(vdf[_imp_col].sum()) if not vdf.empty else 0
     _clk_view_tot = int(vdf[_clk_col].sum()) if not vdf.empty else 0
@@ -7327,23 +7397,23 @@ if active_module == "overview":
                     exp_vdf[["priority_score", "topic", "horizons", "top_rising_queries", "sector", "funnel", "funnel_reason", "team_action", "sparkline_7d", _imp_col, _clk_col, _ctr_col, "signed_growth", "google_rank_label", "primary_page", "primary_page_role", "recommended_money_page"]],
                     width="stretch", hide_index=True, key="tbl_overview",
                     column_config={
-                        "priority_score": st.column_config.ProgressColumn("Priority", min_value=0, max_value=100, format="%d"),
-                        "topic": "Topic",
-                        "horizons": "Surging In",
-                        "top_rising_queries": st.column_config.TextColumn("Top Keywords in Cluster", width="medium"),
-                        "sector": "Vertical",
-                        "funnel": "Funnel Stage",
-                        "funnel_reason": "Why This Funnel",
-                        "team_action": "Next Step",
-                        "sparkline_7d": st.column_config.LineChartColumn("7d Trend", width="small"),
-                        _imp_col: st.column_config.NumberColumn(f"{_win_tag} Impr."),
-                        _clk_col: st.column_config.NumberColumn(f"{_win_tag} Clicks"),
-                        _ctr_col: st.column_config.NumberColumn(f"{_win_tag} CTR", format="%.2f%%"),
-                        "signed_growth": g_lbl,
-                        "google_rank_label": "Google Rank",
-                        "primary_page": st.column_config.LinkColumn("Currently Ranking URL"),
-                        "primary_page_role": "Ranking Page Type",
-                        "recommended_money_page": st.column_config.LinkColumn("Target Service Page"),
+                        "priority_score": st.column_config.ProgressColumn("Priority", min_value=0, max_value=100, format="%d", help="0–100 score combining buyer readiness (BOFU/MOFU/TOFU), search volume, surge speed, and ranking opportunity."),
+                        "topic": st.column_config.TextColumn("Topic", help="Grouped B2B search theme discovered from live Google Search Console."),
+                        "horizons": st.column_config.TextColumn("Surging In", help="Which timeframe triggered the surge: Today (3-day spike), Week (7-day), or Month (30-day)."),
+                        "top_rising_queries": st.column_config.TextColumn("Top Keywords in Cluster", width="medium", help="Exact phrases real Google searchers typed inside this topic."),
+                        "sector": st.column_config.TextColumn("Vertical", help="Connext industry or service vertical mapped to this search theme."),
+                        "funnel": st.column_config.TextColumn("Funnel Stage", help="BOFU = ready to buy/hire; MOFU = comparing options; TOFU = early awareness/definitions."),
+                        "funnel_reason": st.column_config.TextColumn("Why This Funnel", help="Plain-English clue explaining why this topic was classified as BOFU, MOFU, or TOFU."),
+                        "team_action": st.column_config.TextColumn("Next Step", help="Recommended owner action: Launch Paid Ads, Update Existing Page, Write New Page, or Defend Top 3 Rank."),
+                        "sparkline_7d": st.column_config.LineChartColumn(f"{_eff_recent_d}d Trend", width="small", help="Daily impression curve across the recent window."),
+                        _imp_col: st.column_config.NumberColumn(f"{_win_tag} Impr.", help="How many times a Connext page appeared on Google screens."),
+                        _clk_col: st.column_config.NumberColumn(f"{_win_tag} Clicks", help="Actual visits to connextglobal.com from Google Search."),
+                        _ctr_col: st.column_config.NumberColumn(f"{_win_tag} CTR", format="%.2f%%", help="Click-Through Rate = Clicks divided by Impressions. Under 2% on Page 1 means titles/descriptions can be improved."),
+                        "signed_growth": st.column_config.TextColumn(g_lbl, help="Percentage acceleration compared to the preceding baseline period."),
+                        "google_rank_label": st.column_config.TextColumn("Google Rank", help="Average unpaid Google position. Top 3 (#1–3) gets peak clicks; Page 1 is #1–10; Page 2 is #11–20."),
+                        "primary_page": st.column_config.LinkColumn("Currently Ranking URL", help="The actual Connext page currently getting the most impressions for this topic."),
+                        "primary_page_role": st.column_config.TextColumn("Ranking Page Type", help="Whether Google is ranking a commercial Service/Industry page or an editorial Blog post."),
+                        "recommended_money_page": st.column_config.LinkColumn("Target Service Page", help="Best verified commercial Connext page to send Paid Ads or internal blog links to."),
                     },
                 )
 
@@ -7388,6 +7458,12 @@ elif active_module == "pages":
         "Actionable decay alerts, exact URLs ranking on Google, a sitemap breakdown, and a 0–100 HTML audit checklist with optional Gemini Webflow rewrites.",
         "Fix Decay pages on Page 1 first, audit slipping URLs with the Live On-Page Grader, and ship Title/H1/FAQ schema fixes to Webflow.",
     )
+    render_plain_english_guide(
+        "Health monitor for your website: pages losing Google visibility (<strong>Content Decay</strong>), pages people see but don't click (<strong>CTR Quick-Wins</strong>), and a live HTML page grader.",
+        "<strong>▼</strong> means rank dropped (e.g., #5 → #9); <strong>Live Webflow Page</strong> needs content updates; <strong>Archived URL</strong> simply needs a 301 redirect check.",
+        "Filter Decay Alerts to <strong>Live Webflow Pages Only</strong>, then test any slipping URL in the <strong>URL Inspector &amp; HTML Audit</strong> tab to get an instant Webflow fix list.",
+        role_tag="Web Team, Content Editors & SEO",
+    )
     _ctr_qw_cnt = int(((f_trends["is_striking_distance"]) & (f_trends["real_ctr_7d_%"] < 2.0)).sum()) if not f_trends.empty else 0
     _cann_cnt = int(f_trends["is_cannibalized"].sum()) if not f_trends.empty else 0
     render_kpi_strip([
@@ -7426,7 +7502,11 @@ elif active_module == "pages":
                     hide_index=True,
                     key="tbl_decay",
                     column_config={
-                        "Affected Page": st.column_config.LinkColumn("Affected Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        "Page Type": st.column_config.TextColumn("Page Type", help="Live Webflow pages need content updates; 'Archived / Historical URL' means an old pre-migration URL that just needs a 301 redirect check."),
+                        "Impr. Change": st.column_config.TextColumn("Impr. Change", help="Percentage drop in Google views compared to the prior baseline."),
+                        "Rank Change": st.column_config.TextColumn("Rank Change", help="▼ shows how many Google positions were lost; ▲ shows positions gained."),
+                        "Affected Page": st.column_config.LinkColumn("Affected Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)", help="Exact Connext page experiencing the drop."),
+                        "Recommended Refresh": st.column_config.TextColumn("Recommended Refresh", help="Plain-English fix recommended for Webflow or content editors."),
                     },
                 )
                 st.download_button("Export Decay Alerts CSV", _view_decay.to_csv(index=False).encode("utf-8"), file_name="connext_content_decay_alerts.csv", mime="text/csv", key="dl_decay_csv", icon=":material/download:")
@@ -7631,8 +7711,14 @@ elif active_module == "paid_ads":
         "Paid Search & PPC Campaign Builder",
         "Convert real B2B search demand into Exact/Phrase keyword lists, negative keyword exclusions, day-of-week pacing, and validated RSAs.",
         "Turns Connext's real GSC search demand into ready-to-launch Google & Bing Ads keyword lists routed to verified commercial Service Pages.",
-        "Real 7d & 30d GSC Impressions, Clicks, 30d CTR, Rank, harvested non-B2B negatives, and real Google Keyword Planner volumes/bids when uploaded.",
+        "Real GSC Impressions, Clicks, CTR, Rank, harvested non-B2B negatives, and real Google Keyword Planner volumes/bids when uploaded.",
         "Keep BOFU-only checked to protect ad spend, export negative keywords, optionally upload Keyword Planner CSV, and generate validated RSAs.",
+    )
+    render_plain_english_guide(
+        "Turns proven buyer searches into ready-to-launch Google &amp; Bing Ads campaigns—while blocking job-seeker clicks that waste budget.",
+        "<strong>P0 / P1</strong> = ready-to-buy searches where Connext ranks below #5 organically (highest ad ROI); <strong>[Exact] / &ldquo;Phrase&rdquo;</strong> = strict B2B keyword targeting; <strong>Negatives</strong> = words to block.",
+        "Keep <strong>BOFU-only</strong> checked, export the <strong>Negative Keywords (.txt)</strong> list to block waste, and use <strong>Ad Group &amp; Gemini RSA Studio</strong> for ready-to-paste ad copy.",
+        role_tag="Paid Media, Growth & Marketing Managers",
     )
 
     with st.expander("Optional: Upload Free Google Keyword Planner CSV for Real Monthly Volume & Top-of-Page Bid Ranges ($)", icon=":material/upload_file:", expanded=bool(kp_lookup_dict)):
@@ -7668,13 +7754,14 @@ elif active_module == "paid_ads":
     )
 
     _bofu_cnt = int((f_trends["funnel"] == "BOFU — Ready to Buy").sum()) if not f_trends.empty else 0
+    _ads_m_days = min(30, _global_span_days)
     _imp_30d = int(f_trends["impressions_30d"].sum()) if not f_trends.empty else 0
     _clk_30d = int(f_trends["clicks_30d"].sum()) if not f_trends.empty else 0
     _ctr_30d = round((_clk_30d / max(_imp_30d, 1)) * 100, 2) if _imp_30d > 0 else 0.0
     _wasted_impr_kpi = int(harvested_neg_df.iloc[:, 1].sum()) if not harvested_neg_df.empty else 0
     render_kpi_strip([
         {"label": "BOFU Buyer Topics", "value": f"{_bofu_cnt:,}", "pill": "HIGH INTENT", "tone": "warn", "sub": f"{len(base_ads_kws_all):,} eligible paid keywords"},
-        {"label": "30d Organic Demand", "value": f"{_imp_30d:,}", "pill": f"{_clk_30d:,} CLICKS", "tone": "blue", "sub": f"Blended 30d organic CTR: {_ctr_30d:.2f}%"},
+        {"label": f"{_ads_m_days}d Organic Demand", "value": f"{_imp_30d:,}", "pill": f"{_clk_30d:,} CLICKS", "tone": "blue", "sub": f"Blended {_ads_m_days}d organic CTR: {_ctr_30d:.2f}%"},
         {"label": "Harvested Negatives", "value": f"{len(harvested_neg_df):,}", "pill": "WASTE SHIELD", "tone": "red" if len(harvested_neg_df) > 0 else "ok", "sub": f"{_wasted_impr_kpi:,} wasted GSC impr. blocked"},
         {"label": "Keyword Planner CSV", "value": f"{len(kp_lookup_dict):,}" if kp_lookup_dict else "Standby", "pill": "LOADED" if kp_lookup_dict else "OPTIONAL", "tone": "ok" if kp_lookup_dict else "blue", "sub": "Real CPC bid ranges & monthly volume"},
     ])
@@ -7696,7 +7783,7 @@ elif active_module == "paid_ads":
     dow_agg["Day"] = pd.Categorical(dow_agg["Day"], categories=dow_order, ordered=True)
     dow_agg = dow_agg.sort_values("Day")
 
-    pa_findings, pa_ctx = build_paid_ads_insights(view_ads_topics, rec_kws_df, harvested_neg_df, dow_agg, kp_lookup_dict)
+    pa_findings, pa_ctx = build_paid_ads_insights(view_ads_topics, base_ads_kws_all, harvested_neg_df, dow_agg, kp_lookup_dict)
     render_ai_insights_panel("paid_ads", "Paid Search & PPC Efficiency Findings", pa_findings, pa_ctx, gemini_secret_key, auto_run_gemini_insights)
 
     ad_t1, ad_t2, ad_t3 = st.tabs([
@@ -7724,7 +7811,7 @@ elif active_module == "paid_ads":
                 )
         with st.container(border=True):
             st.markdown(f"#### :material/schedule: Day-of-Week Search Rhythm ({dow_scope_lbl})")
-            st.caption(f"Daily averages computed across **{_gsc_win_lbl}** (controlled by Sidebar → GSC History Window).")
+            st.caption(f"Daily averages computed across **{_gsc_win_lbl}** (controlled by the Global Date Picker at the top).")
             dow_plot = dow_agg.copy()
             dow_plot["Period"] = dow_plot["Day"].apply(lambda d: "Weekend" if str(d) in ("Saturday", "Sunday") else "Weekday")
             fig_dow = px.bar(
@@ -7770,11 +7857,13 @@ elif active_module == "paid_ads":
                     st.dataframe(
                         scoped_kws, width="stretch", hide_index=True, key="tbl_ads_k",
                         column_config={
-                            "7d Impr. (GSC)": st.column_config.NumberColumn("7d Impr.", format="%d"),
-                            "30d Impr. (GSC)": st.column_config.NumberColumn("30d Impr.", format="%d"),
-                            "30d Clicks (GSC)": st.column_config.NumberColumn("30d Clicks", format="%d"),
-                            "30d CTR (%)": st.column_config.NumberColumn("30d CTR", format="%.2f%%"),
-                            "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                            "Funnel": st.column_config.TextColumn("Funnel", help="BOFU = high buyer intent (best for Paid Ads); MOFU = evaluating options."),
+                            "7d Impr. (GSC)": st.column_config.NumberColumn(f"{min(7, _global_span_days)}d Impr.", format="%d", help="Recent Google Search appearances inside your active period."),
+                            "30d Impr. (GSC)": st.column_config.NumberColumn(f"{_ads_m_days}d Impr.", format="%d", help="Broader Google Search appearances in your active window."),
+                            "30d Clicks (GSC)": st.column_config.NumberColumn(f"{_ads_m_days}d Clicks", format="%d"),
+                            "30d CTR (%)": st.column_config.NumberColumn(f"{_ads_m_days}d CTR", format="%.2f%%"),
+                            "Match Type": st.column_config.TextColumn("Match Type", help="[Exact] matches only that exact search; \"Phrase\" allows close words before/after. Keeps B2B spend tight."),
+                            "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)", help="Verified commercial landing page to send ad clicks to (never a blog)."),
                         },
                     )
                     d1, d2 = st.columns(2)
@@ -7898,9 +7987,15 @@ elif active_module == "content":
         "GROWTH & CONTENT / ARCHITECTURE",
         "Content Gaps, Refreshes & Internal Linking",
         "Sitemap-verified editorial roadmap separating new blog gaps, existing blog refreshes, commercial pages, internal link equity, and FAQ schema.",
-        "Separates your content roadmap into 4 sitemap-verified buckets: New Blog Gaps, Existing Blog Refreshes (including root-level blogs), Service Page Optimizations, and Contextual Internal Links.",
+        "Separates your content roadmap into sitemap-verified buckets: New Blog Gaps, Existing Blog Refreshes (including root-level blogs), Page 1 Link Hubs, Service Page Optimizations, and Contextual Internal Links.",
         "Zero duplicate content: every topic is checked against live GSC URLs and connextglobal.com/sitemap.xml before flagging a gap.",
-        "Assign True Content Gaps to writers, update existing blogs, add contextual links in Webflow, and paste FAQPage JSON-LD schema.",
+        "Assign True Content Gaps to writers, update existing blogs, add Page 1 internal links in Webflow, and paste FAQPage JSON-LD schema.",
+    )
+    render_plain_english_guide(
+        "Your complete content to-do list: what <strong>new blogs to write</strong>, which <strong>existing articles to refresh</strong>, and which <strong>Google Page 1 pages</strong> to link together.",
+        "<strong>True Content Gaps</strong> = Connext has no page yet; <strong>Refreshes</strong> = update an existing URL instead of writing a duplicate; <strong>Page 1 Hubs</strong> = your strongest pages (#1–#10) that boost new articles when linked.",
+        "Assign <strong>P1</strong> items to writers, look up Page 1 links before publishing any new blog, and copy ready-made outlines from <strong>Writer Brief &amp; FAQ Schema</strong>.",
+        role_tag="Content Writers, Editors & SEO",
     )
     _p1_top3_cnt = int((f_page1_hubs["Avg Rank"] <= 3.0).sum()) if not f_page1_hubs.empty else 0
     render_kpi_strip([
@@ -7987,9 +8082,9 @@ elif active_module == "content":
         with st.container(border=True):
             st.markdown(f"#### :material/workspace_premium: Most Relevant Page 1 Pages for New Blogs & Pages ({len(f_page1_hubs)})")
             st.markdown(
-                """<div class="cnxt-callout">
-<strong>How to Use Page 1 Link Hubs:</strong> Every URL below is a live <code>connextglobal.com</code> page currently averaging <strong>Google Page 1 (Organic Position #1–#10)</strong> on real non-branded B2B queries over the last 30 days.
-Link <strong>TO</strong> Commercial Targets from every new blog post, and add outbound links <strong>FROM</strong> Page 1 Editorial Hubs into newly published blogs and service pages to pass immediate ranking equity.
+                f"""<div class="cnxt-callout">
+<strong>How to Use Page 1 Link Hubs:</strong> Every URL below is a live <code>connextglobal.com</code> page averaging <strong>Google Page 1 (Organic Position #1–#10)</strong> on real non-branded B2B queries during <strong>{html.escape(_gsc_win_lbl)}</strong>.
+Link <strong>TO</strong> Commercial Targets from every new blog post, and add outbound links <strong>FROM</strong> Page 1 Editorial Hubs into newly published blogs and service pages to pass immediate ranking authority.
 </div>""",
                 unsafe_allow_html=True,
             )
@@ -8022,10 +8117,11 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                             hide_index=True,
                             key=make_stable_key("tbl_p1_match", _custom_topic_txt.strip()),
                             column_config={
-                                "Match Score": st.column_config.ProgressColumn("Relevance", min_value=0, max_value=100, format="%d"),
+                                "Match Score": st.column_config.ProgressColumn("Relevance", min_value=0, max_value=100, format="%d", help="0–100 topical + Page 1 authority match score for your new blog/page."),
                                 "Page URL": st.column_config.LinkColumn("Page 1 Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
-                                "Impressions": st.column_config.NumberColumn("30d Impr.", format="%d"),
-                                "Clicks": st.column_config.NumberColumn("30d Clicks", format="%d"),
+                                "Link Role": st.column_config.TextColumn("Link Role", help="'Link TO' = point your new blog to this commercial page; 'Link FROM & TO' = edit this strong Page 1 blog to link into your new page."),
+                                "Impressions": st.column_config.NumberColumn(f"{_global_span_days}d Impr.", format="%d"),
+                                "Clicks": st.column_config.NumberColumn(f"{_global_span_days}d Clicks", format="%d"),
                             },
                         )
                         _md_snips = "\n".join(
@@ -8052,7 +8148,7 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                     ],
                     key="sel_p1_scope",
                 )
-                _p1_min_imp = _p1_f2.number_input("Min 30d Impr.:", min_value=1, max_value=50000, value=10, step=10, key="num_p1_min_imp")
+                _p1_min_imp = _p1_f2.number_input(f"Min {_global_span_days}d Impr.:", min_value=1, max_value=50000, value=10, step=10, key="num_p1_min_imp")
                 _p1_search = _p1_f3.text_input("Search Page 1 URLs or Anchors:", placeholder="e.g., billing, colombia, -dental", key="in_p1_search")
 
                 _vp1 = f_page1_hubs.copy()
@@ -8075,12 +8171,12 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                     hide_index=True,
                     key="tbl_p1_hubs",
                     column_config={
-                        "Authority Score": st.column_config.ProgressColumn("Authority", min_value=0, max_value=100, format="%d"),
+                        "Authority Score": st.column_config.ProgressColumn("Authority", min_value=0, max_value=100, format="%d", help="0–100 strength score based on Google Page 1 rank, impressions, clicks, and Page 1 query breadth."),
                         "Page URL": st.column_config.LinkColumn("Page 1 Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
-                        "Impressions": st.column_config.NumberColumn("30d Impr.", format="%d"),
-                        "Clicks": st.column_config.NumberColumn("30d Clicks", format="%d"),
-                        "CTR (%)": st.column_config.NumberColumn("30d CTR", format="%.2f%%"),
-                        "Page 1 Queries": st.column_config.NumberColumn("P1 Queries", format="%d"),
+                        "Impressions": st.column_config.NumberColumn(f"{_global_span_days}d Impr.", format="%d"),
+                        "Clicks": st.column_config.NumberColumn(f"{_global_span_days}d Clicks", format="%d"),
+                        "CTR (%)": st.column_config.NumberColumn(f"{_global_span_days}d CTR", format="%.2f%%"),
+                        "Page 1 Queries": st.column_config.NumberColumn("P1 Queries", format="%d", help="How many distinct B2B searches this URL currently ranks on Google Page 1 for."),
                         "Top Page 1 Queries": st.column_config.TextColumn("Top Page 1 Queries", width="medium"),
                     },
                 )
@@ -8144,7 +8240,7 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                 if is_new_post or br["closest_existing_url"] != br["recommended_money_page"]:
                     link_line = f"- **Verified Commercial Service Page to Link To ({br['best_money_role']}):** `{br['recommended_money_page']}`"
                 else:
-                    link_line = "- **Internal Link Note:** This page *is* the primary commercial Service Page—add incoming links *from* blogs listed in Sub-Tab C."
+                    link_line = "- **Internal Link Note:** This page *is* the primary commercial Service Page—add incoming links *from* blogs listed in the **Blog → Service Links** tab."
                 bc1, bc2 = st.columns([1.1, 1])
                 with bc1:
                     st.markdown(
@@ -8202,6 +8298,12 @@ elif active_module == "ai_topics":
         "Mines all non-branded B2B GSC queries to separate brand-new weekly long-tail prompts likely triggering Google AI Overviews & AI Mode from old recurring queries.",
         "0–100 AI Overview Likelihood Score, Query Fan-Out angle gaps, Zero-Click AIO risk flags, Live Google Search Grounding, and Semantic Noise Auditing.",
         "Keep 'Brand-New Only' active to exclude all old queries, filter by word count or Zero-Click risk, and launch the Gemini Studio below.",
+    )
+    render_plain_english_guide(
+        "Brand-new, conversational buyer questions appearing on Google for the first time—the exact prompts that trigger <strong>Google AI Overviews</strong> and AI chat answers.",
+        "<strong>AIO Score (0–100)</strong> = how likely Google shows an AI summary; <strong>Zero-Click Risk</strong> = people read the AI answer without clicking; <strong>Fan-Out Gaps</strong> = follow-up questions (cost, comparison, compliance) missing from your page.",
+        "Pick a high-scoring group and open <strong>Gemini, Grounding &amp; AIO Studio</strong> to see whether Google AI cites Connext and copy a 45-word answer block.",
+        role_tag="Content Strategy, AEO/SEO & Product Marketing",
     )
 
     with st.container(border=True):
@@ -8409,8 +8511,10 @@ elif active_module == "ai_topics":
                     hide_index=True,
                     key="tbl_ai_groups",
                     column_config={
-                        "Avg AIO Score": st.column_config.ProgressColumn("AIO Score", min_value=0, max_value=100, format="%d"),
-                        "CTR (%)": st.column_config.NumberColumn("CTR", format="%.2f%%"),
+                        "Avg AIO Score": st.column_config.ProgressColumn("AIO Score", min_value=0, max_value=100, format="%d", help="0–100 likelihood that Google shows an AI Overview summary for these questions."),
+                        "CTR (%)": st.column_config.NumberColumn("CTR", format="%.2f%%", help="Clicks divided by impressions. Very low CTR on Page 1 signals Google's AI box may be absorbing clicks."),
+                        "Zero-Click Risk": st.column_config.NumberColumn("Zero-Click Risk", help="Count of Page 1–2 queries with <2% CTR where adding a concise 45-word answer block helps win AI citations."),
+                        "Missing Fan-Out Gaps": st.column_config.TextColumn("Missing Fan-Out Gaps", help="Follow-up buyer angles (Cost, Comparison, Compliance, Direct Q&A) to add as H2 sections."),
                         "Top New Prompts & Questions": st.column_config.TextColumn("Top New Prompts & Questions", width="large"),
                         "Closest Existing URL": st.column_config.LinkColumn("Existing Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                         "Target Service Page": st.column_config.LinkColumn("Target Service Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
@@ -8663,6 +8767,12 @@ elif active_module == "comp_ads":
         "Instant 1-click US Ads Transparency links ($0) plus optional button-triggered US Transparency & Live Auction scan via SerpApi (cached 7d).",
         "Inspect rival US Search, Display, and YouTube creatives, compare messaging angles, and spot which competitors bid on Connext's BOFU keywords.",
     )
+    render_plain_english_guide(
+        "Direct links to see every active US ad run by Connext's 12 BPO competitors across <strong>Google, LinkedIn, and Meta</strong>—plus an optional automated live auction scan.",
+        "Section 1 links are <strong>100% free ($0)</strong> and open live ad libraries in your browser. Section 2 uses SerpApi credits only when you click Run (results stay cached 7 days).",
+        "Click any rival's <strong>Google / LinkedIn / Meta Ads ↗</strong> link to review their offers and headlines, then counter their positioning in Connext's Paid Search campaigns.",
+        role_tag="Paid Media, Sales Enablement & Leadership",
+    )
 
     _us_t_df = st.session_state.get("us_trans_df", pd.DataFrame())
     _us_p_df = st.session_state.get("us_paid_df", pd.DataFrame())
@@ -8838,6 +8948,12 @@ elif active_module == "comp_blogs":
         "Audits 12 competitors' robots.txt + XML sitemaps, newly launched commercial pages, and full blog content metadata (H2s, word count, schemas, FAQs).",
         "On-demand scans (~15–20s, $0, cached 24h) plus Google Trends, Bing Webmaster queries, Autocomplete, and Reddit B2B buyer discussions.",
         "Benchmark rival sitemap velocity, filter blogs to Content Gaps Only, and generate Gemini Counter-Article AEO Briefs to outrank competitors.",
+    )
+    render_plain_english_guide(
+        "4 free ($0) market-research labs: (1) what your 12 rivals just published, (2) <strong>Google Trends &amp; B2B News</strong>, (3) <strong>Bing/ChatGPT Search</strong>, and (4) <strong>Autocomplete &amp; Reddit</strong> buyer questions.",
+        "Everything here runs <strong>strictly on-demand</strong> when you click a button (zero credits wasted). In Blogs, <strong>Content Gap</strong> means a rival wrote an article on a B2B topic Connext hasn't covered yet.",
+        "Scan rival sitemaps monthly to spot competitor content pushes, or combine up to 5 B2B topics in <strong>Google Trends &amp; News</strong> to see which verticals are rising fastest.",
+        role_tag="Content Strategy, Competitive Intel & Marketing",
     )
 
     r_sub1, r_sub2, r_sub3, r_sub4 = st.tabs([
@@ -9801,7 +9917,7 @@ Deliver:
                     "tag": "DEMAND LEADER",
                     "tone": "ok",
                     "title": f"Highest Search Volume ({_used_geo}): {trunc_text(str(_top_r['Topic']).title(), 36)}",
-                    "body_html": f"Averaged <strong>{_top_r['Avg Interest']:.1f}/100</strong> ({_top_r['Demand Share (%)']:.0f}% relative share, peak <strong>{_top_r['Peak']}</strong> on {html.escape(str(_top_r['Peak Date']))}). Connext GSC 30d: <strong>{int(_top_r['Connext GSC 30d Impr.']):,}</strong> impr. ({html.escape(str(_top_r['Connext Google Rank']))}).",
+                    "body_html": f"Averaged <strong>{_top_r['Avg Interest']:.1f}/100</strong> ({_top_r['Demand Share (%)']:.0f}% relative share, peak <strong>{_top_r['Peak']}</strong> on {html.escape(str(_top_r['Peak Date']))}). Connext GSC ({_global_span_days}d): <strong>{int(_top_r.get('Connext GSC Impr.', _top_r.get('Connext GSC 30d Impr.', 0))):,}</strong> impr. ({html.escape(str(_top_r['Connext Google Rank']))}).",
                     "action": f"Route paid & organic demand to {url_to_path(str(_top_r['Target Connext Page']))}",
                 })
                 _m_top = sc_df.sort_values("_mom_num", ascending=False).iloc[0]
@@ -9906,10 +10022,12 @@ Deliver:
                         hide_index=True,
                         key="tbl_gt_scorecard",
                         column_config={
-                            "Avg Interest": st.column_config.NumberColumn("Avg /100", format="%.1f"),
-                            "Demand Share (%)": st.column_config.NumberColumn("Share %", format="%.1f%%"),
-                            "Connext GSC 30d Impr.": st.column_config.NumberColumn("GSC 30d Impr.", format="%d"),
-                            "Target Connext Page": st.column_config.LinkColumn("Target Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                            "Avg Interest": st.column_config.NumberColumn("Avg /100", format="%.1f", help="Google Trends relative search popularity (0–100) compared against the other selected topics."),
+                            "Demand Share (%)": st.column_config.NumberColumn("Share %", format="%.1f%%", help="Share of combined search interest among the topics you compared."),
+                            "Momentum": st.column_config.TextColumn("Momentum", help="2nd half vs. 1st half change in search interest during the selected timeframe."),
+                            "Connext GSC Impr.": st.column_config.NumberColumn(f"GSC {_global_span_days}d Impr.", format="%d", help="Actual times Connext appeared on Google for this topic during your active Global Date Period."),
+                            "Connext Google Rank": st.column_config.TextColumn("Connext Rank", help="Connext's average unpaid Google position for this topic (#1–#10 is Page 1)."),
+                            "Target Connext Page": st.column_config.LinkColumn("Target Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)", help="Recommended commercial Connext page to capture demand for this topic."),
                         },
                     )
 
@@ -10300,6 +10418,12 @@ elif active_module == "strategy_studio":
         "100% verifiable GSC metrics with period-over-period comparisons, multi-sheet Excel workbooks, copy-paste Markdown briefs, and optional Gemini AI synthesis.",
         "Select your exact date range and vertical below, then switch between the 3 option tabs to generate, refine, and export each deliverable.",
     )
+    render_plain_english_guide(
+        "One-stop export studio that builds complete deliverables strictly for your chosen dates: (1) <strong>Leadership Report</strong>, (2) <strong>Content Calendar</strong>, and (3) <strong>Paid Ads Launch Sheet</strong>.",
+        "Automatically compares your selected date range against the immediately preceding period of the same length (e.g., Last 14d vs. Prior 14d) using 100% real GSC data.",
+        "Leave Date Preset on <strong>Match Global Date Picker</strong> (or pick custom dates), choose one of the 3 tabs below, and download ready-to-share Excel/Markdown files or polish with Gemini AI.",
+        role_tag="Leadership, Account Managers, Content & Paid Media",
+    )
 
     _min_d = raw_df_full["date"].min().date()
     _max_d = raw_df_full["date"].max().date()
@@ -10382,6 +10506,8 @@ elif active_module == "strategy_studio":
         )
         _rep_decay = decay_df[decay_df["Vertical"] == _st_vert] if (_st_vert != "All Verticals" and not decay_df.empty) else decay_df
         _gen_rep_md = build_general_report_markdown(st_bundle, _rep_decay, brand_new_ai_badge, detail_level=_rep_depth)
+        if (_d_start != _global_start_d) or (_d_end != _global_end_d):
+            st.caption(f"Studio dates (**{_sm['start_str']} – {_sm['end_str']}**) override the Global Date Picker (**{_gsc_win_lbl}**). All KPIs, vertical/funnel charts, pages & queries below use Studio dates; the optional Decay Watchlist reflects your Global Date Picker window.")
 
         _gr_ch1, _gr_ch2 = st.columns([1.4, 1.0])
         with _gr_ch1:
@@ -10507,13 +10633,22 @@ Deliver:
             _cs_min_imp = _cs2.number_input("Min Impr. in Date Window:", min_value=1, max_value=5000, value=15, step=5, key="st_cs_min_imp")
             _cs_max_t = _cs3.slider("Max Topics per Queue:", 5, 50, 25, 5, key="st_cs_max_t")
 
+        _st_p1_sig = (_mem_filt_sig, sitemap_source_label, str(_d_start), str(_d_end))
+        if _pc.get("st_p1_sig") == _st_p1_sig and "st_p1_hubs_df" in _pc:
+            _st_p1_hubs_df = _pc["st_p1_hubs_df"]
+        else:
+            _st_raw_slice = raw_df_full[(raw_df_full["date"] >= pd.Timestamp(_d_start).normalize()) & (raw_df_full["date"] <= pd.Timestamp(_d_end).normalize())]
+            _st_p1_hubs_df = build_page1_internal_link_hubs(_st_raw_slice, live_set, lookback_days=_sm["span_days"], max_pos=10.0, include_branded=False)
+            _pc["st_p1_sig"] = _st_p1_sig
+            _pc["st_p1_hubs_df"] = _st_p1_hubs_df
+
         _cs_sig = (_st_sig, _cs_funnel, int(_cs_min_imp), int(_cs_max_t))
         if _pc.get("st_cs_sig") == _cs_sig and "st_cs_bundle" in _pc:
             _cs_new_df, _cs_ref_df, _cs_aeo_df, _cs_md = _pc["st_cs_bundle"]
         else:
             with st.spinner(f"Clustering {_sm['start_str']} – {_sm['end_str']} demand & matching Page 1 internal links..."):
                 _cs_new_df, _cs_ref_df, _cs_aeo_df, _cs_md = build_date_filtered_content_strategy(
-                    st_bundle, live_set, live_df, live_vec, live_mat, page1_hubs_all_df,
+                    st_bundle, live_set, live_df, live_vec, live_mat, _st_p1_hubs_df,
                     funnel_filter=_cs_funnel, min_impr=int(_cs_min_imp), max_topics=int(_cs_max_t),
                 )
             _pc["st_cs_sig"] = _cs_sig
@@ -10528,7 +10663,7 @@ Deliver:
             "New Content Calendar": _cs_new_df,
             "Existing Page Refreshes": _cs_ref_df,
             "AEO Question Targets": _cs_aeo_df,
-            "Page 1 Internal Link Hubs": page1_hubs_all_df.drop(columns=["_search_blob"], errors="ignore").head(150) if not page1_hubs_all_df.empty else pd.DataFrame(),
+            "Page 1 Internal Link Hubs": _st_p1_hubs_df.drop(columns=["_search_blob"], errors="ignore").head(150) if not _st_p1_hubs_df.empty else pd.DataFrame(),
         })
         _csd1, _csd2 = st.columns(2)
         _csd1.download_button(
@@ -10825,6 +10960,10 @@ elif active_module == "guide":
     ])
 
     with g_tab1:
+        with st.container(border=True):
+            st.markdown("#### :material/explore: What Do You Want to Do Today? (1-Click Goal Launcher)")
+            st.caption("New to SEO or Paid Search? Click the goal that matches what you need right now to jump straight to the right tool.")
+            render_goal_launcher("guide_gl")
         _ico_zap = svg_icon("zap", size=16, color="#005AAC", stroke=2.0)
         _ico_rad = svg_icon("radar", size=16, color="#005AAC", stroke=2.0)
         st.markdown(
@@ -10841,12 +10980,12 @@ elif active_module == "guide":
 <div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
 <h3 style="display:flex;align-items:center;gap:8px;">{_ico_rad}<span>2. Step-by-Step: How to Use the Suite in 5 Minutes</span></h3>
 <ul>
-<li><strong>Step 1 — Navigate via the Left Rail:</strong> Jump across <em>Organic &amp; AI</em>, <em>Growth Execution</em>, and <em>Competitive Intel</em> workspaces—live badge counts update automatically with your filters.</li>
+<li><strong>Step 1 — Pick Your Period &amp; Mode:</strong> Use the <strong>Global Date Picker</strong> at the top to lock every trend, chart, and report to any specific period (up to 180 days), and keep <strong>Plain-English Guide Mode</strong> enabled in the sidebar for zero-jargon explanations on every screen.</li>
 <li><strong>Step 2 — Spot Momentum (Overview &amp; Demand):</strong> Check the SERP Position Distribution bar, review auto-generated <em>AI Insights &amp; Findings</em>, and inspect daily trend curves.</li>
 <li><strong>Step 3 — Protect Rankings (Pages, Decay &amp; Audit):</strong> Filter Decay Alerts to Live Webflow pages vs. Archived 301 redirects, run the <em>Live On-Page Audit</em>, and ship Gemini rewrites.</li>
 <li><strong>Step 4 — Mine Fresh Prompts (AI Overview &amp; New Qs):</strong> Keep <em>Brand-New Only</em> and <em>Hide Synthetic Bot Prompts</em> active to isolate human weekly prompts, run Live Google Search Grounding, and close Query Fan-Out gaps.</li>
 <li><strong>Step 5 — Execute Growth (Content Gaps &amp; Paid Search):</strong> Assign sitemap-verified gaps, refreshes, and internal links in <em>Content Gaps &amp; Links</em>; export BOFU Exact/Phrase lists and negatives in <em>Paid Search &amp; PPC</em>.</li>
-<li><strong>Step 6 — Benchmark 12 Rivals (Competitive Intel):</strong> Inspect multi-channel US Ad Libraries in <em>Competitor US Ads</em> and audit rival XML sitemaps, blogs, Trends, Bing, and Reddit in <em>Rival Sitemaps &amp; Blogs</em>.</li>
+<li><strong>Step 6 — Export Reports &amp; Benchmark Rivals:</strong> Open <em>Strategy &amp; Report Studio</em> for date-filtered executive reports, content calendars, and bulk campaign keywords; use <em>Competitor US Ads</em> and <em>Rival Sitemaps &amp; Blogs</em> (with the 80+ topic Google Trends Combiner) to track all 12 BPO rivals.</li>
 </ul>
 </div>
 </div>""",
@@ -10884,6 +11023,8 @@ elif active_module == "guide":
                 {"Metric / Term": "Query Fan-Out Gaps", "Workspace": "AI Overview & New Qs", "Plain-English Meaning": "Follow-up sub-question angles (Cost/ROI, Comparison, Process/Compliance, Direct Question) Google AI Mode expands into so writers cover every angle on one authoritative page."},
                 {"Metric / Term": "Dual-Layer AI Insights & Findings", "Workspace": "All 7 Data Modules", "Plain-English Meaning": "Layer 1 auto-detects live data anomalies instantaneously ($0); Layer 2 ('Deepen with Gemini AI') synthesizes executive strategy cached 24h per filter state."},
                 {"Metric / Term": "Bing-Unique Queries", "Workspace": "Rival Sitemaps → Bing", "Plain-English Meaning": "Real non-branded B2B queries generating visibility on Bing (which powers Microsoft Copilot & ChatGPT Search) that did not appear in your recent Google GSC window."},
+                {"Metric / Term": "Global Date Period", "Workspace": "Top of Every Screen", "Plain-English Meaning": "Locks all surging trends, decay alerts, Page 1 link hubs, AI queries, Google Trends timeframes, and Strategy Studio reports to one exact date range."},
+                {"Metric / Term": "Page 1 Link Hubs (#1–#10)", "Workspace": "Content Gaps & Strategy Studio", "Plain-English Meaning": "Your live Connext pages already ranking on Google Page 1. Linking new blogs TO commercial hubs and FROM editorial hubs helps new pages rank faster."},
             ])
             _gview = glossary_df.copy()
             if _gl_q.strip():
