@@ -6296,7 +6296,7 @@ def build_content_tables(trends_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
 # ==============================================================================
 # GOOGLE CORE UPDATES IMPACT LAB (2025–2026) — OFFICIAL REGISTRY, PILLARS & ENGINE
 # ==============================================================================
-# Verified directly against Google Search Status Dashboard (status.search.google.com)
+# Verified directly against Google Search Status Dashboard (status.search.google.com) as of Dec 16, 2026
 GOOGLE_CORE_UPDATES_2025_2026 = [
     {
         "id": "dec_2026_core",
@@ -6304,11 +6304,11 @@ GOOGLE_CORE_UPDATES_2025_2026 = [
         "short_label": "Dec 2026 Core",
         "year": 2026,
         "type": "Core Update",
-        "start": "2026-11-24",
+        "start": "2026-12-02",
         "end": None,
-        "duration_label": "Pre-Announced (Dec 2026)",
-        "status": "Pre-Announced (Awaiting Rollout)",
-        "focus": "Pre-announced Nov 24, 2026 for December 2026 release (still awaiting rollout start as of Dec 16, 2026); targets longer & more complex queries and personalized search results.",
+        "duration_label": "Rolling Out (Up to 3 wks)",
+        "status": "Active / Rolling Out",
+        "focus": "Pre-announced Nov 24, 2026; Google confirmed Dec 16 that rollout began Dec 2, 2026 (up to 3 weeks). Targets longer & more complex queries and personalized search results.",
     },
     {
         "id": "nov_2026_core",
@@ -6569,12 +6569,12 @@ def classify_pillar_and_subtopic(text: str) -> tuple[str, str]:
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def fetch_live_google_status_updates() -> tuple[list[dict], str]:
-    """Optionally checks Google Search Status Dashboard JSON ($0, cached 6h) to enrich ongoing/new Core Updates."""
+    """Checks Google Search Status Dashboard JSON ($0, cached 6h) to enrich ongoing/new Core Updates without overwriting verified rollout start dates."""
     base_list = [dict(u) for u in GOOGLE_CORE_UPDATES_2025_2026]
     try:
         req = urllib.request.Request(
             "https://status.search.google.com/incidents.json",
-            headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextSEOSuite/5.1)"},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextSEOSuite/5.2)"},
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
             incidents = json.loads(resp.read().decode("utf-8", errors="ignore"))
@@ -6596,8 +6596,9 @@ def fetch_live_google_status_updates() -> tuple[list[dict], str]:
                 if end_iso and not by_name[key_n]["end"]:
                     by_name[key_n]["end"] = end_iso
                     by_name[key_n]["status"] = "Completed"
+                    eff_start = by_name[key_n]["start"]
                     try:
-                        d_span = (datetime.strptime(end_iso, "%Y-%m-%d").date() - datetime.strptime(begin_iso, "%Y-%m-%d").date()).days
+                        d_span = (datetime.strptime(end_iso, "%Y-%m-%d").date() - datetime.strptime(eff_start, "%Y-%m-%d").date()).days
                         by_name[key_n]["duration_label"] = f"{max(1, d_span)}d"
                     except Exception:
                         pass
@@ -6715,10 +6716,10 @@ def _annotate_core_query_df(q_df: pd.DataFrame, brand_regex: str, excl_noise: bo
     for q in uniq_qs:
         is_br = bool(brand_pat.search(q)) if brand_pat else False
         is_noise = False
-        if not is_br and excl_noise:
+        if excl_noise:
             if STRICT_NON_INDUSTRY_REGEX.search(q) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(q):
                 is_noise = True
-            elif OFF_TOPIC_NOISE_RE.search(q):
+            elif not is_br and OFF_TOPIC_NOISE_RE.search(q):
                 is_noise = True
             elif excl_ph and is_local_ph_or_student_noise(q):
                 is_noise = True
@@ -6808,26 +6809,88 @@ def compute_core_update_windows(update_obj: dict, data_min_ts: pd.Timestamp, dat
     }
 
 
-def _classify_core_trajectory(roll_pct: float, post_pct: float | None, has_post: bool) -> str:
-    if not has_post or post_pct is None:
-        if roll_pct >= 12:
+def _classify_core_trajectory(roll_val: float | None, post_val: float | None, has_post: bool, metric_key: str = "clicks") -> str:
+    """Classifies rollout → post-update trajectory cleanly for Clicks/Impressions (%) OR Organic Rank (positions)."""
+    if roll_val is None or pd.isna(roll_val):
+        return "New / Insufficient Baseline"
+    if metric_key == "rank":
+        up_thr, down_thr, flat_band = 1.0, -1.0, 0.5
+    else:
+        up_thr, down_thr, flat_band = 10.0, -10.0, 5.0
+
+    if not has_post or post_val is None or pd.isna(post_val):
+        if roll_val >= up_thr:
             return "Rollout Gainer (In Progress)"
-        if roll_pct <= -12:
+        if roll_val <= down_thr:
             return "Rollout Drop (Watch Closely)"
         return "Stable During Rollout"
-    if roll_pct >= 10 and post_pct >= 10:
+
+    if roll_val >= up_thr and post_val >= up_thr:
         return "Sustained Winner"
-    if roll_pct <= -10 and post_pct >= -5:
+    if roll_val <= down_thr and post_val >= -flat_band:
         return "Rollout Dip → Recovered"
-    if roll_pct >= 10 and post_pct <= -5:
+    if roll_val >= up_thr and post_val <= -flat_band:
         return "Rollout Spike → Faded"
-    if roll_pct <= -10 and post_pct <= -10:
+    if roll_val <= down_thr and post_val <= down_thr:
         return "Persistent Loss"
-    if post_pct >= 12:
+    if post_val >= (up_thr * 1.2):
         return "Post-Update Winner"
-    if post_pct <= -12:
+    if post_val <= (down_thr * 1.2):
         return "Post-Update Drop"
     return "Stable / Neutral"
+
+
+def compute_daily_weighted_rank_series(df: pd.DataFrame, cal_dates: pd.DatetimeIndex, brand_type: str | None = None) -> pd.DataFrame:
+    """Computes daily clicks, impressions, and impression-weighted Organic Rank (NaN on 0-impression days)."""
+    sub = df if (brand_type is None or "brand_type" not in df.columns) else df[df["brand_type"] == brand_type]
+    base = pd.DataFrame({"date": cal_dates})
+    if sub.empty:
+        base["clicks"] = 0
+        base["impressions"] = 0
+        base["organic_rank"] = np.nan
+        return base
+    w = sub.copy()
+    w["_wpos"] = w["position"] * w["impressions"]
+    agg = w.groupby("date", as_index=False).agg(clicks=("clicks", "sum"), impressions=("impressions", "sum"), _wpos=("_wpos", "sum"))
+    out = base.merge(agg, on="date", how="left")
+    out["clicks"] = out["clicks"].fillna(0).astype(int)
+    out["impressions"] = out["impressions"].fillna(0).astype(int)
+    out["organic_rank"] = np.where(out["impressions"] > 0, (out["_wpos"] / out["impressions"]).round(2), np.nan)
+    return out[["date", "clicks", "impressions", "organic_rank"]]
+
+
+def build_core_rank_tier_distribution(df: pd.DataFrame, win: dict, entity_col: str = "query") -> pd.DataFrame:
+    """Counts distinct ranking queries/pages in Top 3 (#1-3), Page 1 (#4-10), Page 2 (#11-20), and Page 3+ (#21+) per phase."""
+    if df is None or df.empty or not win["has_pre"]:
+        return pd.DataFrame()
+    tiers_order = ["Top 3 (#1–#3)", "Page 1 (#4–#10)", "Page 2 (#11–#20)", "Page 3+ (#21+)"]
+    phases = [("1. Pre-Update", win["pre_start"], win["pre_end"])]
+    if win["has_rollout"]:
+        phases.append(("2. During Rollout", win["roll_start"], win["roll_end"]))
+    if win["has_post"]:
+        phases.append(("3. After Update", win["post_start"], win["post_end"]))
+
+    rows = []
+    for p_lbl, s_ts, e_ts in phases:
+        sub = df[(df["date"] >= s_ts) & (df["date"] <= e_ts)].copy()
+        if sub.empty:
+            for t in tiers_order:
+                rows.append({"Phase": p_lbl, "Rank Tier": t, "Count": 0, "Share (%)": 0.0})
+            continue
+        sub["_wpos"] = sub["position"] * sub["impressions"]
+        ent = sub.groupby(entity_col, as_index=False).agg(imp=("impressions", "sum"), _wpos=("_wpos", "sum"))
+        ent = ent[ent["imp"] > 0].copy()
+        ent["pos"] = ent["_wpos"] / ent["imp"]
+        tot = max(len(ent), 1)
+        counts = {
+            "Top 3 (#1–#3)": int((ent["pos"] <= 3.0).sum()),
+            "Page 1 (#4–#10)": int(((ent["pos"] > 3.0) & (ent["pos"] <= 10.0)).sum()),
+            "Page 2 (#11–#20)": int(((ent["pos"] > 10.0) & (ent["pos"] <= 20.0)).sum()),
+            "Page 3+ (#21+)": int((ent["pos"] > 20.0).sum()),
+        }
+        for t in tiers_order:
+            rows.append({"Phase": p_lbl, "Rank Tier": t, "Count": counts[t], "Share (%)": round((counts[t] / tot) * 100.0, 1)})
+    return pd.DataFrame(rows)
 
 
 def build_core_impact_table(
@@ -6836,8 +6899,9 @@ def build_core_impact_table(
     win: dict,
     extra_cols: list[str] | None = None,
     min_pre_or_post_impr_day: float = 0.0,
+    metric_key: str = "clicks",
 ) -> pd.DataFrame:
-    """Computes normalized daily-average Pre-Update vs. During-Rollout vs. After-Update impact table for any dimension."""
+    """Computes normalized daily-average Pre-Update vs. During-Rollout vs. After-Update impact table with exact NaN-safe Organic Rank."""
     if df is None or df.empty or not win["has_pre"]:
         return pd.DataFrame()
 
@@ -6845,11 +6909,12 @@ def build_core_impact_table(
     work["wpos"] = work["position"] * work["impressions"]
 
     def _agg_slice(s_ts, e_ts, n_days: int, pfx: str) -> pd.DataFrame:
+        cols = [group_col, f"{pfx}_clk_d", f"{pfx}_imp_d", f"{pfx}_ctr", f"{pfx}_pos", f"{pfx}_clk_tot", f"{pfx}_imp_tot"]
         if s_ts is None or e_ts is None or n_days <= 0:
-            return pd.DataFrame(columns=[group_col, f"{pfx}_clk_d", f"{pfx}_imp_d", f"{pfx}_ctr", f"{pfx}_pos", f"{pfx}_clk_tot", f"{pfx}_imp_tot"])
+            return pd.DataFrame(columns=cols)
         sub = work[(work["date"] >= s_ts) & (work["date"] <= e_ts)]
         if sub.empty:
-            return pd.DataFrame(columns=[group_col, f"{pfx}_clk_d", f"{pfx}_imp_d", f"{pfx}_ctr", f"{pfx}_pos", f"{pfx}_clk_tot", f"{pfx}_imp_tot"])
+            return pd.DataFrame(columns=cols)
         g = sub.groupby(group_col, as_index=False).agg(
             clk_tot=("clicks", "sum"),
             imp_tot=("impressions", "sum"),
@@ -6857,11 +6922,11 @@ def build_core_impact_table(
         )
         g[f"{pfx}_clk_d"] = (g["clk_tot"] / float(n_days)).round(2)
         g[f"{pfx}_imp_d"] = (g["imp_tot"] / float(n_days)).round(1)
-        g[f"{pfx}_ctr"] = ((g["clk_tot"] / np.maximum(g["imp_tot"], 1)) * 100.0).round(2)
-        g[f"{pfx}_pos"] = (g["wpos"] / np.maximum(g["imp_tot"], 1)).round(1)
+        g[f"{pfx}_ctr"] = np.where(g["imp_tot"] > 0, ((g["clk_tot"] / np.maximum(g["imp_tot"], 1)) * 100.0).round(2), 0.0)
+        g[f"{pfx}_pos"] = np.where(g["imp_tot"] > 0, (g["wpos"] / np.maximum(g["imp_tot"], 1)).round(1), np.nan)
         g[f"{pfx}_clk_tot"] = g["clk_tot"].astype(int)
         g[f"{pfx}_imp_tot"] = g["imp_tot"].astype(int)
-        return g[[group_col, f"{pfx}_clk_d", f"{pfx}_imp_d", f"{pfx}_ctr", f"{pfx}_pos", f"{pfx}_clk_tot", f"{pfx}_imp_tot"]]
+        return g[cols]
 
     pre_df = _agg_slice(win["pre_start"], win["pre_end"], win["pre_days"], "pre")
     rol_df = _agg_slice(win["roll_start"], win["roll_end"], win["roll_days"], "roll")
@@ -6871,8 +6936,15 @@ def build_core_impact_table(
     if merged.empty:
         return pd.DataFrame()
 
-    num_cols = [c for c in merged.columns if c != group_col]
-    merged[num_cols] = merged[num_cols].fillna(0)
+    # Fill traffic counts/averages with 0, but KEEP organic positions (pre_pos, roll_pos, post_pos) as NaN when unranked!
+    pos_cols = {"pre_pos", "roll_pos", "post_pos"}
+    for c in merged.columns:
+        if c == group_col:
+            continue
+        if c in pos_cols:
+            merged[c] = pd.to_numeric(merged[c], errors="coerce")
+        else:
+            merged[c] = pd.to_numeric(merged[c], errors="coerce").fillna(0)
 
     if min_pre_or_post_impr_day > 0:
         merged = merged[
@@ -6895,7 +6967,11 @@ def build_core_impact_table(
     merged["roll_imp_delta"] = (merged["roll_imp_d"] - merged["pre_imp_d"]).round(1)
     merged["roll_imp_pct"] = _safe_pct(merged["roll_imp_d"], merged["pre_imp_d"])
     merged["roll_ctr_delta"] = (merged["roll_ctr"] - merged["pre_ctr"]).round(2)
-    merged["roll_pos_shift"] = np.where((merged["pre_pos"] > 0) & (merged["roll_pos"] > 0), (merged["pre_pos"] - merged["roll_pos"]).round(1), 0.0)
+    merged["roll_pos_shift"] = np.where(
+        merged["pre_pos"].notna() & merged["roll_pos"].notna() & (merged["pre_pos"] > 0) & (merged["roll_pos"] > 0),
+        (merged["pre_pos"] - merged["roll_pos"]).round(1),
+        np.nan,
+    )
 
     if win["has_post"]:
         merged["post_clk_delta"] = (merged["post_clk_d"] - merged["pre_clk_d"]).round(2)
@@ -6903,25 +6979,40 @@ def build_core_impact_table(
         merged["post_imp_delta"] = (merged["post_imp_d"] - merged["pre_imp_d"]).round(1)
         merged["post_imp_pct"] = _safe_pct(merged["post_imp_d"], merged["pre_imp_d"])
         merged["post_ctr_delta"] = (merged["post_ctr"] - merged["pre_ctr"]).round(2)
-        merged["post_pos_shift"] = np.where((merged["pre_pos"] > 0) & (merged["post_pos"] > 0), (merged["pre_pos"] - merged["post_pos"]).round(1), 0.0)
-        merged["trajectory"] = [
-            _classify_core_trajectory(r_p, p_p, True)
-            for r_p, p_p in zip(merged["roll_imp_pct"], merged["post_imp_pct"])
-        ]
+        merged["post_pos_shift"] = np.where(
+            merged["pre_pos"].notna() & merged["post_pos"].notna() & (merged["pre_pos"] > 0) & (merged["post_pos"] > 0),
+            (merged["pre_pos"] - merged["post_pos"]).round(1),
+            np.nan,
+        )
+        _tr_r = merged["roll_pos_shift"] if metric_key == "rank" else (merged["roll_clk_pct"] if metric_key == "clicks" else merged["roll_imp_pct"])
+        _tr_p = merged["post_pos_shift"] if metric_key == "rank" else (merged["post_clk_pct"] if metric_key == "clicks" else merged["post_imp_pct"])
+        merged["trajectory"] = [_classify_core_trajectory(r_v, p_v, True, metric_key=metric_key) for r_v, p_v in zip(_tr_r, _tr_p)]
     else:
-        merged["post_clk_delta"] = 0.0
+        merged["post_clk_d"] = np.nan
+        merged["post_imp_d"] = np.nan
+        merged["post_ctr"] = np.nan
+        merged["post_pos"] = np.nan
+        merged["post_clk_delta"] = np.nan
         merged["post_clk_pct"] = np.nan
-        merged["post_imp_delta"] = 0.0
+        merged["post_imp_delta"] = np.nan
         merged["post_imp_pct"] = np.nan
-        merged["post_ctr_delta"] = 0.0
-        merged["post_pos_shift"] = 0.0
-        merged["trajectory"] = [_classify_core_trajectory(r_p, None, False) for r_p in merged["roll_imp_pct"]]
+        merged["post_ctr_delta"] = np.nan
+        merged["post_pos_shift"] = np.nan
+        _tr_r = merged["roll_pos_shift"] if metric_key == "rank" else (merged["roll_clk_pct"] if metric_key == "clicks" else merged["roll_imp_pct"])
+        merged["trajectory"] = [_classify_core_trajectory(r_v, None, False, metric_key=metric_key) for r_v in _tr_r]
 
     if extra_cols:
         meta_df = work.groupby(group_col, as_index=False)[extra_cols].first()
         merged = merged.merge(meta_df, on=group_col, how="left")
 
     return merged.sort_values("pre_imp_d", ascending=False).reset_index(drop=True)
+
+
+def _fmt_pos_pair(pre_v, cur_v, shift_v) -> str:
+    if pd.isna(pre_v) or pd.isna(cur_v) or float(pre_v) <= 0 or float(cur_v) <= 0:
+        return "Rank n/a"
+    s_txt = f" ({float(shift_v):+.1f})" if pd.notna(shift_v) else ""
+    return f"Rank #{float(pre_v):.1f} → #{float(cur_v):.1f}{s_txt}"
 
 
 def build_core_updates_insights(
@@ -6936,112 +7027,140 @@ def build_core_updates_insights(
     phase_mode: str,
     metric_key: str,
 ) -> tuple[list[dict], dict]:
-    """Generates rich, multi-angle analyst insights across Branded vs Non-Branded, Pillars, Subtopics, Pages, Countries & Devices."""
+    """Generates rich, multi-angle analyst insights across Branded vs Non-Branded, Organic Rank, Pillars, Pages, Countries & Devices."""
     use_post = (phase_mode != "During Rollout Only") and win["has_post"]
     pfx = "post" if use_post else "roll"
     phase_lbl = "After Update" if use_post else "During Rollout"
-    pct_col = f"{pfx}_clk_pct" if metric_key == "clicks" else f"{pfx}_imp_pct"
-    abs_col = f"{pfx}_clk_delta" if metric_key == "clicks" else f"{pfx}_imp_delta"
-    base_col = "pre_clk_d" if metric_key == "clicks" else "pre_imp_d"
-    unit_lbl = "clicks/day" if metric_key == "clicks" else "impr./day"
+    is_rank = (metric_key == "rank")
+    pct_col = f"{pfx}_pos_shift" if is_rank else (f"{pfx}_clk_pct" if metric_key == "clicks" else f"{pfx}_imp_pct")
+    abs_col = f"{pfx}_pos_shift" if is_rank else (f"{pfx}_clk_delta" if metric_key == "clicks" else f"{pfx}_imp_delta")
+    base_col = "pre_imp_d" if is_rank else ("pre_clk_d" if metric_key == "clicks" else "pre_imp_d")
+    unit_lbl = "pos" if is_rank else ("clicks/day" if metric_key == "clicks" else "impr./day")
+    pos_cur_col = f"{pfx}_pos"
+    pos_sh_col = f"{pfx}_pos_shift"
 
     findings = []
     ctx = {"update": sel_upd["name"], "phase": phase_lbl, "metric": unit_lbl}
 
-    # 1. Branded vs Non-Branded Divergence Diagnosis
+    # 1. Branded vs Non-Branded Divergence + Organic Rank Diagnosis
     if brand_tbl is not None and not brand_tbl.empty:
         nb_r = brand_tbl[brand_tbl["brand_type"] == "Non-Branded"]
         br_r = brand_tbl[brand_tbl["brand_type"] == "Branded"]
-        nb_pct = float(nb_r.iloc[0][pct_col]) if not nb_r.empty and pd.notna(nb_r.iloc[0][pct_col]) else 0.0
-        br_pct = float(br_r.iloc[0][pct_col]) if not br_r.empty and pd.notna(br_r.iloc[0][pct_col]) else 0.0
-        nb_pos = float(nb_r.iloc[0][f"{pfx}_pos_shift"]) if not nb_r.empty else 0.0
+        _clk_or_imp_c = f"{pfx}_clk_pct" if metric_key != "impressions" else f"{pfx}_imp_pct"
+        nb_pct = float(nb_r.iloc[0][_clk_or_imp_c]) if not nb_r.empty and pd.notna(nb_r.iloc[0][_clk_or_imp_c]) else 0.0
+        br_pct = float(br_r.iloc[0][_clk_or_imp_c]) if not br_r.empty and pd.notna(br_r.iloc[0][_clk_or_imp_c]) else 0.0
+        nb_pre_p = nb_r.iloc[0]["pre_pos"] if not nb_r.empty else np.nan
+        nb_cur_p = nb_r.iloc[0][pos_cur_col] if not nb_r.empty else np.nan
+        nb_pos_sh = float(nb_r.iloc[0][pos_sh_col]) if (not nb_r.empty and pd.notna(nb_r.iloc[0][pos_sh_col])) else 0.0
+        nb_rank_str = _fmt_pos_pair(nb_pre_p, nb_cur_p, nb_pos_sh)
         spread = round(nb_pct - br_pct, 1)
-        if spread <= -12:
+        if spread <= -12 or nb_pos_sh <= -1.5:
             diag_tag, diag_tone = "ALGORITHMIC DRAG", "red"
-            diag_txt = f"Non-Branded moved <strong>{nb_pct:+.1f}%</strong> while Branded moved <strong>{br_pct:+.1f}%</strong> ({spread:+.1f}pt gap; rank shift {nb_pos:+.1f}). Because branded held up better, this points to a true <strong>algorithmic re-ranking</strong>."
+            diag_txt = f"Non-Branded moved <strong>{nb_pct:+.1f}%</strong> (<strong>{nb_rank_str}</strong>) vs. Branded <strong>{br_pct:+.1f}%</strong> ({spread:+.1f}pt spread). Branded stability confirms an <strong>algorithmic re-ranking</strong>."
             diag_act = "Audit losing Non-Branded Pillars & Pages below and refresh E-E-A-T / depth"
-        elif spread >= 12:
+        elif spread >= 12 or nb_pos_sh >= 1.5:
             diag_tag, diag_tone = "ALGORITHMIC WIN", "ok"
-            diag_txt = f"Non-Branded outperformed Branded by <strong>{spread:+.1f} pts</strong> (Non-Branded <strong>{nb_pct:+.1f}%</strong> vs. Branded <strong>{br_pct:+.1f}%</strong>; rank shift {nb_pos:+.1f}). Google's update rewarded Connext's organic relevance."
-            diag_act = "Double down on winning Pillar Topics & replicate winning page structure"
+            diag_txt = f"Non-Branded moved <strong>{nb_pct:+.1f}%</strong> (<strong>{nb_rank_str}</strong>) vs. Branded <strong>{br_pct:+.1f}%</strong> ({spread:+.1f}pt spread). Google's update rewarded Connext's organic relevance."
+            diag_act = "Double down on winning Pillar Topics & replicate top-ranking page structure"
         else:
-            diag_tag, diag_tone = "MARKET / SEASONAL", "blue"
-            diag_txt = f"Non-Branded (<strong>{nb_pct:+.1f}%</strong>) and Branded (<strong>{br_pct:+.1f}%</strong>) moved in tandem ({spread:+.1f}pt spread; rank shift {nb_pos:+.1f}), suggesting broader seasonal/market demand rather than an algorithmic penalty."
-            diag_act = "Check individual Subtopics & Pages below for isolated movers masked by the site average"
+            diag_tag, diag_tone = "MARKET / NEUTRAL", "blue"
+            diag_txt = f"Non-Branded (<strong>{nb_pct:+.1f}%</strong> • <strong>{nb_rank_str}</strong>) and Branded (<strong>{br_pct:+.1f}%</strong>) stayed aligned ({spread:+.1f}pt spread), pointing to broader market/seasonal movement."
+            diag_act = "Check individual Subtopics & Pages below for isolated rank movers masked by the site average"
         findings.append({
             "tag": diag_tag,
             "tone": diag_tone,
-            "title": f"Branded vs. Non-Branded ({phase_lbl})",
+            "title": f"Branded vs. Non-Branded & Rank ({phase_lbl})",
             "body_html": diag_txt,
             "action": diag_act,
         })
         ctx["non_branded_pct"] = nb_pct
         ctx["branded_pct"] = br_pct
+        ctx["non_branded_rank"] = nb_rank_str
 
-    # 2. Biggest Positive & Negative Pillar / Industry Segments
+    # 2. Biggest Positive & Negative Pillar / Industry Segments (with Organic Rank)
     if pillar_tbl is not None and not pillar_tbl.empty:
         nb_p = pillar_tbl[pillar_tbl["pillar"] != "Branded (Connext Brand)"].copy()
-        nb_p = nb_p[nb_p[base_col] >= (0.5 if metric_key == "clicks" else 10.0)] if not nb_p.empty else nb_p
+        nb_p = nb_p[nb_p[abs_col].notna() & (nb_p[base_col] >= (0.5 if metric_key == "clicks" else 10.0))] if not nb_p.empty else nb_p
         if not nb_p.empty:
             win_p = nb_p.sort_values(abs_col, ascending=False).iloc[0]
             los_p = nb_p.sort_values(abs_col, ascending=True).iloc[0]
+            w_r_txt = _fmt_pos_pair(win_p["pre_pos"], win_p[pos_cur_col], win_p[pos_sh_col])
+            l_r_txt = _fmt_pos_pair(los_p["pre_pos"], los_p[pos_cur_col], los_p[pos_sh_col])
+            if is_rank:
+                w_m = f"<strong>{float(win_p[abs_col]):+.1f} pos</strong> ({w_r_txt})"
+                l_m = f"<strong>{float(los_p[abs_col]):+.1f} pos</strong> ({l_r_txt})"
+            else:
+                w_m = f"<strong>{float(win_p[pct_col]):+.1f}%</strong> ({float(win_p[abs_col]):+.1f} {unit_lbl}; {w_r_txt})"
+                l_m = f"<strong>{float(los_p[pct_col]):+.1f}%</strong> ({float(los_p[abs_col]):+.1f} {unit_lbl}; {l_r_txt})"
             findings.append({
                 "tag": "INDUSTRY IMPACT",
                 "tone": "ok" if float(win_p[abs_col]) > abs(float(los_p[abs_col])) else "warn",
                 "title": f"Top Gainer vs. Biggest Drag ({phase_lbl})",
-                "body_html": (
-                    f"<strong>Top Winner:</strong> {html.escape(str(win_p['pillar']))} (<strong>{float(win_p[pct_col]):+.1f}%</strong>, {float(win_p[abs_col]):+.1f} {unit_lbl}).<br/>"
-                    f"<strong>Biggest Drop:</strong> {html.escape(str(los_p['pillar']))} (<strong>{float(los_p[pct_col]):+.1f}%</strong>, {float(los_p[abs_col]):+.1f} {unit_lbl})."
-                ),
-                "action": "Open 'Pillars & Subtopics' to drill into exact affected subtopics",
+                "body_html": f"<strong>Top Winner:</strong> {html.escape(str(win_p['pillar']))} — {w_m}.<br/><strong>Biggest Drop:</strong> {html.escape(str(los_p['pillar']))} — {l_m}.",
+                "action": "Open 'Pillars & Subtopics' to drill into exact affected subtopics & rank shifts",
             })
-            ctx["top_winning_pillar"] = {"pillar": win_p["pillar"], "pct": float(win_p[pct_col]), "delta": float(win_p[abs_col])}
-            ctx["top_losing_pillar"] = {"pillar": los_p["pillar"], "pct": float(los_p[pct_col]), "delta": float(los_p[abs_col])}
+            ctx["top_winning_pillar"] = {"pillar": win_p["pillar"], "delta": float(win_p[abs_col]), "rank": w_r_txt}
+            ctx["top_losing_pillar"] = {"pillar": los_p["pillar"], "delta": float(los_p[abs_col]), "rank": l_r_txt}
 
-    # 3. Biggest Impacted Pages (Winners & Losers)
+    # 3. Biggest Impacted Pages (Winners & Losers + Organic Rank)
     if page_tbl is not None and not page_tbl.empty:
-        p_sig = page_tbl[page_tbl[base_col] >= (0.5 if metric_key == "clicks" else 10.0)]
+        p_sig = page_tbl[page_tbl[abs_col].notna() & (page_tbl[base_col] >= (0.5 if metric_key == "clicks" else 10.0))]
         if p_sig.empty:
-            p_sig = page_tbl
-        w_pg = p_sig.sort_values(abs_col, ascending=False).iloc[0]
-        l_pg = p_sig.sort_values(abs_col, ascending=True).iloc[0]
-        findings.append({
-            "tag": "PAGE IMPACT",
-            "tone": "red" if float(l_pg[pct_col]) <= -20 else "blue",
-            "title": "Most Impacted Connext URLs",
-            "body_html": (
-                f"<strong>Biggest Winner:</strong> <code>{html.escape(url_to_path(str(w_pg['page'])))}</code> (<strong>{float(w_pg[pct_col]):+.1f}%</strong>, {float(w_pg[abs_col]):+.1f} {unit_lbl}).<br/>"
-                f"<strong>Biggest Loser:</strong> <code>{html.escape(url_to_path(str(l_pg['page'])))}</code> (<strong>{float(l_pg[pct_col]):+.1f}%</strong>, {float(l_pg[abs_col]):+.1f} {unit_lbl})."
-            ),
-            "action": "Inspect both URLs in 'Pages & Architecture' and compare HTML structure",
-        })
-        ctx["top_winning_page"] = {"path": url_to_path(str(w_pg["page"])), "pct": float(w_pg[pct_col]), "delta": float(w_pg[abs_col])}
-        ctx["top_losing_page"] = {"path": url_to_path(str(l_pg["page"])), "pct": float(l_pg[pct_col]), "delta": float(l_pg[abs_col])}
+            p_sig = page_tbl[page_tbl[abs_col].notna()]
+        if not p_sig.empty:
+            w_pg = p_sig.sort_values(abs_col, ascending=False).iloc[0]
+            l_pg = p_sig.sort_values(abs_col, ascending=True).iloc[0]
+            wp_r = _fmt_pos_pair(w_pg["pre_pos"], w_pg[pos_cur_col], w_pg[pos_sh_col])
+            lp_r = _fmt_pos_pair(l_pg["pre_pos"], l_pg[pos_cur_col], l_pg[pos_sh_col])
+            if is_rank:
+                wp_m = f"<strong>{float(w_pg[abs_col]):+.1f} pos</strong> ({wp_r})"
+                lp_m = f"<strong>{float(l_pg[abs_col]):+.1f} pos</strong> ({lp_r})"
+            else:
+                wp_m = f"<strong>{float(w_pg[pct_col]):+.1f}%</strong> ({wp_r})"
+                lp_m = f"<strong>{float(l_pg[pct_col]):+.1f}%</strong> ({lp_r})"
+            findings.append({
+                "tag": "PAGE IMPACT",
+                "tone": "red" if (float(l_pg[abs_col]) <= (-3.0 if is_rank else 0) and (is_rank or float(l_pg[pct_col]) <= -20)) else "blue",
+                "title": "Most Impacted Connext URLs",
+                "body_html": (
+                    f"<strong>Biggest Winner:</strong> <code>{html.escape(url_to_path(str(w_pg['page'])))}</code> — {wp_m}.<br/>"
+                    f"<strong>Biggest Loser:</strong> <code>{html.escape(url_to_path(str(l_pg['page'])))}</code> — {lp_m}."
+                ),
+                "action": "Inspect both URLs in 'Pages & Architecture' and compare rank & HTML structure",
+            })
+            ctx["top_winning_page"] = {"path": url_to_path(str(w_pg["page"])), "delta": float(w_pg[abs_col]), "rank": wp_r}
+            ctx["top_losing_page"] = {"path": url_to_path(str(l_pg["page"])), "delta": float(l_pg[abs_col]), "rank": lp_r}
 
-    # 4. Countries & Devices Impact
+    # 4. Countries & Devices Impact (with Organic Rank)
     if country_tbl is not None and not country_tbl.empty:
-        c_sig = country_tbl[country_tbl[base_col] >= (0.3 if metric_key == "clicks" else 10.0)]
+        c_sig = country_tbl[country_tbl[abs_col].notna() & (country_tbl[base_col] >= (0.3 if metric_key == "clicks" else 10.0))]
         if c_sig.empty:
-            c_sig = country_tbl
-        wc = c_sig.sort_values(abs_col, ascending=False).iloc[0]
-        lc = c_sig.sort_values(abs_col, ascending=True).iloc[0]
-        dev_note = ""
-        if device_tbl is not None and not device_tbl.empty:
-            d_bits = [f"{str(r['device']).title()} <strong>{float(r[pct_col]):+.1f}%</strong>" for _, r in device_tbl.head(2).iterrows() if pd.notna(r[pct_col])]
-            if d_bits:
-                dev_note = f" Devices: {' • '.join(d_bits)}."
-        findings.append({
-            "tag": "GEO & DEVICE",
-            "tone": "ai",
-            "title": f"Country Impact Leaders ({phase_lbl})",
-            "body_html": (
-                f"<strong>Rising Geo:</strong> {html.escape(str(wc['country_name']))} (<strong>{float(wc[pct_col]):+.1f}%</strong>, {float(wc[abs_col]):+.1f} {unit_lbl}) • "
-                f"<strong>Declining Geo:</strong> {html.escape(str(lc['country_name']))} (<strong>{float(lc[pct_col]):+.1f}%</strong>, {float(lc[abs_col]):+.1f} {unit_lbl}).{dev_note}"
-            ),
-            "action": "Verify US buyer traffic vs. non-US traffic in 'Countries & Devices'",
-        })
-        ctx["top_winning_country"] = {"country": wc["country_name"], "pct": float(wc[pct_col])}
-        ctx["top_losing_country"] = {"country": lc["country_name"], "pct": float(lc[pct_col])}
+            c_sig = country_tbl[country_tbl[abs_col].notna()]
+        if not c_sig.empty:
+            wc = c_sig.sort_values(abs_col, ascending=False).iloc[0]
+            lc = c_sig.sort_values(abs_col, ascending=True).iloc[0]
+            wc_r = _fmt_pos_pair(wc["pre_pos"], wc[pos_cur_col], wc[pos_sh_col])
+            lc_r = _fmt_pos_pair(lc["pre_pos"], lc[pos_cur_col], lc[pos_sh_col])
+            dev_note = ""
+            if device_tbl is not None and not device_tbl.empty:
+                d_bits = []
+                for _, r in device_tbl.head(2).iterrows():
+                    if pd.notna(r[pct_col]):
+                        d_bits.append(f"{str(r['device']).title()} <strong>{float(r[pct_col]):+.1f}{' pos' if is_rank else '%'}</strong>")
+                if d_bits:
+                    dev_note = f" Devices: {' • '.join(d_bits)}."
+            findings.append({
+                "tag": "GEO & DEVICE",
+                "tone": "ai",
+                "title": f"Country Impact Leaders ({phase_lbl})",
+                "body_html": (
+                    f"<strong>Rising Geo:</strong> {html.escape(str(wc['country_name']))} (<strong>{float(wc[pct_col]):+.1f}{' pos' if is_rank else '%'}</strong>; {wc_r}) • "
+                    f"<strong>Declining Geo:</strong> {html.escape(str(lc['country_name']))} (<strong>{float(lc[pct_col]):+.1f}{' pos' if is_rank else '%'}</strong>; {lc_r}).{dev_note}"
+                ),
+                "action": "Verify US buyer rankings vs. non-US traffic in 'Countries & Devices'",
+            })
+            ctx["top_winning_country"] = {"country": wc["country_name"], "delta": float(wc[pct_col]), "rank": wc_r}
+            ctx["top_losing_country"] = {"country": lc["country_name"], "delta": float(lc[pct_col]), "rank": lc_r}
 
     return findings, ctx
 
@@ -11727,15 +11846,15 @@ elif active_module == "core_updates":
     render_workspace_header(
         "ORGANIC RESEARCH / CORE UPDATES LAB",
         "Google Core Updates Impact Lab (2025–2026)",
-        f"Measure Branded vs. Non-Branded performance, {len(ALL_CORE_PILLARS)} Pillar Topics, {len(ALL_CORE_SUBTOPICS)} Industry Subtopics, Pages, Countries & Devices during every 2025–2026 Core Update rollout and post-update aftermath.",
-        "Overlays official 2025–2026 Google Core & Spam Update rollout windows directly on Connext's real Google Search Console data across Queries, Pages, Countries, and Devices.",
-        "Normalized daily averages (Pre-Update vs. During Rollout vs. After Update), Branded vs. Non-Branded divergence diagnosis, Pillar/Subtopic/Page/Country winners & losers, and full Excel export.",
-        "Pick any 2025–2026 Core Update, toggle During Rollout vs. After Update, filter by Pillar Topics & Subtopics, inspect biggest positive/negative movers, and generate a Gemini AI Root-Cause Post-Mortem.",
+        f"Measure Organic Rank (Position), Branded vs. Non-Branded performance, {len(ALL_CORE_PILLARS)} Pillar Topics, {len(ALL_CORE_SUBTOPICS)} Industry Subtopics, Pages, Countries & Devices during every 2025–2026 Core Update rollout and post-update aftermath.",
+        "Overlays official 2025–2026 Google Core & Spam Update rollout windows directly on Connext's real Google Search Console data across Queries, Pages, Countries, and Devices—including daily Organic Rank (Position).",
+        "Normalized daily averages & impression-weighted Organic Rank (Pre-Update vs. During Rollout vs. After Update), SERP Rank Tier shifts (Top 3 / Page 1 / Page 2 / Page 3+), Pillar/Subtopic/Page/Country winners & losers, and full Excel export.",
+        "Pick any 2025–2026 Core Update, switch Primary Metric between Clicks, Impressions, or Organic Rank, filter by Pillar Topics & Subtopics, inspect biggest positive/negative movers, and generate a Gemini AI Root-Cause Post-Mortem.",
     )
     render_plain_english_guide(
-        "Measures exactly how every <strong>2025 &amp; 2026 Google Core Update</strong> affected Connext—both <strong>while the update was rolling out</strong> and <strong>after it finished settling</strong>.",
-        "<strong>Branded vs. Non-Branded</strong> separates true Google algorithm shifts from normal brand demand; <strong>Green (+)</strong> = winners; <strong>Red (-)</strong> = drops; <strong>Rank Shift (+)</strong> = moved higher on Google.",
-        "Choose a Core Update and Phase below, filter by any <strong>Pillar Topic or Subtopic</strong>, review the Biggest Winners &amp; Losers across Industries, Pages &amp; Countries, and export the full analyst workbook.",
+        "Measures exactly how every <strong>2025 &amp; 2026 Google Core Update</strong> moved Connext's <strong>Google Organic Rank (Position)</strong>, Clicks, and Impressions—both <strong>during rollout</strong> and <strong>after settling</strong>.",
+        "<strong>Lower rank # is better</strong> (#1 = top of Google). <strong>Rank Δ (+)</strong> means moved HIGHER on Google (e.g., #14 → #10 = <strong>+4.0</strong>); <strong>Rank Δ (-)</strong> means slipped lower. <strong>Branded vs. Non-Branded</strong> separates true Google algorithm changes from normal brand demand.",
+        "Choose a Core Update and Phase below, filter by any <strong>Pillar Topic or Subtopic</strong>, inspect the <strong>Organic Rank Timeline &amp; Page-1 Tier Shift</strong>, review Biggest Winners &amp; Losers across Industries, Pages &amp; Countries, and export the analyst workbook.",
         role_tag="SEO Analysts, Marketing Leaders, Content & Data Teams",
     )
 
@@ -11801,10 +11920,13 @@ elif active_module == "core_updates":
         _pc.pop("cu_ann_sig", None)
         st.rerun()
 
+    # Pre-annotate pages first if cached so dynamic Page Type filter options always reflect real Connext page types
+    _cu_excl_noise_cur = bool(st.session_state.get("cu_chk_noise", True))
+
     # Master Filter Panel
     with st.container(border=True):
-        st.markdown("#### :material/tune: Core Update, Phase & Pillar/Subtopic Filters")
-        _cf1, _cf2, _cf3, _cf4, _cf5 = st.columns([0.9, 1.9, 1.5, 0.9, 1.0])
+        st.markdown("#### :material/tune: Core Update, Phase, Metric & Pillar/Subtopic Filters")
+        _cf1, _cf2, _cf3, _cf4, _cf5 = st.columns([0.9, 1.9, 1.45, 0.85, 1.15])
         cu_year_filter = _cf1.selectbox("Year", ["All (2025 & 2026)", "2026 Only", "2025 Only"], index=0, key="cu_sel_year")
         _yr_updates = [
             u for u in cu_updates_list
@@ -11814,8 +11936,9 @@ elif active_module == "core_updates":
         _upd_labels = {}
         _default_upd_idx = 0
         _found_complete_default = False
+        _sel_win_preview = int(st.session_state.get("cu_sel_win_days", 14))
         for idx_u, u in enumerate(_yr_updates):
-            _w_chk = compute_core_update_windows(u, cu_min_ts, cu_max_ts, window_days=14)
+            _w_chk = compute_core_update_windows(u, cu_min_ts, cu_max_ts, window_days=_sel_win_preview)
             _rng_txt = f"{u['start']} → {u['end'] or 'Ongoing'}"
             if _w_chk["has_pre"] and _w_chk["has_rollout"] and _w_chk["has_post"]:
                 _cov_tag = "Full Pre + Rollout + After"
@@ -11823,7 +11946,7 @@ elif active_module == "core_updates":
                     _default_upd_idx = idx_u
                     _found_complete_default = True
             elif _w_chk["has_pre"] and _w_chk["has_rollout"]:
-                _cov_tag = "Pre + Rollout (Ongoing)"
+                _cov_tag = "Pre + Rollout (Active)"
                 if not _found_complete_default:
                     _default_upd_idx = idx_u
             elif _w_chk["has_post"] or _w_chk["has_rollout"]:
@@ -11856,15 +11979,16 @@ elif active_module == "core_updates":
             index=1,
             format_func=lambda d: f"{d} Days",
             key="cu_sel_win_days",
-            help="Number of days before the update start (baseline) and after completion (stabilized aftermath). All metrics are normalized to daily averages.",
+            help="Number of days before the update start (baseline) and after completion (stabilized aftermath). All traffic metrics are normalized to daily averages and Organic Rank is impression-weighted.",
         )
         cu_metric_lbl = _cf5.selectbox(
             "Primary Metric",
-            ["Clicks / Day", "Impressions / Day"],
+            ["Clicks / Day", "Impressions / Day", "Organic Rank (Position)"],
             index=0,
             key="cu_sel_metric",
+            help="Controls chart Y-axis & winner/loser ranking. Organic Rank is ALWAYS displayed across all KPI cards, charts & tables regardless of primary metric.",
         )
-        cu_metric_key = "clicks" if "Clicks" in cu_metric_lbl else "impressions"
+        cu_metric_key = "rank" if "Rank" in cu_metric_lbl else ("clicks" if "Clicks" in cu_metric_lbl else "impressions")
 
         _pf1, _pf2, _pf3 = st.columns([1.45, 1.65, 1.0])
         sel_cu_pillars = _pf1.multiselect(
@@ -11893,34 +12017,40 @@ elif active_module == "core_updates":
             key="cu_sel_brand",
         )
 
-        _pf4, _pf5, _pf6, _pf7 = st.columns([1.3, 1.3, 1.0, 1.0])
-        _all_page_types = [
+        # Build Page Type options dynamically from live sitemap + historical GSC pages so zero types are omitted
+        _default_ptypes = [
             "Industry Page", "Team Solution Page", "Service Model Page", "Location Hub",
-            "Interactive Tool", "Blog / Guide", "Blog / Guide (Root URL)", "Case Study", "Homepage", "Archived / Historical URL",
+            "Interactive Tool", "Blog / Guide", "Blog / Guide (Root URL)", "Case Study",
+            "White Paper", "One-Pager", "E-Book", "Content Hub / Glossary", "Homepage",
+            "Utility / Brand Page", "Archived / Historical URL",
         ]
+        _pf4, _pf5, _pf6, _pf7 = st.columns([1.3, 1.3, 1.0, 1.0])
         sel_cu_ptypes = _pf4.multiselect(
-            "Page Type Filter",
-            _all_page_types,
+            "Page Type Filter (Pages Tab)",
+            _default_ptypes,
             default=[],
             placeholder="All Page Types (Commercial + Blogs)...",
             key="cu_ms_ptypes",
         )
         _avail_countries = (
-            cu_c_raw.groupby("country")["impressions"].sum().sort_values(ascending=False).head(35).index.tolist()
+            cu_c_raw.groupby("country")["impressions"].sum().sort_values(ascending=False).head(40).index.tolist()
             if not cu_c_raw.empty else []
         )
         sel_cu_countries = _pf5.multiselect(
-            "Country Filter (Applies to Geo Tab)",
+            "Country Filter (Geo Tab)",
             _avail_countries,
             default=[],
             format_func=format_gsc_country,
             placeholder="All Countries (US, PH, CA, UK...)...",
             key="cu_ms_countries",
         )
-        cu_excl_noise = _pf6.checkbox("Exclude Job-Seeker Noise", value=True, key="cu_chk_noise", help="Filters job-seeker & off-topic noise from Non-Branded queries while keeping Branded queries 100% intact.")
+        cu_excl_noise = _pf6.checkbox("Exclude Job-Seeker Noise", value=True, key="cu_chk_noise", help="Filters job-seeker/career queries (including branded job searches like 'connext jobs') & off-topic noise while keeping clean Branded queries intact.")
         cu_show_spam = _pf7.checkbox("Show Spam Updates Overlay", value=True, key="cu_chk_spam", help="Marks 2025–2026 Google Spam Updates on the timeline so you can separate Spam vs. Core effects.")
 
-    _cu_ann_sig = (_pc.get("cu_sig"), sitemap_content_hash, brand_regex, bool(cu_excl_noise), bool(exclude_local_ph), custom_negatives)
+    _cu_ann_sig = (
+        data_source, len(cu_q_raw), str(cu_min_ts), str(cu_max_ts), int(cu_q_raw["impressions"].sum()),
+        sitemap_content_hash, brand_regex, bool(cu_excl_noise), bool(exclude_local_ph), custom_negatives,
+    )
     if _pc.get("cu_ann_sig") == _cu_ann_sig and "cu_ann_bundle" in _pc:
         cu_q_ann, cu_p_ann = _pc["cu_ann_bundle"]
     else:
@@ -11930,11 +12060,13 @@ elif active_module == "core_updates":
         _pc["cu_ann_sig"] = _cu_ann_sig
         _pc["cu_ann_bundle"] = (cu_q_ann, cu_p_ann)
 
+    # Apply Pillar, Subtopic & Brand Scope filters cleanly
+    _has_topic_filter = bool(sel_cu_pillars or sel_cu_subs)
     cu_q_filt = cu_q_ann.copy()
     if cu_brand_scope == "Branded Only":
         cu_q_filt = cu_q_filt[cu_q_filt["is_branded"]]
-        if sel_cu_pillars or sel_cu_subs:
-            st.caption("Brand Scope is set to **Branded Only** — showing all Connext branded queries (Pillar/Subtopic filters apply to Non-Branded traffic and Pages).")
+        if _has_topic_filter:
+            st.caption("Brand Scope is set to **Branded Only** — showing Connext branded queries (Pillar/Subtopic filters apply to Non-Branded traffic and Pages).")
     else:
         if sel_cu_pillars:
             if cu_brand_scope == "All (Branded + Non-Branded)":
@@ -11968,12 +12100,15 @@ elif active_module == "core_updates":
     _roll_str = f"{sel_upd['start']} → {sel_upd['end'] or 'Ongoing'}"
     _pre_str = f"{cu_win['pre_start'].strftime('%b %d')} – {cu_win['pre_end'].strftime('%b %d, %Y')} ({cu_win['pre_days']}d)" if cu_win["has_pre"] else "Outside GSC window"
     _post_str = f"{cu_win['post_start'].strftime('%b %d')} – {cu_win['post_end'].strftime('%b %d, %Y')} ({cu_win['post_days']}d)" if cu_win["has_post"] else ("Pending rollout completion" if cu_win["is_ongoing"] else "Outside GSC window")
+    _scope_note = ""
+    if _has_topic_filter and cu_brand_scope == "All (Branded + Non-Branded)":
+        _scope_note = "<br/><strong>Active Filter Scope:</strong> KPIs &amp; Organic Rank below reflect your selected <strong>Pillar/Subtopic Non-Branded slice</strong> while Branded is kept alongside as a sitewide control baseline."
     st.markdown(
         f'<div class="cnxt-callout">'
         f'<strong>{html.escape(sel_upd["name"])}</strong> ({html.escape(sel_upd["status"])} • {html.escape(sel_upd["duration_label"])}) — {html.escape(sel_upd["focus"])}<br/>'
         f'<strong>Pre-Update Baseline:</strong> {_pre_str} &nbsp;|&nbsp; '
         f'<strong>During Rollout:</strong> {_roll_str} ({cu_win["roll_days"]}d in GSC) &nbsp;|&nbsp; '
-        f'<strong>Post-Update Aftermath:</strong> {_post_str}'
+        f'<strong>Post-Update Aftermath:</strong> {_post_str}{_scope_note}'
         f'</div>',
         unsafe_allow_html=True,
     )
@@ -11982,7 +12117,7 @@ elif active_module == "core_updates":
         st.warning(
             f"**{sel_upd['name']}** ({_roll_str}) falls outside your currently loaded GSC date range "
             f"({cu_min_ts.strftime('%b %d, %Y')} – {cu_max_ts.strftime('%b %d, %Y')}). "
-            "Google Search Console API retains up to 16 rolling months of daily data; select a covered update above (e.g., **November 2026**, **May 2026**, **March 2026**, or **December 2025 Core Update**) or upload a historical GSC CSV."
+            "Google Search Console API retains up to 16 rolling months of daily data; select a covered update above (e.g., **December 2026**, **November 2026**, **May 2026**, **March 2026**, or **December 2025 Core Update**) or upload a historical GSC CSV."
         )
     elif cu_q_filt.empty:
         st.info("No queries matched your current Pillar Topic, Subtopic, and Brand Scope filters. Broaden or clear one filter above to view Core Update impact.")
@@ -11992,53 +12127,125 @@ elif active_module == "core_updates":
         _cu_use_post = (cu_phase_mode != "During Rollout Only") and cu_win["has_post"]
         _cu_pfx = "post" if _cu_use_post else "roll"
         _cu_phase_lbl = "After Update" if _cu_use_post else "During Rollout"
-        _cu_pct_c = f"{_cu_pfx}_clk_pct" if cu_metric_key == "clicks" else f"{_cu_pfx}_imp_pct"
-        _cu_abs_c = f"{_cu_pfx}_clk_delta" if cu_metric_key == "clicks" else f"{_cu_pfx}_imp_delta"
-        _cu_base_c = "pre_clk_d" if cu_metric_key == "clicks" else "pre_imp_d"
-        _cu_unit = "clicks/day" if cu_metric_key == "clicks" else "impr./day"
+        _cu_is_rank = (cu_metric_key == "rank")
+        _cu_pos_cur_c = f"{_cu_pfx}_pos"
+        _cu_pos_sh_c = f"{_cu_pfx}_pos_shift"
+        _cu_pct_c = _cu_pos_sh_c if _cu_is_rank else (f"{_cu_pfx}_clk_pct" if cu_metric_key == "clicks" else f"{_cu_pfx}_imp_pct")
+        _cu_abs_c = _cu_pos_sh_c if _cu_is_rank else (f"{_cu_pfx}_clk_delta" if cu_metric_key == "clicks" else f"{_cu_pfx}_imp_delta")
+        _cu_base_c = "pre_pos" if _cu_is_rank else ("pre_clk_d" if cu_metric_key == "clicks" else "pre_imp_d")
+        _cu_unit = "pos" if _cu_is_rank else ("clicks/day" if cu_metric_key == "clicks" else "impr./day")
+        _cu_m_raw = "impressions" if cu_metric_key == "impressions" else "clicks"
 
-        brand_impact_df = build_core_impact_table(cu_q_filt, "brand_type", cu_win)
-        pillar_impact_df = build_core_impact_table(cu_q_filt[~cu_q_filt["is_branded"]], "pillar", cu_win)
-        subtopic_impact_df = build_core_impact_table(cu_q_filt[~cu_q_filt["is_branded"]], "subtopic", cu_win, extra_cols=["pillar"])
-        funnel_impact_df = build_core_impact_table(cu_q_filt[~cu_q_filt["is_branded"]], "funnel", cu_win)
-        kw_impact_df = build_core_impact_table(cu_q_filt, "query", cu_win, extra_cols=["brand_type", "pillar", "subtopic", "funnel"], min_pre_or_post_impr_day=1.0)
-        page_impact_df = build_core_impact_table(cu_p_filt, "page", cu_win, extra_cols=["page_type", "pillar", "subtopic"], min_pre_or_post_impr_day=1.0)
-        ptype_impact_df = build_core_impact_table(cu_p_filt, "page_type", cu_win)
-        country_impact_df = build_core_impact_table(cu_c_filt, "country_name", cu_win) if not cu_c_filt.empty else pd.DataFrame()
-        device_impact_df = build_core_impact_table(cu_d_raw, "device", cu_win) if not cu_d_raw.empty else pd.DataFrame()
+        brand_impact_df = build_core_impact_table(cu_q_filt, "brand_type", cu_win, metric_key=cu_metric_key)
+        pillar_impact_df = build_core_impact_table(cu_q_filt[~cu_q_filt["is_branded"]], "pillar", cu_win, metric_key=cu_metric_key)
+        subtopic_impact_df = build_core_impact_table(cu_q_filt[~cu_q_filt["is_branded"]], "subtopic", cu_win, extra_cols=["pillar"], metric_key=cu_metric_key)
+        funnel_impact_df = build_core_impact_table(cu_q_filt[~cu_q_filt["is_branded"]], "funnel", cu_win, metric_key=cu_metric_key)
+        kw_impact_df = build_core_impact_table(cu_q_filt, "query", cu_win, extra_cols=["brand_type", "pillar", "subtopic", "funnel"], min_pre_or_post_impr_day=1.0, metric_key=cu_metric_key)
+        page_impact_df = build_core_impact_table(cu_p_filt, "page", cu_win, extra_cols=["page_type", "pillar", "subtopic"], min_pre_or_post_impr_day=1.0, metric_key=cu_metric_key)
+        ptype_impact_df = build_core_impact_table(cu_p_filt, "page_type", cu_win, metric_key=cu_metric_key)
+        country_impact_df = build_core_impact_table(cu_c_filt, "country_name", cu_win, metric_key=cu_metric_key) if not cu_c_filt.empty else pd.DataFrame()
+        device_impact_df = build_core_impact_table(cu_d_raw, "device", cu_win, metric_key=cu_metric_key) if not cu_d_raw.empty else pd.DataFrame()
 
-        _tot_pre_d = cu_q_filt[(cu_q_filt["date"] >= cu_win["pre_start"]) & (cu_q_filt["date"] <= cu_win["pre_end"])]
-        _tot_rol_d = cu_q_filt[(cu_q_filt["date"] >= cu_win["roll_start"]) & (cu_q_filt["date"] <= cu_win["roll_end"])]
-        _tot_pst_d = cu_q_filt[(cu_q_filt["date"] >= cu_win["post_start"]) & (cu_q_filt["date"] <= cu_win["post_end"])] if cu_win["has_post"] else pd.DataFrame()
+        # KPI scope: when a Pillar/Subtopic filter is active in "All" mode, measure KPIs on the filtered Non-Branded slice so Branded doesn't mask it
+        _kpi_scope_df = cu_q_filt[~cu_q_filt["is_branded"]] if (_has_topic_filter and cu_brand_scope == "All (Branded + Non-Branded)") else cu_q_filt
+        if _kpi_scope_df.empty:
+            _kpi_scope_df = cu_q_filt
 
-        _m_col_raw = "clicks" if cu_metric_key == "clicks" else "impressions"
-        _pre_avg = float(_tot_pre_d[_m_col_raw].sum()) / max(cu_win["pre_days"], 1)
-        _rol_avg = float(_tot_rol_d[_m_col_raw].sum()) / max(cu_win["roll_days"], 1)
-        _pst_avg = (float(_tot_pst_d[_m_col_raw].sum()) / max(cu_win["post_days"], 1)) if cu_win["has_post"] else None
+        _tot_pre_d = _kpi_scope_df[(_kpi_scope_df["date"] >= cu_win["pre_start"]) & (_kpi_scope_df["date"] <= cu_win["pre_end"])]
+        _tot_rol_d = _kpi_scope_df[(_kpi_scope_df["date"] >= cu_win["roll_start"]) & (_kpi_scope_df["date"] <= cu_win["roll_end"])]
+        _tot_pst_d = _kpi_scope_df[(_kpi_scope_df["date"] >= cu_win["post_start"]) & (_kpi_scope_df["date"] <= cu_win["post_end"])] if cu_win["has_post"] else pd.DataFrame()
+
+        def _wpos_of(sub_d: pd.DataFrame) -> float | None:
+            if sub_d is None or sub_d.empty:
+                return None
+            im_sum = float(sub_d["impressions"].sum())
+            if im_sum <= 0:
+                return None
+            return round(float((sub_d["position"] * sub_d["impressions"]).sum() / im_sum), 1)
+
+        _pre_wpos = _wpos_of(_tot_pre_d)
+        _rol_wpos = _wpos_of(_tot_rol_d)
+        _pst_wpos = _wpos_of(_tot_pst_d) if cu_win["has_post"] else None
+        _act_wpos = _pst_wpos if (_cu_use_post and _pst_wpos is not None) else _rol_wpos
+        _rol_pos_shift_kpi = round(_pre_wpos - _rol_wpos, 1) if (_pre_wpos is not None and _rol_wpos is not None) else None
+        _pst_pos_shift_kpi = round(_pre_wpos - _pst_wpos, 1) if (_pre_wpos is not None and _pst_wpos is not None) else None
+        _act_pos_shift_kpi = round(_pre_wpos - _act_wpos, 1) if (_pre_wpos is not None and _act_wpos is not None) else None
+
+        _pre_avg = float(_tot_pre_d[_cu_m_raw].sum()) / max(cu_win["pre_days"], 1)
+        _rol_avg = float(_tot_rol_d[_cu_m_raw].sum()) / max(cu_win["roll_days"], 1)
+        _pst_avg = (float(_tot_pst_d[_cu_m_raw].sum()) / max(cu_win["post_days"], 1)) if cu_win["has_post"] else None
         _rol_pct_tot = round(((_rol_avg - _pre_avg) / max(_pre_avg, 0.01)) * 100.0, 1) if _pre_avg > 0 else 0.0
         _pst_pct_tot = round(((_pst_avg - _pre_avg) / max(_pre_avg, 0.01)) * 100.0, 1) if (_pst_avg is not None and _pre_avg > 0) else None
 
-        _rol_daily_s = _tot_rol_d.groupby("date")["impressions"].sum()
-        _vol_cv = round((float(_rol_daily_s.std()) / max(float(_rol_daily_s.mean()), 1.0)) * 100.0, 1) if len(_rol_daily_s) >= 2 else 0.0
+        # Exact calendar-reindexed rollout volatility (CV%) + peak-to-trough Organic Rank swing
+        _roll_cal = pd.date_range(cu_win["roll_start"], cu_win["roll_end"], freq="D")
+        _rol_daily_full = compute_daily_weighted_rank_series(_tot_rol_d, _roll_cal)
+        _vol_cv = round((float(_rol_daily_full["impressions"].std()) / max(float(_rol_daily_full["impressions"].mean()), 1.0)) * 100.0, 1) if len(_rol_daily_full) >= 2 else 0.0
         _vol_lbl = "High Volatility" if _vol_cv >= 28 else ("Moderate" if _vol_cv >= 15 else "Calm")
-
-        _pre_wpos = float((_tot_pre_d["position"] * _tot_pre_d["impressions"]).sum() / max(int(_tot_pre_d["impressions"].sum()), 1)) if not _tot_pre_d.empty else 0.0
-        _act_df_kpi = _tot_pst_d if _cu_use_post else _tot_rol_d
-        _act_wpos = float((_act_df_kpi["position"] * _act_df_kpi["impressions"]).sum() / max(int(_act_df_kpi["impressions"].sum()), 1)) if not _act_df_kpi.empty else 0.0
-        _pos_shift_kpi = round(_pre_wpos - _act_wpos, 1) if (_pre_wpos > 0 and _act_wpos > 0) else 0.0
+        _rk_valid = _rol_daily_full["organic_rank"].dropna()
+        _rk_swing = round(float(_rk_valid.max() - _rk_valid.min()), 1) if len(_rk_valid) >= 2 else 0.0
 
         _nb_row = brand_impact_df[brand_impact_df["brand_type"] == "Non-Branded"] if not brand_impact_df.empty else pd.DataFrame()
         _br_row = brand_impact_df[brand_impact_df["brand_type"] == "Branded"] if not brand_impact_df.empty else pd.DataFrame()
-        _nb_delta_kpi = float(_nb_row.iloc[0][_cu_pct_c]) if (not _nb_row.empty and pd.notna(_nb_row.iloc[0][_cu_pct_c])) else 0.0
-        _br_delta_kpi = float(_br_row.iloc[0][_cu_pct_c]) if (not _br_row.empty and pd.notna(_br_row.iloc[0][_cu_pct_c])) else 0.0
+        _nb_delta_col = f"{_cu_pfx}_clk_pct" if cu_metric_key != "impressions" else f"{_cu_pfx}_imp_pct"
+        _nb_delta_kpi = float(_nb_row.iloc[0][_nb_delta_col]) if (not _nb_row.empty and pd.notna(_nb_row.iloc[0][_nb_delta_col])) else 0.0
+        _br_delta_kpi = float(_br_row.iloc[0][_nb_delta_col]) if (not _br_row.empty and pd.notna(_br_row.iloc[0][_nb_delta_col])) else 0.0
+        _nb_rk_sh_kpi = float(_nb_row.iloc[0][_cu_pos_sh_c]) if (not _nb_row.empty and pd.notna(_nb_row.iloc[0][_cu_pos_sh_c])) else None
+
+        _rank_journey_val = f"#{_pre_wpos:.1f} → #{_act_wpos:.1f}" if (_pre_wpos is not None and _act_wpos is not None) else "—"
+        _rank_journey_pill = (
+            (f"▲ +{_act_pos_shift_kpi:.1f} POS" if _act_pos_shift_kpi > 0 else (f"▼ {_act_pos_shift_kpi:.1f} POS" if _act_pos_shift_kpi < 0 else "0.0 POS"))
+            if _act_pos_shift_kpi is not None else "NO DATA"
+        )
+        _rank_journey_sub = (
+            f"Pre #{_pre_wpos:.1f} → Rollout #{_rol_wpos:.1f}" + (f" → After #{_pst_wpos:.1f}" if _pst_wpos is not None else " (Active)")
+            if (_pre_wpos is not None and _rol_wpos is not None) else "+ = Moved higher on Google"
+        )
+        _traf_unit_lbl = "impr./day" if _cu_m_raw == "impressions" else "clicks/day"
 
         render_kpi_strip([
-            {"label": "Pre-Update Baseline", "value": f"{_pre_avg:,.1f}", "pill": f"{cu_win['pre_days']}D AVG", "tone": "blue", "sub": f"{_cu_unit} before {sel_upd['start']}"},
-            {"label": "During Rollout Impact", "value": f"{_rol_pct_tot:+.1f}%", "pill": f"{_rol_avg:,.1f}/D", "tone": "ok" if _rol_pct_tot >= 5 else ("red" if _rol_pct_tot <= -5 else "blue"), "sub": f"Rollout ({cu_win['roll_days']}d) vs. Pre-Update"},
-            {"label": "After Update Settled", "value": f"{_pst_pct_tot:+.1f}%" if _pst_pct_tot is not None else "Ongoing", "pill": f"{_pst_avg:,.1f}/D" if _pst_avg is not None else "ACTIVE", "tone": ("ok" if _pst_pct_tot >= 5 else ("red" if _pst_pct_tot <= -5 else "blue")) if _pst_pct_tot is not None else "warn", "sub": f"Post-Update ({cu_win['post_days']}d) vs. Pre" if _pst_pct_tot is not None else "Awaiting post-rollout days"},
-            {"label": f"Non-Branded ({_cu_phase_lbl})", "value": f"{_nb_delta_kpi:+.1f}%", "pill": f"BRAND: {_br_delta_kpi:+.1f}%", "tone": "ok" if _nb_delta_kpi >= _br_delta_kpi else "warn", "sub": "Non-Branded vs. Branded shift"},
-            {"label": "Weighted Rank Shift", "value": f"{_pos_shift_kpi:+.1f}", "pill": f"#{_pre_wpos:.1f} → #{_act_wpos:.1f}" if _act_wpos > 0 else "—", "tone": "ok" if _pos_shift_kpi > 0.3 else ("red" if _pos_shift_kpi < -0.3 else "blue"), "sub": "+ = Moved higher on Google"},
-            {"label": "Rollout Volatility", "value": f"{_vol_cv:.0f}%", "pill": _vol_lbl.upper(), "tone": "red" if _vol_cv >= 28 else ("warn" if _vol_cv >= 15 else "ok"), "sub": "Daily swing dispersion (CV%)"},
+            {
+                "label": "Organic Rank Journey",
+                "value": _rank_journey_val,
+                "pill": _rank_journey_pill,
+                "tone": ("ok" if _act_pos_shift_kpi >= 0.5 else ("red" if _act_pos_shift_kpi <= -0.5 else "blue")) if _act_pos_shift_kpi is not None else "blue",
+                "sub": _rank_journey_sub,
+            },
+            {
+                "label": "Pre-Update Baseline",
+                "value": f"#{_pre_wpos:.1f}" if (_cu_is_rank and _pre_wpos is not None) else f"{_pre_avg:,.1f}",
+                "pill": f"{cu_win['pre_days']}D AVG",
+                "tone": "blue",
+                "sub": f"{_pre_avg:,.1f} {_traf_unit_lbl} before {sel_upd['start']}" if _cu_is_rank else f"{_traf_unit_lbl} • Pre Rank #{_pre_wpos:.1f}" if _pre_wpos is not None else f"{_traf_unit_lbl}",
+            },
+            {
+                "label": "During Rollout Impact",
+                "value": (f"{_rol_pos_shift_kpi:+.1f} pos" if (_cu_is_rank and _rol_pos_shift_kpi is not None) else f"{_rol_pct_tot:+.1f}%"),
+                "pill": (f"RANK #{_rol_wpos:.1f}" if _rol_wpos is not None else f"{_rol_avg:,.1f}/D"),
+                "tone": ("ok" if ((_rol_pos_shift_kpi or 0) >= 0.5 if _cu_is_rank else _rol_pct_tot >= 5) else ("red" if ((_rol_pos_shift_kpi or 0) <= -0.5 if _cu_is_rank else _rol_pct_tot <= -5) else "blue")),
+                "sub": f"{_rol_avg:,.1f} {_traf_unit_lbl} ({_rol_pct_tot:+.1f}%) • {cu_win['roll_days']}d",
+            },
+            {
+                "label": "After Update Settled",
+                "value": (f"{_pst_pos_shift_kpi:+.1f} pos" if (_cu_is_rank and _pst_pos_shift_kpi is not None) else (f"{_pst_pct_tot:+.1f}%" if _pst_pct_tot is not None else "Rolling Out")),
+                "pill": (f"RANK #{_pst_wpos:.1f}" if _pst_wpos is not None else "ACTIVE"),
+                "tone": (("ok" if ((_pst_pos_shift_kpi or 0) >= 0.5 if _cu_is_rank else (_pst_pct_tot or 0) >= 5) else ("red" if ((_pst_pos_shift_kpi or 0) <= -0.5 if _cu_is_rank else (_pst_pct_tot or 0) <= -5) else "blue")) if _pst_pct_tot is not None else "warn"),
+                "sub": f"{_pst_avg:,.1f} {_traf_unit_lbl} ({_pst_pct_tot:+.1f}%) • {cu_win['post_days']}d" if _pst_avg is not None else "Awaiting post-rollout days",
+            },
+            {
+                "label": f"Non-Branded ({_cu_phase_lbl})",
+                "value": f"{_nb_delta_kpi:+.1f}%",
+                "pill": f"BRAND: {_br_delta_kpi:+.1f}%",
+                "tone": "ok" if _nb_delta_kpi >= _br_delta_kpi else "warn",
+                "sub": f"NB Rank Δ: {_nb_rk_sh_kpi:+.1f} pos" if _nb_rk_sh_kpi is not None else "Non-Branded vs. Branded shift",
+            },
+            {
+                "label": "Rollout Volatility",
+                "value": f"{_vol_cv:.0f}%",
+                "pill": _vol_lbl.upper(),
+                "tone": "red" if _vol_cv >= 28 else ("warn" if _vol_cv >= 15 else "ok"),
+                "sub": f"Rank swing: ±{_rk_swing:.1f} pos across rollout",
+            },
         ])
 
         cu_findings, cu_ctx = build_core_updates_insights(
@@ -12055,7 +12262,7 @@ elif active_module == "core_updates":
         )
 
         cu_t1, cu_t2, cu_t3, cu_t4, cu_t5, cu_t6 = st.tabs([
-            ":material/show_chart: Branded vs. Non-Branded & Timeline",
+            ":material/show_chart: Branded vs. Non-Branded & Organic Rank",
             f":material/category: Pillars & Subtopics ({len(pillar_impact_df)} • {len(subtopic_impact_df)})",
             f":material/description: Pages & Architecture ({len(page_impact_df):,})",
             f":material/public: Countries & Devices ({len(country_impact_df)})",
@@ -12063,81 +12270,119 @@ elif active_module == "core_updates":
             ":material/download: All 25–26 Updates & Export",
         ])
 
-        # SUB-TAB 1: BRANDED VS. NON-BRANDED & 2025-2026 MASTER TIMELINE
+        # Helper to overlay Core & Spam Update bands on any Plotly timeline figure
+        def _add_update_overlays(fig_obj: go.Figure, min_d: pd.Timestamp, max_d: pd.Timestamp):
+            for u_item in cu_updates_list:
+                _us = pd.Timestamp(u_item["start"])
+                _ue = pd.Timestamp(u_item["end"]) if u_item.get("end") else max_d
+                if _ue < min_d or _us > max_d:
+                    continue
+                _is_sel = (u_item["id"] == sel_upd["id"])
+                fig_obj.add_vrect(
+                    x0=max(_us, min_d), x1=min(_ue, max_d),
+                    fillcolor="rgba(220,38,38,0.15)" if _is_sel else "rgba(79,70,229,0.08)",
+                    line_width=1.5 if _is_sel else 0.8,
+                    line_color="#DC2626" if _is_sel else "#6366F1",
+                    annotation_text=u_item["short_label"],
+                    annotation_position="top left",
+                    annotation_font=dict(size=10, color="#991B1B" if _is_sel else "#3730A3"),
+                )
+            if cu_show_spam:
+                for sp in GOOGLE_SPAM_UPDATES_2025_2026:
+                    _sps = pd.Timestamp(sp["start"])
+                    if min_d <= _sps <= max_d:
+                        fig_obj.add_vline(x=_sps, line_width=1, line_dash="dot", line_color="#D97706")
+
+        # Helper for winner/loser chart formatting across Clicks / Impressions / Organic Rank
+        def _metric_bar_fmt(val) -> str:
+            if pd.isna(val):
+                return "—"
+            return f"{float(val):+.1f} pos" if _cu_is_rank else f"{float(val):+.1f}%"
+
+        # SUB-TAB 1: BRANDED VS. NON-BRANDED & ORGANIC RANK TIMELINES
         with cu_t1:
+            _cal_full = pd.date_range(cu_min_ts, cu_max_ts, freq="D")
+            _nb_daily = compute_daily_weighted_rank_series(cu_q_filt, _cal_full, brand_type="Non-Branded")
+            _br_daily = compute_daily_weighted_rank_series(cu_q_filt, _cal_full, brand_type="Branded")
+
             with st.container(border=True):
                 _tl1, _tl2 = st.columns([3.5, 1.2])
                 _tl1.markdown(f"#### :material/timeline: Full 2025–2026 Branded vs. Non-Branded Timeline ({cu_metric_lbl})")
                 _smooth_7d = _tl2.checkbox("7-Day Rolling Average (Smooth Weekends)", value=True, key="cu_chk_smooth7")
-                if sel_cu_pillars or sel_cu_subs:
-                    st.caption("Active Pillar/Subtopic filters narrow the **Non-Branded** curve while keeping **Branded** intact as your control baseline.")
-
-                _cal_full = pd.date_range(cu_min_ts, cu_max_ts, freq="D")
-                _grid_b = pd.MultiIndex.from_product([_cal_full, ["Non-Branded", "Branded"]], names=["date", "brand_type"])
-                _bnb_daily = (
-                    cu_q_filt.groupby(["date", "brand_type"])[["clicks", "impressions"]].sum()
-                    .reindex(_grid_b, fill_value=0).reset_index()
-                )
-                _nb_ts = _bnb_daily[_bnb_daily["brand_type"] == "Non-Branded"].sort_values("date").copy()
-                _br_ts = _bnb_daily[_bnb_daily["brand_type"] == "Branded"].sort_values("date").copy()
-                _y_nb = _nb_ts[_m_col_raw].rolling(7, min_periods=1).mean().round(1) if _smooth_7d else _nb_ts[_m_col_raw]
-                _y_br = _br_ts[_m_col_raw].rolling(7, min_periods=1).mean().round(1) if _smooth_7d else _br_ts[_m_col_raw]
+                if _has_topic_filter:
+                    st.caption("Active Pillar/Subtopic filters narrow the **Non-Branded** curve while keeping **Branded** intact as your sitewide control baseline.")
 
                 fig_master = go.Figure()
-                if cu_brand_scope != "Branded Only":
-                    fig_master.add_trace(go.Scatter(
-                        x=_nb_ts["date"], y=_y_nb, name="Non-Branded B2B",
-                        mode="lines", line=dict(color=CNXT_COLORS["blue"], width=2.4),
-                        fill="tozeroy", fillcolor="rgba(0,90,172,0.08)",
-                    ))
-                if cu_brand_scope != "Non-Branded Only":
-                    fig_master.add_trace(go.Scatter(
-                        x=_br_ts["date"], y=_y_br, name="Branded (Connext)",
-                        mode="lines", line=dict(color=CNXT_COLORS["sun"], width=2.2),
-                        fill="tozeroy", fillcolor="rgba(229,139,37,0.07)",
-                    ))
-
-                for u_item in cu_updates_list:
-                    _us = pd.Timestamp(u_item["start"])
-                    _ue = pd.Timestamp(u_item["end"]) if u_item.get("end") else cu_max_ts
-                    if _ue < cu_min_ts or _us > cu_max_ts:
-                        continue
-                    _is_sel = (u_item["id"] == sel_upd["id"])
-                    fig_master.add_vrect(
-                        x0=max(_us, cu_min_ts), x1=min(_ue, cu_max_ts),
-                        fillcolor="rgba(220,38,38,0.16)" if _is_sel else "rgba(79,70,229,0.08)",
-                        line_width=1.5 if _is_sel else 0.8,
-                        line_color="#DC2626" if _is_sel else "#6366F1",
-                        annotation_text=u_item["short_label"],
-                        annotation_position="top left",
-                        annotation_font=dict(size=10, color="#991B1B" if _is_sel else "#3730A3"),
+                if _cu_is_rank:
+                    _y_nb = _nb_daily["organic_rank"].rolling(7, min_periods=1).mean().round(2) if _smooth_7d else _nb_daily["organic_rank"]
+                    _y_br = _br_daily["organic_rank"].rolling(7, min_periods=1).mean().round(2) if _smooth_7d else _br_daily["organic_rank"]
+                    if cu_brand_scope != "Branded Only":
+                        fig_master.add_trace(go.Scatter(x=_nb_daily["date"], y=_y_nb, name="Non-Branded Organic Rank", mode="lines", connectgaps=True, line=dict(color=CNXT_COLORS["blue"], width=2.5)))
+                    if cu_brand_scope != "Non-Branded Only":
+                        fig_master.add_trace(go.Scatter(x=_br_daily["date"], y=_y_br, name="Branded Organic Rank", mode="lines", connectgaps=True, line=dict(color=CNXT_COLORS["sun"], width=2.1, dash="dot" if _has_topic_filter else "solid")))
+                    _add_update_overlays(fig_master, cu_min_ts, cu_max_ts)
+                    fig_master.update_layout(
+                        margin=dict(l=8, r=12, t=28, b=46),
+                        yaxis_title="Avg Google Rank (#1 = Top)",
+                        yaxis=dict(autorange="reversed"),
+                        xaxis=dict(tickformat="%b %d, %Y"),
                     )
-
-                if cu_show_spam:
-                    for sp in GOOGLE_SPAM_UPDATES_2025_2026:
-                        _sps = pd.Timestamp(sp["start"])
-                        if cu_min_ts <= _sps <= cu_max_ts:
-                            fig_master.add_vline(x=_sps, line_width=1, line_dash="dot", line_color="#D97706")
-
-                fig_master.update_layout(
-                    margin=dict(l=8, r=12, t=28, b=46),
-                    yaxis_title=f"{'7d Avg ' if _smooth_7d else 'Daily '}{_m_col_raw.title()}",
-                    xaxis=dict(tickformat="%b %d, %Y"),
-                )
-                st.plotly_chart(style_plotly_light(fig_master, height=340, legend_bottom=True, unified_hover=True), width="stretch")
+                else:
+                    _y_nb = _nb_daily[_cu_m_raw].rolling(7, min_periods=1).mean().round(1) if _smooth_7d else _nb_daily[_cu_m_raw]
+                    _y_br = _br_daily[_cu_m_raw].rolling(7, min_periods=1).mean().round(1) if _smooth_7d else _br_daily[_cu_m_raw]
+                    if cu_brand_scope != "Branded Only":
+                        fig_master.add_trace(go.Scatter(x=_nb_daily["date"], y=_y_nb, name="Non-Branded B2B", mode="lines", line=dict(color=CNXT_COLORS["blue"], width=2.4), fill="tozeroy", fillcolor="rgba(0,90,172,0.08)"))
+                    if cu_brand_scope != "Non-Branded Only":
+                        fig_master.add_trace(go.Scatter(x=_br_daily["date"], y=_y_br, name="Branded (Connext)", mode="lines", line=dict(color=CNXT_COLORS["sun"], width=2.2, dash="dot" if _has_topic_filter else "solid"), fill="tozeroy", fillcolor="rgba(229,139,37,0.06)"))
+                    _add_update_overlays(fig_master, cu_min_ts, cu_max_ts)
+                    fig_master.update_layout(
+                        margin=dict(l=8, r=12, t=28, b=46),
+                        yaxis_title=f"{'7d Avg ' if _smooth_7d else 'Daily '}{_cu_m_raw.title()}",
+                        xaxis=dict(tickformat="%b %d, %Y"),
+                    )
+                st.plotly_chart(style_plotly_light(fig_master, height=330, legend_bottom=True, unified_hover=True), width="stretch")
                 st.caption("Red shaded band = currently selected Core Update; indigo bands = other 2025–2026 Core Updates; amber dotted lines = Google Spam Updates.")
+
+            # ALWAYS-VISIBLE DEDICATED ORGANIC RANK TIMELINE (when Clicks or Impressions is Primary Metric)
+            if not _cu_is_rank:
+                with st.container(border=True):
+                    st.markdown("#### :material/leaderboard: Full 2025–2026 Daily Organic Rank (Google Position — Higher Curve = Better Rank)")
+                    _rk_nb_s = _nb_daily["organic_rank"].rolling(7, min_periods=1).mean().round(2) if _smooth_7d else _nb_daily["organic_rank"]
+                    _rk_br_s = _br_daily["organic_rank"].rolling(7, min_periods=1).mean().round(2) if _smooth_7d else _br_daily["organic_rank"]
+                    fig_rk_full = go.Figure()
+                    if cu_brand_scope != "Branded Only":
+                        fig_rk_full.add_trace(go.Scatter(x=_nb_daily["date"], y=_rk_nb_s, name="Non-Branded Organic Rank", mode="lines", connectgaps=True, line=dict(color=CNXT_COLORS["emerald"], width=2.4)))
+                    if cu_brand_scope != "Non-Branded Only":
+                        fig_rk_full.add_trace(go.Scatter(x=_br_daily["date"], y=_rk_br_s, name="Branded Organic Rank", mode="lines", connectgaps=True, line=dict(color=CNXT_COLORS["sun"], width=2.0, dash="dot")))
+                    _add_update_overlays(fig_rk_full, cu_min_ts, cu_max_ts)
+                    fig_rk_full.update_layout(
+                        margin=dict(l=8, r=12, t=26, b=46),
+                        yaxis_title="Weighted Google Position (#1 = Top)",
+                        yaxis=dict(autorange="reversed"),
+                        xaxis=dict(tickformat="%b %d, %Y"),
+                    )
+                    st.plotly_chart(style_plotly_light(fig_rk_full, height=270, legend_bottom=True, unified_hover=True), width="stretch")
+                    st.caption("Inverted Y-axis puts #1 at the top—rising lines mean Connext climbed higher in Google search results; dropping lines mean positions slipped.")
 
             _zc1, _zc2 = st.columns([1.45, 1.0])
             with _zc1:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/zoom_in: Zoomed Impact Curve: {sel_upd['name']}")
-                    _z_nb = _nb_ts[(_nb_ts["date"] >= cu_win["chart_start"]) & (_nb_ts["date"] <= cu_win["chart_end"])]
-                    _z_br = _br_ts[(_br_ts["date"] >= cu_win["chart_start"]) & (_br_ts["date"] <= cu_win["chart_end"])]
+                    _zh1, _zh2 = st.columns([2.2, 1.1])
+                    _zh1.markdown(f"#### :material/zoom_in: Zoomed Impact Curve: {sel_upd['name']}")
+                    _zoom_view = _zh2.radio("Zoom Curve:", ["Organic Rank", "Traffic"], index=0 if _cu_is_rank else 1, horizontal=True, key="cu_zoom_toggle", label_visibility="collapsed")
+                    _z_nb = _nb_daily[(_nb_daily["date"] >= cu_win["chart_start"]) & (_nb_daily["date"] <= cu_win["chart_end"])]
+                    _z_br = _br_daily[(_br_daily["date"] >= cu_win["chart_start"]) & (_br_daily["date"] <= cu_win["chart_end"])]
                     fig_z = go.Figure()
-                    if cu_brand_scope != "Branded Only":
-                        fig_z.add_trace(go.Scatter(x=_z_nb["date"], y=_z_nb[_m_col_raw], name="Non-Branded Daily", mode="lines+markers", line=dict(color=CNXT_COLORS["blue"], width=2.2), marker=dict(size=4)))
-                    if cu_brand_scope != "Non-Branded Only":
-                        fig_z.add_trace(go.Scatter(x=_z_br["date"], y=_z_br[_m_col_raw], name="Branded Daily", mode="lines+markers", line=dict(color=CNXT_COLORS["sun"], width=2.0), marker=dict(size=4)))
+                    if _zoom_view == "Organic Rank":
+                        if cu_brand_scope != "Branded Only":
+                            fig_z.add_trace(go.Scatter(x=_z_nb["date"], y=_z_nb["organic_rank"], name="Non-Branded Rank", mode="lines+markers", connectgaps=True, line=dict(color=CNXT_COLORS["emerald"], width=2.3), marker=dict(size=4)))
+                        if cu_brand_scope != "Non-Branded Only":
+                            fig_z.add_trace(go.Scatter(x=_z_br["date"], y=_z_br["organic_rank"], name="Branded Rank", mode="lines+markers", connectgaps=True, line=dict(color=CNXT_COLORS["sun"], width=2.0), marker=dict(size=4)))
+                    else:
+                        if cu_brand_scope != "Branded Only":
+                            fig_z.add_trace(go.Scatter(x=_z_nb["date"], y=_z_nb[_cu_m_raw], name="Non-Branded Daily", mode="lines+markers", line=dict(color=CNXT_COLORS["blue"], width=2.2), marker=dict(size=4)))
+                        if cu_brand_scope != "Non-Branded Only":
+                            fig_z.add_trace(go.Scatter(x=_z_br["date"], y=_z_br[_cu_m_raw], name="Branded Daily", mode="lines+markers", line=dict(color=CNXT_COLORS["sun"], width=2.0), marker=dict(size=4)))
                     fig_z.add_vrect(
                         x0=cu_win["roll_start"], x1=cu_win["roll_end"],
                         fillcolor="rgba(220,38,38,0.14)", line_width=1.5, line_color="#DC2626",
@@ -12151,7 +12396,10 @@ elif active_module == "core_updates":
                             annotation_text="AFTER UPDATE", annotation_position="top left",
                             annotation_font=dict(size=10, color="#065F46"),
                         )
-                    fig_z.update_layout(margin=dict(l=8, r=8, t=26, b=46), yaxis_title=f"Daily {_m_col_raw.title()}", xaxis=dict(tickformat="%b %d"))
+                    if _zoom_view == "Organic Rank":
+                        fig_z.update_layout(margin=dict(l=8, r=8, t=26, b=46), yaxis_title="Daily Organic Rank (#1 = Top)", yaxis=dict(autorange="reversed"), xaxis=dict(tickformat="%b %d"))
+                    else:
+                        fig_z.update_layout(margin=dict(l=8, r=8, t=26, b=46), yaxis_title=f"Daily {_cu_m_raw.title()}", xaxis=dict(tickformat="%b %d"))
                     st.plotly_chart(style_plotly_light(fig_z, height=300, legend_bottom=True, unified_hover=True), width="stretch")
 
             with _zc2:
@@ -12159,372 +12407,436 @@ elif active_module == "core_updates":
                     st.markdown("#### :material/bar_chart: Phase Comparison (Pre → Rollout → After)")
                     if not brand_impact_df.empty:
                         _p_rows = []
-                        _v_pre = "pre_clk_d" if cu_metric_key == "clicks" else "pre_imp_d"
-                        _v_rol = "roll_clk_d" if cu_metric_key == "clicks" else "roll_imp_d"
-                        _v_pst = "post_clk_d" if cu_metric_key == "clicks" else "post_imp_d"
+                        _v_pre = "pre_pos" if _cu_is_rank else ("pre_clk_d" if cu_metric_key == "clicks" else "pre_imp_d")
+                        _v_rol = "roll_pos" if _cu_is_rank else ("roll_clk_d" if cu_metric_key == "clicks" else "roll_imp_d")
+                        _v_pst = "post_pos" if _cu_is_rank else ("post_clk_d" if cu_metric_key == "clicks" else "post_imp_d")
                         for _, br in brand_impact_df.iterrows():
-                            _p_rows.append({"Segment": br["brand_type"], "Phase": "1. Pre-Update", "Daily Avg": float(br[_v_pre])})
-                            if cu_phase_mode != "After Update Only":
-                                _p_rows.append({"Segment": br["brand_type"], "Phase": "2. During Rollout", "Daily Avg": float(br[_v_rol])})
-                            if cu_phase_mode != "During Rollout Only" and cu_win["has_post"]:
-                                _p_rows.append({"Segment": br["brand_type"], "Phase": "3. After Update", "Daily Avg": float(br[_v_pst])})
-                        fig_pb = px.bar(
-                            pd.DataFrame(_p_rows), x="Segment", y="Daily Avg", color="Phase", barmode="group", text_auto=",.1f",
-                            color_discrete_map={"1. Pre-Update": "#94A3B8", "2. During Rollout": CNXT_COLORS["red"], "3. After Update": CNXT_COLORS["emerald"]},
-                            labels={"Daily Avg": _cu_unit, "Segment": ""},
-                        )
-                        fig_pb.update_traces(textposition="outside", cliponaxis=False)
-                        fig_pb.update_layout(margin=dict(l=8, r=8, t=20, b=46))
-                        st.plotly_chart(style_plotly_light(fig_pb, height=300, legend_bottom=True), width="stretch")
+                            if pd.notna(br[_v_pre]):
+                                _p_rows.append({"Segment": br["brand_type"], "Phase": "1. Pre-Update", "Value": float(br[_v_pre])})
+                            if cu_phase_mode != "After Update Only" and pd.notna(br[_v_rol]):
+                                _p_rows.append({"Segment": br["brand_type"], "Phase": "2. During Rollout", "Value": float(br[_v_rol])})
+                            if cu_phase_mode != "During Rollout Only" and cu_win["has_post"] and pd.notna(br[_v_pst]):
+                                _p_rows.append({"Segment": br["brand_type"], "Phase": "3. After Update", "Value": float(br[_v_pst])})
+                        if _p_rows:
+                            fig_pb = px.bar(
+                                pd.DataFrame(_p_rows), x="Segment", y="Value", color="Phase", barmode="group",
+                                text_auto=".1f" if _cu_is_rank else ",.1f",
+                                color_discrete_map={"1. Pre-Update": "#94A3B8", "2. During Rollout": CNXT_COLORS["red"], "3. After Update": CNXT_COLORS["emerald"]},
+                                labels={"Value": "Avg Google Rank (# — Lower is Better)" if _cu_is_rank else _cu_unit, "Segment": ""},
+                            )
+                            fig_pb.update_traces(textposition="outside", cliponaxis=False)
+                            fig_pb.update_layout(margin=dict(l=8, r=8, t=20, b=46))
+                            st.plotly_chart(style_plotly_light(fig_pb, height=300, legend_bottom=True), width="stretch")
+
+            # SERP Rank Tier Distribution Shift (Top 3 / Page 1 / Page 2 / Page 3+)
+            _tier_df = build_core_rank_tier_distribution(_kpi_scope_df, cu_win, entity_col="query")
+            if not _tier_df.empty:
+                with st.container(border=True):
+                    st.markdown("#### :material/stacked_bar_chart: Organic Rank Tier Distribution Shift (Top 3 vs. Page 1 vs. Page 2 vs. Page 3+)")
+                    st.caption("Tracks how many distinct ranking queries in your active filter sat in Top 3 (#1–#3), Page 1 (#4–#10), Page 2 (#11–#20), and Page 3+ (#21+) before, during, and after the Core Update.")
+                    fig_tier = px.bar(
+                        _tier_df, x="Rank Tier", y="Count", color="Phase", barmode="group", text_auto=",d",
+                        color_discrete_map={"1. Pre-Update": "#94A3B8", "2. During Rollout": CNXT_COLORS["red"], "3. After Update": CNXT_COLORS["emerald"]},
+                        labels={"Count": "Distinct Ranking Queries", "Rank Tier": ""},
+                    )
+                    fig_tier.update_traces(textposition="outside", cliponaxis=False)
+                    fig_tier.update_layout(margin=dict(l=8, r=8, t=16, b=42))
+                    st.plotly_chart(style_plotly_light(fig_tier, height=255, legend_bottom=True), width="stretch")
 
             with st.container(border=True):
-                st.markdown("#### :material/table_chart: Branded vs. Non-Branded Complete Phase Scorecard")
+                st.markdown("#### :material/table_chart: Branded vs. Non-Branded Complete Phase & Organic Rank Scorecard")
                 if not brand_impact_df.empty:
                     _b_disp = brand_impact_df[[
-                        "brand_type", "pre_clk_d", "roll_clk_d", "roll_clk_pct", "post_clk_d", "post_clk_pct",
-                        "pre_imp_d", "roll_imp_pct", "post_imp_pct", "pre_ctr", "roll_ctr_delta", "post_ctr_delta",
-                        "pre_pos", "roll_pos_shift", "post_pos_shift", "trajectory",
-                    ]].rename(columns={
-                        "brand_type": "Segment", "pre_clk_d": "Pre Clicks/d", "roll_clk_d": "Rollout Clicks/d", "roll_clk_pct": "Rollout Clicks %",
-                        "post_clk_d": "After Clicks/d", "post_clk_pct": "After Clicks %", "pre_imp_d": "Pre Impr./d",
-                        "roll_imp_pct": "Rollout Impr. %", "post_imp_pct": "After Impr. %", "pre_ctr": "Pre CTR %",
-                        "roll_ctr_delta": "Rollout CTR Δ", "post_ctr_delta": "After CTR Δ", "pre_pos": "Pre Pos",
-                        "roll_pos_shift": "Rollout Rank Δ", "post_pos_shift": "After Rank Δ", "trajectory": "Trajectory",
-                    })
-                    st.dataframe(_b_disp, width="stretch", hide_index=True, key="tbl_cu_brand")
+                        "brand_type", "pre_pos", "roll_pos", "roll_pos_shift", "post_pos", "post_pos_shift",
+                        "pre_clk_d", "roll_clk_d", "roll_clk_pct", "post_clk_d", "post_clk_pct",
+                        "pre_imp_d", "roll_imp_pct", "post_imp_pct", "pre_ctr", "roll_ctr_delta", "post_ctr_delta", "trajectory",
+                    ]]
+                    st.dataframe(
+                        _b_disp, width="stretch", hide_index=True, key="tbl_cu_brand",
+                        column_config={
+                            "brand_type": "Segment",
+                            "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                            "roll_pos": st.column_config.NumberColumn("Rollout Rank", format="#%.1f"),
+                            "roll_pos_shift": st.column_config.NumberColumn("Rollout Rank Δ", format="%+.1f", help="+ = Climbed higher on Google"),
+                            "post_pos": st.column_config.NumberColumn("After Rank", format="#%.1f"),
+                            "post_pos_shift": st.column_config.NumberColumn("After Rank Δ", format="%+.1f", help="+ = Climbed higher on Google"),
+                            "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
+                            "roll_clk_d": st.column_config.NumberColumn("Rollout Clk/d", format="%.1f"),
+                            "roll_clk_pct": st.column_config.NumberColumn("Rollout Clk %", format="%+.1f%%"),
+                            "post_clk_d": st.column_config.NumberColumn("After Clk/d", format="%.1f"),
+                            "post_clk_pct": st.column_config.NumberColumn("After Clk %", format="%+.1f%%"),
+                            "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
+                            "roll_imp_pct": st.column_config.NumberColumn("Rollout Imp %", format="%+.1f%%"),
+                            "post_imp_pct": st.column_config.NumberColumn("After Imp %", format="%+.1f%%"),
+                            "pre_ctr": st.column_config.NumberColumn("Pre CTR", format="%.2f%%"),
+                            "roll_ctr_delta": st.column_config.NumberColumn("Roll CTR Δ", format="%+.2f"),
+                            "post_ctr_delta": st.column_config.NumberColumn("After CTR Δ", format="%+.2f"),
+                            "trajectory": "Trajectory",
+                        },
+                    )
 
-        # SUB-TAB 2: PILLAR TOPICS & SUBTOPICS IMPACT (WINNERS & LOSERS)
+        # SUB-TAB 2: PILLAR TOPICS & SUBTOPICS IMPACT (WINNERS & LOSERS + ORGANIC RANK)
         with cu_t2:
             if pillar_impact_df.empty:
                 st.info("No Non-Branded Pillar Topic data under your active filters. Switch Brand Scope to include Non-Branded queries.")
             else:
                 with st.container(border=True):
                     st.markdown(f"#### :material/leaderboard: Pillar Topics Impact Divergence ({_cu_phase_lbl} • {cu_metric_lbl})")
-                    _p_plot = pillar_impact_df.sort_values(_cu_pct_c, ascending=True).copy()
-                    _p_plot["Direction"] = np.where(_p_plot[_cu_pct_c] >= 0, "Positive Impact (+)", "Negative Impact (-)")
-                    fig_pil = px.bar(
-                        _p_plot, x=_cu_pct_c, y="pillar", orientation="h", color="Direction",
-                        text=_p_plot[_cu_pct_c].apply(lambda v: f"{v:+.1f}%" if pd.notna(v) else "—"),
-                        color_discrete_map={"Positive Impact (+)": CNXT_COLORS["emerald"], "Negative Impact (-)": CNXT_COLORS["red"]},
-                        custom_data=[_cu_base_c, _cu_abs_c, "trajectory"],
-                        labels={_cu_pct_c: f"% Change ({_cu_phase_lbl})", "pillar": "", "Direction": ""},
-                    )
-                    fig_pil.update_traces(
-                        textposition="outside", cliponaxis=False,
-                        hovertemplate=f"<b>%{{y}}</b><br>Change: <b>%{{x:+.1f}}%</b><br>Daily Δ: <b>%{{customdata[1]:+.1f}} {_cu_unit}</b><br>Pre Baseline: %{{customdata[0]:,.1f}} {_cu_unit}<br>Trajectory: %{{customdata[2]}}<extra></extra>",
-                    )
-                    fig_pil.update_layout(margin=dict(l=8, r=70, t=12, b=42))
-                    st.plotly_chart(style_plotly_light(fig_pil, height=max(300, len(_p_plot) * 34), legend_bottom=True), width="stretch")
+                    _p_plot = pillar_impact_df[pillar_impact_df[_cu_pct_c].notna()].sort_values(_cu_pct_c, ascending=True).copy()
+                    if not _p_plot.empty:
+                        _p_plot["Direction"] = np.where(_p_plot[_cu_pct_c] >= 0, "Positive Impact (+)", "Negative Impact (-)")
+                        _p_plot["_rk_lbl"] = [_fmt_pos_pair(a, b, c) for a, b, c in zip(_p_plot["pre_pos"], _p_plot[_cu_pos_cur_c], _p_plot[_cu_pos_sh_c])]
+                        fig_pil = px.bar(
+                            _p_plot, x=_cu_pct_c, y="pillar", orientation="h", color="Direction",
+                            text=_p_plot[_cu_pct_c].apply(_metric_bar_fmt),
+                            color_discrete_map={"Positive Impact (+)": CNXT_COLORS["emerald"], "Negative Impact (-)": CNXT_COLORS["red"]},
+                            custom_data=["pre_clk_d", "pre_imp_d", "_rk_lbl", "trajectory"],
+                            labels={_cu_pct_c: f"{'Rank Shift (+ = Better)' if _cu_is_rank else f'% Change ({_cu_phase_lbl})'}", "pillar": "", "Direction": ""},
+                        )
+                        fig_pil.update_traces(
+                            textposition="outside", cliponaxis=False,
+                            hovertemplate=f"<b>%{{y}}</b><br>{'Rank Shift' if _cu_is_rank else 'Change'}: <b>%{{x:+.1f}}{' pos' if _cu_is_rank else '%'}</b><br>Organic Rank: <b>%{{customdata[2]}}</b><br>Pre Baseline: %{{customdata[0]:,.1f}} clk/d • %{{customdata[1]:,.1f}} imp/d<br>Trajectory: %{{customdata[3]}}<extra></extra>",
+                        )
+                        fig_pil.update_layout(margin=dict(l=8, r=76, t=12, b=42))
+                        st.plotly_chart(style_plotly_light(fig_pil, height=max(300, len(_p_plot) * 34), legend_bottom=True), width="stretch")
 
                 _pw1, _pw2 = st.columns(2)
+                _p_win_cols = ["pillar", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, "pre_clk_d", f"{_cu_pfx}_clk_pct", "pre_imp_d", f"{_cu_pfx}_imp_pct", "trajectory"]
+                _p_col_cfg = {
+                    "pillar": "Pillar Topic",
+                    "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                    _cu_pos_cur_c: st.column_config.NumberColumn(f"{_cu_phase_lbl.split()[0]} Rank", format="#%.1f"),
+                    _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
+                    "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
+                    f"{_cu_pfx}_clk_pct": st.column_config.NumberColumn("Clk %", format="%+.1f%%"),
+                    "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
+                    f"{_cu_pfx}_imp_pct": st.column_config.NumberColumn("Imp %", format="%+.1f%%"),
+                    "trajectory": "Trajectory",
+                }
                 with _pw1:
                     with st.container(border=True):
                         st.markdown(f"#### :material/trending_up: Top Positive Pillar Winners ({_cu_phase_lbl})")
-                        _p_win = pillar_impact_df[pillar_impact_df[_cu_abs_c] > 0].sort_values(_cu_abs_c, ascending=False)
+                        _p_win = pillar_impact_df[pillar_impact_df[_cu_abs_c].notna() & (pillar_impact_df[_cu_abs_c] > 0)].sort_values(_cu_abs_c, ascending=False)
                         if _p_win.empty:
                             st.info("No positive Pillar Topic gainers in this phase.")
                         else:
-                            st.dataframe(
-                                _p_win[["pillar", _cu_base_c, _cu_abs_c, _cu_pct_c, f"{_cu_pfx}_pos_shift", "trajectory"]],
-                                width="stretch", hide_index=True, key="tbl_cu_pil_win",
-                                column_config={
-                                    "pillar": "Pillar Topic",
-                                    _cu_base_c: st.column_config.NumberColumn(f"Pre {_cu_unit}", format="%.1f"),
-                                    _cu_abs_c: st.column_config.NumberColumn(f"Δ {_cu_unit}", format="%+.1f"),
-                                    _cu_pct_c: st.column_config.NumberColumn("Impact %", format="%+.1f%%"),
-                                    f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
-                                    "trajectory": "Trajectory",
-                                },
-                            )
+                            st.dataframe(_p_win[_p_win_cols], width="stretch", hide_index=True, key="tbl_cu_pil_win", column_config=_p_col_cfg)
                 with _pw2:
                     with st.container(border=True):
                         st.markdown(f"#### :material/trending_down: Biggest Negative Pillar Drops ({_cu_phase_lbl})")
-                        _p_los = pillar_impact_df[pillar_impact_df[_cu_abs_c] < 0].sort_values(_cu_abs_c, ascending=True)
+                        _p_los = pillar_impact_df[pillar_impact_df[_cu_abs_c].notna() & (pillar_impact_df[_cu_abs_c] < 0)].sort_values(_cu_abs_c, ascending=True)
                         if _p_los.empty:
                             st.success("Zero negative Pillar Topic drops in this phase.")
                         else:
-                            st.dataframe(
-                                _p_los[["pillar", _cu_base_c, _cu_abs_c, _cu_pct_c, f"{_cu_pfx}_pos_shift", "trajectory"]],
-                                width="stretch", hide_index=True, key="tbl_cu_pil_los",
-                                column_config={
-                                    "pillar": "Pillar Topic",
-                                    _cu_base_c: st.column_config.NumberColumn(f"Pre {_cu_unit}", format="%.1f"),
-                                    _cu_abs_c: st.column_config.NumberColumn(f"Δ {_cu_unit}", format="%+.1f"),
-                                    _cu_pct_c: st.column_config.NumberColumn("Impact %", format="%+.1f%%"),
-                                    f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
-                                    "trajectory": "Trajectory",
-                                },
-                            )
+                            st.dataframe(_p_los[_p_win_cols], width="stretch", hide_index=True, key="tbl_cu_pil_los", column_config=_p_col_cfg)
 
                 with st.container(border=True):
                     _sh1, _sh2 = st.columns([2.6, 1.4])
-                    _sh1.markdown(f"#### :material/hub: Granular Subtopic Impact Explorer ({len(subtopic_impact_df)} Active Subtopics)")
+                    _sh1.markdown(f"#### :material/hub: Granular Subtopic Impact & Organic Rank Explorer ({len(subtopic_impact_df)} Active Subtopics)")
                     _sub_dir = _sh2.selectbox("Filter Subtopics:", ["All Subtopics", "Positive Impact Only (+)", "Negative Impact Only (-)"], key="cu_sub_dir", label_visibility="collapsed")
                     _sv = subtopic_impact_df.copy()
                     if "Positive" in _sub_dir:
-                        _sv = _sv[_sv[_cu_abs_c] > 0].sort_values(_cu_abs_c, ascending=False)
+                        _sv = _sv[_sv[_cu_abs_c].notna() & (_sv[_cu_abs_c] > 0)].sort_values(_cu_abs_c, ascending=False)
                     elif "Negative" in _sub_dir:
-                        _sv = _sv[_sv[_cu_abs_c] < 0].sort_values(_cu_abs_c, ascending=True)
+                        _sv = _sv[_sv[_cu_abs_c].notna() & (_sv[_cu_abs_c] < 0)].sort_values(_cu_abs_c, ascending=True)
                     else:
-                        _sv = _sv.sort_values(_cu_abs_c, key=lambda s: s.abs(), ascending=False)
+                        _sv = _sv.sort_values(_cu_abs_c, key=lambda s: s.abs().fillna(-1), ascending=False)
                     st.dataframe(
-                        _sv[["subtopic", "pillar", "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", f"{_cu_pfx}_pos_shift", "trajectory"]],
+                        _sv[["subtopic", "pillar", "pre_pos", "roll_pos", "post_pos", _cu_pos_sh_c, "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", "trajectory"]],
                         width="stretch", hide_index=True, key="tbl_cu_subtopics",
                         column_config={
                             "subtopic": st.column_config.TextColumn("Subtopic", width="medium"),
                             "pillar": "Pillar Topic",
-                            "pre_clk_d": st.column_config.NumberColumn("Pre Clicks/d", format="%.1f"),
-                            "roll_clk_pct": st.column_config.NumberColumn("Rollout Clicks %", format="%+.1f%%"),
-                            "post_clk_pct": st.column_config.NumberColumn("After Clicks %", format="%+.1f%%"),
-                            "pre_imp_d": st.column_config.NumberColumn("Pre Impr./d", format="%.1f"),
-                            "roll_imp_pct": st.column_config.NumberColumn("Rollout Impr. %", format="%+.1f%%"),
-                            "post_imp_pct": st.column_config.NumberColumn("After Impr. %", format="%+.1f%%"),
-                            f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
+                            "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                            "roll_pos": st.column_config.NumberColumn("Rollout Rank", format="#%.1f"),
+                            "post_pos": st.column_config.NumberColumn("After Rank", format="#%.1f"),
+                            _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
+                            "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
+                            "roll_clk_pct": st.column_config.NumberColumn("Rollout Clk %", format="%+.1f%%"),
+                            "post_clk_pct": st.column_config.NumberColumn("After Clk %", format="%+.1f%%"),
+                            "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
+                            "roll_imp_pct": st.column_config.NumberColumn("Rollout Imp %", format="%+.1f%%"),
+                            "post_imp_pct": st.column_config.NumberColumn("After Imp %", format="%+.1f%%"),
                             "trajectory": "Trajectory",
                         },
                     )
 
-        # SUB-TAB 3: PAGES & CONTENT ARCHITECTURE IMPACT
+        # SUB-TAB 3: PAGES & CONTENT ARCHITECTURE IMPACT (WITH ORGANIC RANK)
         with cu_t3:
             if page_impact_df.empty:
                 st.info("No page-level GSC data matched the current Pillar/Subtopic/Page Type filters.")
             else:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/account_tree: Impact by Connext Page Type ({_cu_phase_lbl} — Commercial vs. Editorial Blogs)")
+                    st.markdown(f"#### :material/account_tree: Impact by Connext Page Type ({_cu_phase_lbl} • {cu_metric_lbl})")
                     if not ptype_impact_df.empty:
-                        _pt_p = ptype_impact_df.sort_values(_cu_pct_c, ascending=True).copy()
-                        _pt_p["Direction"] = np.where(_pt_p[_cu_pct_c] >= 0, "Positive (+)", "Negative (-)")
-                        fig_pt = px.bar(
-                            _pt_p, x=_cu_pct_c, y="page_type", orientation="h", color="Direction",
-                            text=_pt_p[_cu_pct_c].apply(lambda v: f"{v:+.1f}%" if pd.notna(v) else "—"),
-                            color_discrete_map={"Positive (+)": CNXT_COLORS["emerald"], "Negative (-)": CNXT_COLORS["red"]},
-                            labels={_cu_pct_c: f"% Change ({_cu_phase_lbl})", "page_type": "", "Direction": ""},
+                        _pt_p = ptype_impact_df[ptype_impact_df[_cu_pct_c].notna()].sort_values(_cu_pct_c, ascending=True).copy()
+                        if not _pt_p.empty:
+                            _pt_p["Direction"] = np.where(_pt_p[_cu_pct_c] >= 0, "Positive (+)", "Negative (-)")
+                            _pt_p["_rk_lbl"] = [_fmt_pos_pair(a, b, c) for a, b, c in zip(_pt_p["pre_pos"], _pt_p[_cu_pos_cur_c], _pt_p[_cu_pos_sh_c])]
+                            fig_pt = px.bar(
+                                _pt_p, x=_cu_pct_c, y="page_type", orientation="h", color="Direction",
+                                text=_pt_p[_cu_pct_c].apply(_metric_bar_fmt),
+                                custom_data=["_rk_lbl", "pre_clk_d", "pre_imp_d"],
+                                color_discrete_map={"Positive (+)": CNXT_COLORS["emerald"], "Negative (-)": CNXT_COLORS["red"]},
+                                labels={_cu_pct_c: f"{'Rank Shift (+ = Better)' if _cu_is_rank else f'% Change ({_cu_phase_lbl})'}", "page_type": "", "Direction": ""},
+                            )
+                            fig_pt.update_traces(
+                                textposition="outside", cliponaxis=False,
+                                hovertemplate=f"<b>%{{y}}</b><br>{'Rank Shift' if _cu_is_rank else 'Change'}: <b>%{{x:+.1f}}{' pos' if _cu_is_rank else '%'}</b><br>Organic Rank: <b>%{{customdata[0]}}</b><br>Pre: %{{customdata[1]:,.1f}} clk/d • %{{customdata[2]:,.1f}} imp/d<extra></extra>",
+                            )
+                            fig_pt.update_layout(margin=dict(l=8, r=76, t=10, b=42))
+                            st.plotly_chart(style_plotly_light(fig_pt, height=max(260, len(_pt_p) * 32), legend_bottom=True), width="stretch")
+
+                        st.dataframe(
+                            ptype_impact_df[["page_type", "pre_pos", "roll_pos", "post_pos", _cu_pos_sh_c, "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", "trajectory"]],
+                            width="stretch", hide_index=True, key="tbl_cu_ptypes",
+                            column_config={
+                                "page_type": "Page Type",
+                                "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                                "roll_pos": st.column_config.NumberColumn("Rollout Rank", format="#%.1f"),
+                                "post_pos": st.column_config.NumberColumn("After Rank", format="#%.1f"),
+                                _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
+                                "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
+                                "roll_clk_pct": st.column_config.NumberColumn("Rollout Clk %", format="%+.1f%%"),
+                                "post_clk_pct": st.column_config.NumberColumn("After Clk %", format="%+.1f%%"),
+                                "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
+                                "roll_imp_pct": st.column_config.NumberColumn("Rollout Imp %", format="%+.1f%%"),
+                                "post_imp_pct": st.column_config.NumberColumn("After Imp %", format="%+.1f%%"),
+                                "trajectory": "Trajectory",
+                            },
                         )
-                        fig_pt.update_traces(textposition="outside", cliponaxis=False)
-                        fig_pt.update_layout(margin=dict(l=8, r=70, t=10, b=42))
-                        st.plotly_chart(style_plotly_light(fig_pt, height=max(260, len(_pt_p) * 34), legend_bottom=True), width="stretch")
 
                 _pg1, _pg2 = st.columns(2)
+                _pg_cols = ["page", "page_type", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, "pre_clk_d", f"{_cu_pfx}_clk_pct", "pre_imp_d", f"{_cu_pfx}_imp_pct", "trajectory"]
+                _pg_cfg = {
+                    "page": st.column_config.LinkColumn("Connext Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                    "page_type": "Type",
+                    "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                    _cu_pos_cur_c: st.column_config.NumberColumn(f"{_cu_phase_lbl.split()[0]} Rank", format="#%.1f"),
+                    _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
+                    "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
+                    f"{_cu_pfx}_clk_pct": st.column_config.NumberColumn("Clk %", format="%+.1f%%"),
+                    "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
+                    f"{_cu_pfx}_imp_pct": st.column_config.NumberColumn("Imp %", format="%+.1f%%"),
+                    "trajectory": "Trajectory",
+                }
                 with _pg1:
                     with st.container(border=True):
                         st.markdown(f"#### :material/arrow_upward: Biggest Winning Pages ({_cu_phase_lbl})")
-                        _pg_win = page_impact_df[page_impact_df[_cu_abs_c] > 0].sort_values(_cu_abs_c, ascending=False).head(30)
+                        _pg_win = page_impact_df[page_impact_df[_cu_abs_c].notna() & (page_impact_df[_cu_abs_c] > 0)].sort_values(_cu_abs_c, ascending=False).head(35)
                         if _pg_win.empty:
                             st.info("No winning pages detected in this phase.")
                         else:
-                            st.dataframe(
-                                _pg_win[["page", "page_type", "pillar", _cu_base_c, _cu_abs_c, _cu_pct_c, f"{_cu_pfx}_pos_shift", "trajectory"]],
-                                width="stretch", hide_index=True, key="tbl_cu_pg_win",
-                                column_config={
-                                    "page": st.column_config.LinkColumn("Connext Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
-                                    "page_type": "Type", "pillar": "Pillar",
-                                    _cu_base_c: st.column_config.NumberColumn(f"Pre {_cu_unit}", format="%.1f"),
-                                    _cu_abs_c: st.column_config.NumberColumn(f"Δ {_cu_unit}", format="%+.1f"),
-                                    _cu_pct_c: st.column_config.NumberColumn("Impact %", format="%+.1f%%"),
-                                    f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
-                                    "trajectory": "Trajectory",
-                                },
-                            )
+                            st.dataframe(_pg_win[_pg_cols], width="stretch", hide_index=True, key="tbl_cu_pg_win", column_config=_pg_cfg)
                 with _pg2:
                     with st.container(border=True):
                         st.markdown(f"#### :material/arrow_downward: Biggest Declining Pages ({_cu_phase_lbl})")
-                        _pg_los = page_impact_df[page_impact_df[_cu_abs_c] < 0].sort_values(_cu_abs_c, ascending=True).head(30)
+                        _pg_los = page_impact_df[page_impact_df[_cu_abs_c].notna() & (page_impact_df[_cu_abs_c] < 0)].sort_values(_cu_abs_c, ascending=True).head(35)
                         if _pg_los.empty:
                             st.success("Zero declining pages detected in this phase.")
                         else:
-                            st.dataframe(
-                                _pg_los[["page", "page_type", "pillar", _cu_base_c, _cu_abs_c, _cu_pct_c, f"{_cu_pfx}_pos_shift", "trajectory"]],
-                                width="stretch", hide_index=True, key="tbl_cu_pg_los",
-                                column_config={
-                                    "page": st.column_config.LinkColumn("Connext Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
-                                    "page_type": "Type", "pillar": "Pillar",
-                                    _cu_base_c: st.column_config.NumberColumn(f"Pre {_cu_unit}", format="%.1f"),
-                                    _cu_abs_c: st.column_config.NumberColumn(f"Δ {_cu_unit}", format="%+.1f"),
-                                    _cu_pct_c: st.column_config.NumberColumn("Impact %", format="%+.1f%%"),
-                                    f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
-                                    "trajectory": "Trajectory",
-                                },
-                            )
+                            st.dataframe(_pg_los[_pg_cols], width="stretch", hide_index=True, key="tbl_cu_pg_los", column_config=_pg_cfg)
 
-        # SUB-TAB 4: COUNTRIES & DEVICES IMPACT
+        # SUB-TAB 4: COUNTRIES & DEVICES IMPACT (WITH ORGANIC RANK)
         with cu_t4:
             if country_impact_df.empty and device_impact_df.empty:
                 st.info("Country and Device breakdowns require Live Google Search Console API sync (not present in standard query-only CSV uploads).")
             else:
+                if _has_topic_filter:
+                    st.caption("Note: Country and Device tables come from GSC's native sitewide `date + country` and `date + device` endpoints (unfiltered by Pillar/Subtopic to preserve 100% un-anonymized geo/device totals).")
                 _gc1, _gc2 = st.columns([1.4, 1.0])
                 with _gc1:
                     with st.container(border=True):
                         st.markdown(f"#### :material/public: Top 15 Countries Impact ({_cu_phase_lbl} • {cu_metric_lbl})")
                         if not country_impact_df.empty:
-                            _top_c = country_impact_df.sort_values("pre_imp_d", ascending=False).head(15).sort_values(_cu_pct_c, ascending=True).copy()
-                            _top_c["Direction"] = np.where(_top_c[_cu_pct_c] >= 0, "Positive (+)", "Negative (-)")
-                            fig_geo = px.bar(
-                                _top_c, x=_cu_pct_c, y="country_name", orientation="h", color="Direction",
-                                text=_top_c[_cu_pct_c].apply(lambda v: f"{v:+.1f}%" if pd.notna(v) else "—"),
-                                color_discrete_map={"Positive (+)": CNXT_COLORS["emerald"], "Negative (-)": CNXT_COLORS["red"]},
-                                labels={_cu_pct_c: f"% Change ({_cu_phase_lbl})", "country_name": "", "Direction": ""},
-                            )
-                            fig_geo.update_traces(textposition="outside", cliponaxis=False)
-                            fig_geo.update_layout(margin=dict(l=8, r=68, t=10, b=42))
-                            st.plotly_chart(style_plotly_light(fig_geo, height=380, legend_bottom=True), width="stretch")
+                            _top_c = country_impact_df[country_impact_df[_cu_pct_c].notna()].sort_values("pre_imp_d", ascending=False).head(15).sort_values(_cu_pct_c, ascending=True).copy()
+                            if not _top_c.empty:
+                                _top_c["Direction"] = np.where(_top_c[_cu_pct_c] >= 0, "Positive (+)", "Negative (-)")
+                                _top_c["_rk_lbl"] = [_fmt_pos_pair(a, b, c) for a, b, c in zip(_top_c["pre_pos"], _top_c[_cu_pos_cur_c], _top_c[_cu_pos_sh_c])]
+                                fig_geo = px.bar(
+                                    _top_c, x=_cu_pct_c, y="country_name", orientation="h", color="Direction",
+                                    text=_top_c[_cu_pct_c].apply(_metric_bar_fmt),
+                                    custom_data=["_rk_lbl", "pre_clk_d", "pre_imp_d"],
+                                    color_discrete_map={"Positive (+)": CNXT_COLORS["emerald"], "Negative (-)": CNXT_COLORS["red"]},
+                                    labels={_cu_pct_c: f"{'Rank Shift (+ = Better)' if _cu_is_rank else f'% Change ({_cu_phase_lbl})'}", "country_name": "", "Direction": ""},
+                                )
+                                fig_geo.update_traces(
+                                    textposition="outside", cliponaxis=False,
+                                    hovertemplate=f"<b>%{{y}}</b><br>{'Rank Shift' if _cu_is_rank else 'Change'}: <b>%{{x:+.1f}}{' pos' if _cu_is_rank else '%'}</b><br>Organic Rank: <b>%{{customdata[0]}}</b><br>Pre: %{{customdata[1]:,.1f}} clk/d • %{{customdata[2]:,.1f}} imp/d<extra></extra>",
+                                )
+                                fig_geo.update_layout(margin=dict(l=8, r=74, t=10, b=42))
+                                st.plotly_chart(style_plotly_light(fig_geo, height=380, legend_bottom=True), width="stretch")
                 with _gc2:
                     with st.container(border=True):
-                        st.markdown("#### :material/devices: Device Impact (Desktop vs. Mobile vs. Tablet)")
+                        st.markdown("#### :material/devices: Device Impact & Organic Rank (Desktop vs. Mobile vs. Tablet)")
                         if not device_impact_df.empty:
                             _dv_rows = []
-                            _d_pre = "pre_clk_d" if cu_metric_key == "clicks" else "pre_imp_d"
-                            _d_rol = "roll_clk_d" if cu_metric_key == "clicks" else "roll_imp_d"
-                            _d_pst = "post_clk_d" if cu_metric_key == "clicks" else "post_imp_d"
+                            _d_pre = "pre_pos" if _cu_is_rank else ("pre_clk_d" if cu_metric_key == "clicks" else "pre_imp_d")
+                            _d_rol = "roll_pos" if _cu_is_rank else ("roll_clk_d" if cu_metric_key == "clicks" else "roll_imp_d")
+                            _d_pst = "post_pos" if _cu_is_rank else ("post_clk_d" if cu_metric_key == "clicks" else "post_imp_d")
                             for _, dr in device_impact_df.iterrows():
                                 _dlbl = str(dr["device"]).title()
-                                _dv_rows.append({"Device": _dlbl, "Phase": "1. Pre-Update", "Daily Avg": float(dr[_d_pre])})
-                                _dv_rows.append({"Device": _dlbl, "Phase": "2. During Rollout", "Daily Avg": float(dr[_d_rol])})
-                                if cu_win["has_post"]:
-                                    _dv_rows.append({"Device": _dlbl, "Phase": "3. After Update", "Daily Avg": float(dr[_d_pst])})
-                            fig_dev = px.bar(
-                                pd.DataFrame(_dv_rows), x="Device", y="Daily Avg", color="Phase", barmode="group", text_auto=",.1f",
-                                color_discrete_map={"1. Pre-Update": "#94A3B8", "2. During Rollout": CNXT_COLORS["red"], "3. After Update": CNXT_COLORS["emerald"]},
-                                labels={"Daily Avg": _cu_unit, "Device": ""},
-                            )
-                            fig_dev.update_traces(textposition="outside", cliponaxis=False)
-                            fig_dev.update_layout(margin=dict(l=8, r=8, t=18, b=46))
-                            st.plotly_chart(style_plotly_light(fig_dev, height=280, legend_bottom=True), width="stretch")
+                                if pd.notna(dr[_d_pre]):
+                                    _dv_rows.append({"Device": _dlbl, "Phase": "1. Pre-Update", "Value": float(dr[_d_pre])})
+                                if cu_phase_mode != "After Update Only" and pd.notna(dr[_d_rol]):
+                                    _dv_rows.append({"Device": _dlbl, "Phase": "2. During Rollout", "Value": float(dr[_d_rol])})
+                                if cu_phase_mode != "During Rollout Only" and cu_win["has_post"] and pd.notna(dr[_d_pst]):
+                                    _dv_rows.append({"Device": _dlbl, "Phase": "3. After Update", "Value": float(dr[_d_pst])})
+                            if _dv_rows:
+                                fig_dev = px.bar(
+                                    pd.DataFrame(_dv_rows), x="Device", y="Value", color="Phase", barmode="group",
+                                    text_auto=".1f" if _cu_is_rank else ",.1f",
+                                    color_discrete_map={"1. Pre-Update": "#94A3B8", "2. During Rollout": CNXT_COLORS["red"], "3. After Update": CNXT_COLORS["emerald"]},
+                                    labels={"Value": "Avg Google Rank (#)" if _cu_is_rank else _cu_unit, "Device": ""},
+                                )
+                                fig_dev.update_traces(textposition="outside", cliponaxis=False)
+                                fig_dev.update_layout(margin=dict(l=8, r=8, t=18, b=46))
+                                st.plotly_chart(style_plotly_light(fig_dev, height=270, legend_bottom=True), width="stretch")
                             st.dataframe(
-                                device_impact_df[["device", "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", f"{_cu_pfx}_pos_shift"]],
+                                device_impact_df[["device", "pre_pos", "roll_pos", "post_pos", _cu_pos_sh_c, "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct"]],
                                 width="stretch", hide_index=True, key="tbl_cu_devices",
                                 column_config={
                                     "device": "Device",
+                                    "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                                    "roll_pos": st.column_config.NumberColumn("Roll Rank", format="#%.1f"),
+                                    "post_pos": st.column_config.NumberColumn("After Rank", format="#%.1f"),
+                                    _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
                                     "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
                                     "roll_clk_pct": st.column_config.NumberColumn("Roll Clk %", format="%+.1f%%"),
                                     "post_clk_pct": st.column_config.NumberColumn("After Clk %", format="%+.1f%%"),
                                     "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
                                     "roll_imp_pct": st.column_config.NumberColumn("Roll Imp %", format="%+.1f%%"),
                                     "post_imp_pct": st.column_config.NumberColumn("After Imp %", format="%+.1f%%"),
-                                    f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
                                 },
                             )
 
                 if not country_impact_df.empty:
                     with st.container(border=True):
-                        st.markdown(f"#### :material/flag: Complete Country Impact Breakdown ({len(country_impact_df)} Countries)")
-                        st.caption("Country totals come directly from GSC's native `date + country` slice (independent of query-level anonymization) so geo deltas are 100% complete.")
+                        st.markdown(f"#### :material/flag: Complete Country Impact & Organic Rank Breakdown ({len(country_impact_df)} Countries)")
+                        st.caption("Country totals come directly from GSC's native `date + country` slice (independent of query-level anonymization) so geo traffic & Organic Rank deltas are 100% complete.")
                         st.dataframe(
-                            country_impact_df[["country_name", "pre_clk_d", "roll_clk_d", "roll_clk_pct", "post_clk_d", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", f"{_cu_pfx}_pos_shift", "trajectory"]].head(60),
+                            country_impact_df[["country_name", "pre_pos", "roll_pos", "post_pos", _cu_pos_sh_c, "pre_clk_d", "roll_clk_d", "roll_clk_pct", "post_clk_d", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", "trajectory"]].head(60),
                             width="stretch", hide_index=True, key="tbl_cu_countries",
                             column_config={
                                 "country_name": "Country",
-                                "pre_clk_d": st.column_config.NumberColumn("Pre Clicks/d", format="%.1f"),
-                                "roll_clk_d": st.column_config.NumberColumn("Rollout Clicks/d", format="%.1f"),
-                                "roll_clk_pct": st.column_config.NumberColumn("Rollout Clicks %", format="%+.1f%%"),
-                                "post_clk_d": st.column_config.NumberColumn("After Clicks/d", format="%.1f"),
-                                "post_clk_pct": st.column_config.NumberColumn("After Clicks %", format="%+.1f%%"),
-                                "pre_imp_d": st.column_config.NumberColumn("Pre Impr./d", format="%.1f"),
-                                "roll_imp_pct": st.column_config.NumberColumn("Rollout Impr. %", format="%+.1f%%"),
-                                "post_imp_pct": st.column_config.NumberColumn("After Impr. %", format="%+.1f%%"),
-                                f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
+                                "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                                "roll_pos": st.column_config.NumberColumn("Rollout Rank", format="#%.1f"),
+                                "post_pos": st.column_config.NumberColumn("After Rank", format="#%.1f"),
+                                _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
+                                "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
+                                "roll_clk_d": st.column_config.NumberColumn("Rollout Clk/d", format="%.1f"),
+                                "roll_clk_pct": st.column_config.NumberColumn("Rollout Clk %", format="%+.1f%%"),
+                                "post_clk_d": st.column_config.NumberColumn("After Clk/d", format="%.1f"),
+                                "post_clk_pct": st.column_config.NumberColumn("After Clk %", format="%+.1f%%"),
+                                "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
+                                "roll_imp_pct": st.column_config.NumberColumn("Rollout Imp %", format="%+.1f%%"),
+                                "post_imp_pct": st.column_config.NumberColumn("After Imp %", format="%+.1f%%"),
                                 "trajectory": "Trajectory",
                             },
                         )
 
-        # SUB-TAB 5: KEYWORD WINNERS/LOSERS, FUNNEL IMPACT & ZERO-CLICK DETECTOR
+        # SUB-TAB 5: KEYWORD WINNERS/LOSERS, FUNNEL IMPACT & ZERO-CLICK DETECTOR (WITH ORGANIC RANK)
         with cu_t5:
-            _fk1, _fk2 = st.columns([1.0, 1.35])
+            _fk1, _fk2 = st.columns([1.05, 1.30])
             with _fk1:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/filter_alt: Buyer Funnel Impact ({_cu_phase_lbl})")
+                    st.markdown(f"#### :material/filter_alt: Buyer Funnel Impact & Organic Rank ({_cu_phase_lbl})")
                     if not funnel_impact_df.empty:
                         st.dataframe(
-                            funnel_impact_df[["funnel", "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", f"{_cu_pfx}_pos_shift", "trajectory"]],
+                            funnel_impact_df[["funnel", "pre_pos", "roll_pos", "post_pos", _cu_pos_sh_c, "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", "trajectory"]],
                             width="stretch", hide_index=True, key="tbl_cu_funnel",
                             column_config={
                                 "funnel": "Funnel Stage",
+                                "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                                "roll_pos": st.column_config.NumberColumn("Roll Rank", format="#%.1f"),
+                                "post_pos": st.column_config.NumberColumn("After Rank", format="#%.1f"),
+                                _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
                                 "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
                                 "roll_clk_pct": st.column_config.NumberColumn("Roll Clk %", format="%+.1f%%"),
                                 "post_clk_pct": st.column_config.NumberColumn("After Clk %", format="%+.1f%%"),
                                 "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
                                 "roll_imp_pct": st.column_config.NumberColumn("Roll Imp %", format="%+.1f%%"),
                                 "post_imp_pct": st.column_config.NumberColumn("After Imp %", format="%+.1f%%"),
-                                f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
                                 "trajectory": "Trajectory",
                             },
                         )
             with _fk2:
                 with st.container(border=True):
-                    st.markdown("#### :material/scatter_plot: Rank Shift vs. CTR Shift (AI Overview / Zero-Click Detector)")
-                    st.caption("Bottom-right quadrant (Rank improved or steady, yet CTR dropped) reveals queries where Google AI Overviews absorbed clicks after the update.")
-                    _sc_kw = kw_impact_df[kw_impact_df["pre_imp_d"] >= 5.0].head(150).copy() if not kw_impact_df.empty else pd.DataFrame()
+                    st.markdown("#### :material/scatter_plot: Organic Rank Shift vs. CTR Shift (AI Overview / Zero-Click Detector)")
+                    st.caption("Bottom-right quadrant (Organic Rank improved or steady, yet CTR dropped) reveals queries where Google AI Overviews absorbed clicks after the update.")
+                    _sc_kw = kw_impact_df[(kw_impact_df["pre_imp_d"] >= 5.0) & kw_impact_df[_cu_pos_sh_c].notna()].head(150).copy() if not kw_impact_df.empty else pd.DataFrame()
                     if not _sc_kw.empty:
                         fig_sc = px.scatter(
-                            _sc_kw, x=f"{_cu_pfx}_pos_shift", y=f"{_cu_pfx}_ctr_delta",
+                            _sc_kw, x=_cu_pos_sh_c, y=f"{_cu_pfx}_ctr_delta",
                             size="pre_imp_d", color="brand_type",
                             hover_name="query",
+                            hover_data={"pre_pos": ":.1f", _cu_pos_cur_c: ":.1f", "pre_imp_d": ":.1f"},
                             color_discrete_map={"Non-Branded": CNXT_COLORS["blue"], "Branded": CNXT_COLORS["sun"]},
-                            labels={f"{_cu_pfx}_pos_shift": "Google Rank Shift (+ = Better)", f"{_cu_pfx}_ctr_delta": "CTR Change (pp)", "brand_type": ""},
+                            labels={_cu_pos_sh_c: "Organic Rank Shift (+ = Better)", f"{_cu_pfx}_ctr_delta": "CTR Change (pp)", "brand_type": ""},
                         )
                         fig_sc.add_hline(y=0, line_dash="dash", line_color="#CBD5E1")
                         fig_sc.add_vline(x=0, line_dash="dash", line_color="#CBD5E1")
                         fig_sc.update_layout(margin=dict(l=8, r=8, t=10, b=42))
                         st.plotly_chart(style_plotly_light(fig_sc, height=275, legend_bottom=True), width="stretch")
                     else:
-                        st.info("Not enough high-volume keywords in this filter to render the CTR vs. Rank scatter.")
+                        st.info("Not enough high-volume keywords with Pre & Post rankings in this filter to render the CTR vs. Rank scatter.")
 
             _kw1, _kw2 = st.columns(2)
+            _kw_cols = ["query", "brand_type", "pillar", "subtopic", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, "pre_clk_d", f"{_cu_pfx}_clk_pct", "pre_imp_d", f"{_cu_pfx}_imp_pct"]
+            _kw_cfg = {
+                "query": "Keyword", "brand_type": "Type", "pillar": "Pillar", "subtopic": "Subtopic",
+                "pre_pos": st.column_config.NumberColumn("Pre Rank", format="#%.1f"),
+                _cu_pos_cur_c: st.column_config.NumberColumn(f"{_cu_phase_lbl.split()[0]} Rank", format="#%.1f"),
+                _cu_pos_sh_c: st.column_config.NumberColumn("Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
+                "pre_clk_d": st.column_config.NumberColumn("Pre Clk/d", format="%.1f"),
+                f"{_cu_pfx}_clk_pct": st.column_config.NumberColumn("Clk %", format="%+.1f%%"),
+                "pre_imp_d": st.column_config.NumberColumn("Pre Imp/d", format="%.1f"),
+                f"{_cu_pfx}_imp_pct": st.column_config.NumberColumn("Imp %", format="%+.1f%%"),
+            }
             with _kw1:
                 with st.container(border=True):
                     st.markdown(f"#### :material/trending_up: Top Winning Keywords ({_cu_phase_lbl})")
-                    _k_win = kw_impact_df[kw_impact_df[_cu_abs_c] > 0].sort_values(_cu_abs_c, ascending=False).head(40) if not kw_impact_df.empty else pd.DataFrame()
+                    _k_win = kw_impact_df[kw_impact_df[_cu_abs_c].notna() & (kw_impact_df[_cu_abs_c] > 0)].sort_values(_cu_abs_c, ascending=False).head(40) if not kw_impact_df.empty else pd.DataFrame()
                     if _k_win.empty:
                         st.info("No winning keywords in this view.")
                     else:
-                        st.dataframe(
-                            _k_win[["query", "brand_type", "pillar", "subtopic", _cu_base_c, _cu_abs_c, _cu_pct_c, f"{_cu_pfx}_pos_shift"]],
-                            width="stretch", hide_index=True, key="tbl_cu_kw_win",
-                            column_config={
-                                "query": "Keyword", "brand_type": "Type", "pillar": "Pillar", "subtopic": "Subtopic",
-                                _cu_base_c: st.column_config.NumberColumn(f"Pre {_cu_unit}", format="%.1f"),
-                                _cu_abs_c: st.column_config.NumberColumn(f"Δ {_cu_unit}", format="%+.1f"),
-                                _cu_pct_c: st.column_config.NumberColumn("Impact %", format="%+.1f%%"),
-                                f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
-                            },
-                        )
+                        st.dataframe(_k_win[_kw_cols], width="stretch", hide_index=True, key="tbl_cu_kw_win", column_config=_kw_cfg)
             with _kw2:
                 with st.container(border=True):
                     st.markdown(f"#### :material/trending_down: Biggest Losing Keywords ({_cu_phase_lbl})")
-                    _k_los = kw_impact_df[kw_impact_df[_cu_abs_c] < 0].sort_values(_cu_abs_c, ascending=True).head(40) if not kw_impact_df.empty else pd.DataFrame()
+                    _k_los = kw_impact_df[kw_impact_df[_cu_abs_c].notna() & (kw_impact_df[_cu_abs_c] < 0)].sort_values(_cu_abs_c, ascending=True).head(40) if not kw_impact_df.empty else pd.DataFrame()
                     if _k_los.empty:
                         st.success("Zero losing keywords in this view.")
                     else:
-                        st.dataframe(
-                            _k_los[["query", "brand_type", "pillar", "subtopic", _cu_base_c, _cu_abs_c, _cu_pct_c, f"{_cu_pfx}_pos_shift"]],
-                            width="stretch", hide_index=True, key="tbl_cu_kw_los",
-                            column_config={
-                                "query": "Keyword", "brand_type": "Type", "pillar": "Pillar", "subtopic": "Subtopic",
-                                _cu_base_c: st.column_config.NumberColumn(f"Pre {_cu_unit}", format="%.1f"),
-                                _cu_abs_c: st.column_config.NumberColumn(f"Δ {_cu_unit}", format="%+.1f"),
-                                _cu_pct_c: st.column_config.NumberColumn("Impact %", format="%+.1f%%"),
-                                f"{_cu_pfx}_pos_shift": st.column_config.NumberColumn("Rank Δ", format="%+.1f"),
-                            },
-                        )
+                        st.dataframe(_k_los[_kw_cols], width="stretch", hide_index=True, key="tbl_cu_kw_los", column_config=_kw_cfg)
 
         # SUB-TAB 6: ALL 2025-2026 CORE UPDATES SCORECARD, EXCEL EXPORT & GEMINI POST-MORTEM
         with cu_t6:
             with st.container(border=True):
-                st.markdown("#### :material/history: All 2025–2026 Google Core Updates Comparative Scorecard")
+                st.markdown(f"#### :material/history: Google Core Updates Comparative Scorecard ({cu_year_filter} • Includes Organic Rank)")
                 _all_u_rows = []
-                for u_item in cu_updates_list:
+                for u_item in _yr_updates:
                     _w_i = compute_core_update_windows(u_item, cu_min_ts, cu_max_ts, window_days=int(cu_win_days))
                     if _w_i["has_pre"] and _w_i["has_rollout"]:
-                        _bt_i = build_core_impact_table(cu_q_filt, "brand_type", _w_i)
+                        _bt_i = build_core_impact_table(cu_q_filt, "brand_type", _w_i, metric_key=cu_metric_key)
                         _nb_i = _bt_i[_bt_i["brand_type"] == "Non-Branded"]
                         _br_i = _bt_i[_bt_i["brand_type"] == "Branded"]
-                        _col_r = "roll_clk_pct" if cu_metric_key == "clicks" else "roll_imp_pct"
-                        _col_p = "post_clk_pct" if cu_metric_key == "clicks" else "post_imp_pct"
+                        _col_r = "roll_imp_pct" if cu_metric_key == "impressions" else "roll_clk_pct"
+                        _col_p = "post_imp_pct" if cu_metric_key == "impressions" else "post_clk_pct"
+                        _nb_pre_rk = float(_nb_i.iloc[0]["pre_pos"]) if (not _nb_i.empty and pd.notna(_nb_i.iloc[0]["pre_pos"])) else np.nan
+                        _nb_rol_rk = float(_nb_i.iloc[0]["roll_pos"]) if (not _nb_i.empty and pd.notna(_nb_i.iloc[0]["roll_pos"])) else np.nan
+                        _nb_pst_rk = float(_nb_i.iloc[0]["post_pos"]) if (not _nb_i.empty and _w_i["has_post"] and pd.notna(_nb_i.iloc[0]["post_pos"])) else np.nan
+                        _nb_rk_sh = float(_nb_i.iloc[0]["post_pos_shift"]) if (not _nb_i.empty and _w_i["has_post"] and pd.notna(_nb_i.iloc[0]["post_pos_shift"])) else (float(_nb_i.iloc[0]["roll_pos_shift"]) if (not _nb_i.empty and pd.notna(_nb_i.iloc[0]["roll_pos_shift"])) else np.nan)
                         _all_u_rows.append({
                             "Core Update": u_item["name"],
                             "Year": u_item["year"],
                             "Rollout Dates": f"{u_item['start']} → {u_item['end'] or 'Ongoing'}",
                             "Duration": u_item["duration_label"],
                             "Status": u_item["status"],
+                            "NB Pre Rank": _nb_pre_rk,
+                            "NB Rollout Rank": _nb_rol_rk,
+                            "NB After Rank": _nb_pst_rk,
+                            "NB Rank Δ": _nb_rk_sh,
                             "NB Rollout Δ%": float(_nb_i.iloc[0][_col_r]) if not _nb_i.empty else np.nan,
                             "NB After Δ%": float(_nb_i.iloc[0][_col_p]) if (not _nb_i.empty and _w_i["has_post"]) else np.nan,
                             "Brand Rollout Δ%": float(_br_i.iloc[0][_col_r]) if not _br_i.empty else np.nan,
@@ -12539,6 +12851,7 @@ elif active_module == "core_updates":
                             "Rollout Dates": f"{u_item['start']} → {u_item['end'] or 'Ongoing'}",
                             "Duration": u_item["duration_label"],
                             "Status": "Outside 16m GSC Window",
+                            "NB Pre Rank": np.nan, "NB Rollout Rank": np.nan, "NB After Rank": np.nan, "NB Rank Δ": np.nan,
                             "NB Rollout Δ%": np.nan, "NB After Δ%": np.nan,
                             "Brand Rollout Δ%": np.nan, "Brand After Δ%": np.nan,
                             "NB Trajectory": "Requires Historical CSV",
@@ -12548,6 +12861,10 @@ elif active_module == "core_updates":
                 st.dataframe(
                     _all_u_df, width="stretch", hide_index=True, key="tbl_cu_all_25_26",
                     column_config={
+                        "NB Pre Rank": st.column_config.NumberColumn("NB Pre Rank", format="#%.1f"),
+                        "NB Rollout Rank": st.column_config.NumberColumn("NB Roll Rank", format="#%.1f"),
+                        "NB After Rank": st.column_config.NumberColumn("NB After Rank", format="#%.1f"),
+                        "NB Rank Δ": st.column_config.NumberColumn("NB Rank Δ", format="%+.1f", help="+ = Moved higher on Google"),
                         "NB Rollout Δ%": st.column_config.NumberColumn("NB Rollout %", format="%+.1f%%"),
                         "NB After Δ%": st.column_config.NumberColumn("NB After %", format="%+.1f%%"),
                         "Brand Rollout Δ%": st.column_config.NumberColumn("Brand Rollout %", format="%+.1f%%"),
@@ -12586,26 +12903,26 @@ elif active_module == "core_updates":
                     st.markdown("#### :material/psychology: Gemini AI Core Update Root-Cause & Recovery Action Plan")
                     _cu_ai_k = make_stable_key("gem_cu_pm", sel_upd["id"], cu_phase_mode, cu_metric_key, int(cu_win_days), ",".join(sel_cu_pillars), ",".join(sel_cu_subs))
                     if st.button(f"Generate Executive Post-Mortem & Recovery Plan for {sel_upd['name']} (Gemini AI)", icon=":material/auto_awesome:", type="primary", key=f"btn_{_cu_ai_k}"):
-                        with st.spinner("Synthesizing multi-dimensional Core Update post-mortem from live GSC deltas..."):
+                        with st.spinner("Synthesizing multi-dimensional Core Update post-mortem (including Organic Rank shifts)..."):
                             _pm_payload = {
                                 "update": sel_upd,
                                 "phase_focus": _cu_phase_lbl,
                                 "metric": _cu_unit,
-                                "brand_vs_nonbrand": brand_impact_df[["brand_type", "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", "trajectory"]].to_dict(orient="records") if not brand_impact_df.empty else [],
-                                "top_winning_pillars": pillar_impact_df.sort_values(_cu_abs_c, ascending=False).head(4)[["pillar", _cu_pct_c, _cu_abs_c, "trajectory"]].to_dict(orient="records") if not pillar_impact_df.empty else [],
-                                "top_losing_pillars": pillar_impact_df.sort_values(_cu_abs_c, ascending=True).head(4)[["pillar", _cu_pct_c, _cu_abs_c, "trajectory"]].to_dict(orient="records") if not pillar_impact_df.empty else [],
-                                "top_losing_pages": page_impact_df.sort_values(_cu_abs_c, ascending=True).head(6)[["page", "page_type", _cu_pct_c, _cu_abs_c]].to_dict(orient="records") if not page_impact_df.empty else [],
-                                "top_countries": country_impact_df.head(6)[["country_name", _cu_pct_c, _cu_abs_c]].to_dict(orient="records") if not country_impact_df.empty else [],
-                                "page_types": ptype_impact_df[["page_type", _cu_pct_c, _cu_abs_c]].to_dict(orient="records") if not ptype_impact_df.empty else [],
+                                "brand_vs_nonbrand": brand_impact_df[["brand_type", "pre_pos", "roll_pos", "post_pos", "roll_pos_shift", "post_pos_shift", "pre_clk_d", "roll_clk_pct", "post_clk_pct", "pre_imp_d", "roll_imp_pct", "post_imp_pct", "trajectory"]].to_dict(orient="records") if not brand_impact_df.empty else [],
+                                "top_winning_pillars": pillar_impact_df[pillar_impact_df[_cu_abs_c].notna()].sort_values(_cu_abs_c, ascending=False).head(4)[["pillar", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, _cu_pct_c, "trajectory"]].to_dict(orient="records") if not pillar_impact_df.empty else [],
+                                "top_losing_pillars": pillar_impact_df[pillar_impact_df[_cu_abs_c].notna()].sort_values(_cu_abs_c, ascending=True).head(4)[["pillar", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, _cu_pct_c, "trajectory"]].to_dict(orient="records") if not pillar_impact_df.empty else [],
+                                "top_losing_pages": page_impact_df[page_impact_df[_cu_abs_c].notna()].sort_values(_cu_abs_c, ascending=True).head(6)[["page", "page_type", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, _cu_pct_c]].to_dict(orient="records") if not page_impact_df.empty else [],
+                                "top_countries": country_impact_df.head(6)[["country_name", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, _cu_pct_c]].to_dict(orient="records") if not country_impact_df.empty else [],
+                                "page_types": ptype_impact_df[["page_type", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, _cu_pct_c]].to_dict(orient="records") if not ptype_impact_df.empty else [],
                             }
                             _pm_prompt = f"""You are Principal Technical SEO & Algorithm Recovery Strategist for Connext Global Solutions (US-focused offshore/nearshore BPO & staffing).
 Write a structured, data-grounded Executive Post-Mortem & Recovery Plan for the **{sel_upd['name']}** using ONLY the verified GSC numbers below (never invent metrics):
 {json.dumps(_pm_payload, default=str)}
 
 Include:
-1. **Verdict (Algorithmic vs. Seasonal/Demand):** Cite exact Branded vs. Non-Branded rollout & post-update percentages.
-2. **Winners to Scale:** Top winning industries/pillars/page types and why Google rewarded them.
-3. **Losses & Root Cause Diagnosis:** Biggest declining pillars, page types, countries, and specific URLs.
+1. **Verdict (Algorithmic vs. Seasonal/Demand):** Cite exact Branded vs. Non-Branded rollout & post-update percentages AND Organic Rank shifts (#Pre → #After).
+2. **Winners to Scale:** Top winning industries/pillars/page types with their Organic Rank gains and why Google rewarded them.
+3. **Losses & Root Cause Diagnosis:** Biggest declining pillars, page types, countries, and specific URLs with their exact rank slips.
 4. **30-Day Prioritized Recovery Checklist (Webflow + Content + E-E-A-T + AEO):** 5 concrete, role-assigned actions."""
                             _pm_txt, _pm_mod = query_gemini_deep_ai(_pm_prompt, gemini_secret_key, mode=st.session_state.get("sb_ai_analyst_mode", "balanced"))
                             st.session_state[_cu_ai_k] = (_pm_txt, _pm_mod)
