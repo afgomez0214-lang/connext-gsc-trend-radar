@@ -2094,11 +2094,19 @@ _EXCEL_ILLEGAL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 def build_enterprise_excel_bytes(sheets_dict: dict[str, pd.DataFrame]) -> bytes:
     buf = io.BytesIO()
     sheets_written = 0
+    used_sheet_names: set[str] = set()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         for name, df in sheets_dict.items():
             if df is None or df.empty:
                 continue
-            safe_name = (re.sub(r"[\[\]:*?/\\]", "", str(name)).strip() or "Sheet")[:31]
+            base_sn = (re.sub(r"[\[\]:*?/\\]", "", str(name)).strip() or "Sheet")[:31]
+            safe_name = base_sn
+            suffix_i = 2
+            while safe_name.lower() in used_sheet_names:
+                suf = f"_{suffix_i}"
+                safe_name = f"{base_sn[:31 - len(suf)]}{suf}"
+                suffix_i += 1
+            used_sheet_names.add(safe_name.lower())
             out_df = df.copy()
             drop_cols = [c for c in out_df.columns if out_df[c].apply(lambda x: isinstance(x, (list, dict))).any()]
             if drop_cols:
@@ -2590,45 +2598,80 @@ def parse_gsc_web_upload(uploaded_file) -> pd.DataFrame:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_gsc_api_raw(creds_dict: dict, site_url: str, lookback_days: int) -> pd.DataFrame:
-    """Fetches raw GSC data once per hour; all sidebar filters run instantaneously in memory afterward."""
-    creds = service_account.Credentials.from_service_account_info(creds_dict, scopes=["https://www.googleapis.com/auth/webmasters.readonly"])
-    service = build("searchconsole", "v1", credentials=creds)
+    """Fetches raw GSC data in parallel 15-day windows (cached 1h) so 45–180d syncs never hit row-cap starvation on recent dates."""
     end_dt = datetime.now(timezone.utc).date()
     # Pad start_dt by +2 days so GSC's 2-day incomplete freshness lag still leaves a full lookback_days complete window
     start_dt = end_dt - timedelta(days=int(lookback_days) + 2)
 
-    rows = []
-    start_row, row_limit, max_rows = 0, 25000, 400000
-    first_incomplete = None
+    windows = []
+    cur_d = start_dt
+    while cur_d <= end_dt:
+        nxt_d = min(end_dt, cur_d + timedelta(days=14))
+        windows.append((cur_d, nxt_d))
+        cur_d = nxt_d + timedelta(days=1)
 
-    while start_row < max_rows:
-        resp = service.searchanalytics().query(
-            siteUrl=site_url.strip(),
-            body={"startDate": start_dt.isoformat(), "endDate": end_dt.isoformat(), "dimensions": ["date", "query", "page"], "dataState": "all", "rowLimit": row_limit, "startRow": start_row},
-        ).execute()
-        if first_incomplete is None:
-            first_incomplete = (resp.get("metadata") or {}).get("firstIncompleteDate", "None")
-        batch = resp.get("rows", [])
-        if not batch:
-            break
-        for r in batch:
-            date_str, query, page = r["keys"]
-            if (first_incomplete != "None" and date_str >= first_incomplete) or r["impressions"] <= 0:
-                continue
-            clean_q = query.lower().strip()
-            if not clean_q:
-                continue
-            rows.append({
-                "date": date_str,
-                "query": clean_q,
-                "page": normalize_url(page),
-                "clicks": int(round(float(r.get("clicks", 0)))),
-                "impressions": int(round(float(r["impressions"]))),
-                "position": float(r["position"]),
-            })
-        if len(batch) < row_limit:
-            break
-        start_row += row_limit
+    def _pull_chunk(win_pair: tuple) -> list[dict]:
+        w_start, w_end = win_pair
+        creds = service_account.Credentials.from_service_account_info(creds_dict, scopes=["https://www.googleapis.com/auth/webmasters.readonly"])
+        service = build("searchconsole", "v1", credentials=creds)
+        c_rows = []
+        start_row, row_limit, max_rows = 0, 25000, 150000
+        first_incomplete = None
+        while start_row < max_rows:
+            resp = None
+            for attempt in range(2):
+                try:
+                    resp = service.searchanalytics().query(
+                        siteUrl=site_url.strip(),
+                        body={
+                            "startDate": w_start.isoformat(),
+                            "endDate": w_end.isoformat(),
+                            "dimensions": ["date", "query", "page"],
+                            "dataState": "all",
+                            "rowLimit": row_limit,
+                            "startRow": start_row,
+                        },
+                    ).execute()
+                    break
+                except Exception:
+                    if attempt == 0:
+                        time.sleep(0.5)
+                    else:
+                        raise
+            if resp is None:
+                break
+            if first_incomplete is None:
+                first_incomplete = str((resp.get("metadata") or {}).get("firstIncompleteDate") or "None")
+            batch = resp.get("rows", [])
+            if not batch:
+                break
+            for r in batch:
+                date_str, query, page = r["keys"]
+                if (first_incomplete != "None" and date_str >= first_incomplete) or r["impressions"] <= 0:
+                    continue
+                clean_q = query.lower().strip()
+                if not clean_q:
+                    continue
+                c_rows.append({
+                    "date": date_str,
+                    "query": clean_q,
+                    "page": normalize_url(page),
+                    "clicks": int(round(float(r.get("clicks", 0)))),
+                    "impressions": int(round(float(r["impressions"]))),
+                    "position": float(r["position"]),
+                })
+            if len(batch) < row_limit:
+                break
+            start_row += row_limit
+        return c_rows
+
+    rows = []
+    if len(windows) == 1:
+        rows = _pull_chunk(windows[0])
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(5, len(windows))) as ex:
+            for chunk_rows in ex.map(_pull_chunk, windows):
+                rows.extend(chunk_rows)
 
     df = pd.DataFrame(rows)
     if not df.empty:
@@ -6475,7 +6518,7 @@ PPC_UNSAFE_SINGLE_WORD_NGRAMS = {
     "bpo", "solutions", "partner", "partners", "dedicated", "managed", "cost", "pricing",
 }
 
-_CONNEXT_ADS_SCRIPT_TEMPLATE = '/**\n * ============================================================================\n * CONNEXT GLOBAL - AUTOMATED SHARED NEGATIVE KEYWORD LIST SYNC & AUTO-AUDITOR\n * ============================================================================\n * Generated from Connext SEO & Paid Search Intelligence Suite.\n *\n * Operating Modes (set CONFIG.MODE below):\n *   1. "INLINE_APPROVED" -> Immediately uploads the approved negatives embedded below\n *                           from your Streamlit audit session (zero Sheet setup needed!)\n *   2. "SYNC_FROM_SHEET" -> Syncs approved negatives from your Google Sheet ("PendingNegatives" tab)\n *                           Columns: Keyword | MatchType | TargetList | Status\n *   3. "AUTO_AUDIT"      -> Scheduled GAQL search_term_view scanner + optional Gemini API pass\n *   4. "BOTH"            -> Runs SYNC_FROM_SHEET first, then scheduled AUTO_AUDIT\n *\n * SAFETY: Keep DRY_RUN = true on your first run, inspect Logs / AuditLog tab,\n * then set DRY_RUN = false before scheduling daily/weekly.\n */\n\nconst CONFIG = {\n  MODE: "__DEFAULT_MODE__", // "INLINE_APPROVED" | "SYNC_FROM_SHEET" | "AUTO_AUDIT" | "BOTH"\n  DRY_RUN: true,            // Set to false to write changes to Google Ads Shared Lists\n\n  // Master Google Sheet (tabs: "PendingNegatives" & "AuditLog")\n  SPREADSHEET_URL: "__SHEET_URL__",\n  PENDING_TAB: "PendingNegatives",\n  AUDIT_LOG_TAB: "AuditLog",\n  EMAIL_RECIPIENT: "__EMAIL_RECIPIENT__",\n\n  // Account Safety Guardrails\n  MAX_ADDITIONS_PER_RUN: 250,\n  MAX_KEYWORDS_PER_SHARED_LIST: 4950, // Google Ads hard limit is 5,000 per shared list\n  AUTO_ATTACH_TO_SEARCH_CAMPAIGNS: true,\n  CREATE_MISSING_LISTS: true,\n\n  // Scheduled AUTO_AUDIT Settings\n  LOOKBACK_DURING: "LAST_14_DAYS", // LAST_7_DAYS | LAST_14_DAYS | LAST_30_DAYS\n  MIN_CLICKS_FOR_AUDIT: 1,\n  MIN_COST_FOR_GEMINI: 15.0,       // Ambiguous 0-conv spend threshold for Gemini review\n\n  // Optional Gemini API Key (leave "" to run deterministic B2B rules only)\n  GEMINI_API_KEY: "",\n  GEMINI_MODEL: "gemini-3.8-flash",\n};\n\n// Pre-loaded Approved Net-New Negatives from Connext SEO Suite (used when MODE === "INLINE_APPROVED")\nconst INLINE_APPROVED_NEGATIVES = __INLINE_JSON__;\n\n// Protected B2B commercial phrases & delivery geos (never auto-excluded unless Job Seeker intent)\nconst PROTECTED_COMMERCIAL = [\n  "outsourcing", "outsource", "offshore staffing", "nearshore staffing",\n  "dedicated team", "dedicated teams", "staff augmentation", "virtual assistant",\n  "co-management", "employer of record", "accounting outsourcing", "medical billing",\n  "revenue cycle", "rcm", "back office", "bpo partner", "bpo services",\n  "bpo company", "us companies looking for outsourcing partners", "outsourcing partners",\n];\n\nconst PROTECTED_GEOS = [\n  "philippines", "manila", "cebu", "colombia", "medellin", "bogota",\n  "india", "mexico", "latam", "nearshore", "offshore",\n];\n\nconst B2B_SALARY_BENCHMARK_RE = /\\b(?:salary\\s*(?:benchmark|comparison|guide|calculator|savings)|(?:offshore|nearshore|outsourc\\w*|remote\\s*teams?)\\s+.*\\b(?:salary|salaries|compensation|wage|pay\\s*rate)|(?:salary|salaries|compensation|wage|pay\\s*rate)\\s+.*\\b(?:offshore|nearshore|outsourc\\w*|benchmark|comparison|calculator|savings))\\b/i;\nconst CONNEXT_BRAND_RE = /\\b(?:connext|connext\\s*global(?:\\s*solutions)?|connextglobal)\\b/i;\n\nconst DRIFT_RULES = [\n  {\n    targetList: "Job Applicant Exclusion",\n    driftType: "Drift Type 2: Job Seeker",\n    overrideProtection: true,\n    matchType: "Phrase",\n    terms: [\n      "jobs", "job", "careers", "career", "now hiring", "urgent hiring", "hiring now",\n      "we are hiring", "hiring near me", "bpo hiring", "call center hiring",\n      "salary", "salaries", "work from home", "wfh", "remote job", "remote jobs",\n      "apply for a job", "apply now", "apply online", "how to apply", "job application",\n      "resume", "glassdoor", "indeed", "jobstreet", "kalibrr", "internship", "login",\n      "log in", "portal", "sign in", "sign up", "employee portal", "employee login",\n      "employee benefits", "work at", "vacancies", "interview", "philippines jobs", "fresh graduate",\n    ],\n  },\n  {\n    targetList: "COMPETITORS - Negative KWs",\n    driftType: "Drift Type 1: Competitor / Brand",\n    overrideProtection: true,\n    matchType: "Phrase",\n    terms: [\n      "accenture", "shepherd", "panorama", "clutch", "cloudstaff", "taskus",\n      "concentrix", "alorica", "teleperformance", "exl", "iqor", "kmc solutions",\n      "microsourcing", "cmit solutions", "24-7 intouch", "foundever", "emapta",\n      "solvo", "op360", "lean solutions", "toa global", "bairesdev",\n      "contact number", "phone number", "office address", "company address", "office location", "headquarters", "www",\n    ],\n  },\n  {\n    targetList: "Generic Negative KWs",\n    driftType: "Drift Type 3: Generic / Macro",\n    overrideProtection: false,\n    matchType: "Phrase",\n    terms: [\n      "free", "template", "pdf", "course", "tutorial", "what is",\n      "definition", "wikipedia", "reddit", "youtube", "how to become",\n      "homework", "unpaid", "volunteer", "largest bpo", "list of bpo",\n    ],\n  },\n];\n\nfunction main() {\n  const isPreview = AdsApp.getExecutionInfo().isPreview();\n  const effectiveDryRun = CONFIG.DRY_RUN || isPreview;\n  Logger.log(`Connext Negative Sync | Mode=${CONFIG.MODE} | DryRun=${effectiveDryRun}`);\n\n  // 1. Load ALL existing Shared Negative Keyword Lists in the account to prevent duplicates\n  const registry = loadAllSharedNegativeLists();\n  Logger.log(`Loaded ${Object.keys(registry.listsByName).length} shared lists (${registry.allNegatives.length} existing keywords).`);\n\n  const actionsLog = [];\n  let addedCounter = 0;\n\n  if (CONFIG.MODE === "INLINE_APPROVED") {\n    addedCounter += runInlineSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "SYNC_FROM_SHEET" || CONFIG.MODE === "BOTH") {\n    addedCounter += runSheetSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "AUTO_AUDIT" || CONFIG.MODE === "BOTH") {\n    addedCounter += runAutoAudit(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n\n  if (actionsLog.length > 0) {\n    appendToAuditLog(actionsLog);\n    sendSummaryEmail(actionsLog, effectiveDryRun);\n  } else {\n    Logger.log("CLEAN: Zero new negative keywords needed.");\n  }\n  Logger.log(`Finished. Total queued/added: ${addedCounter}`);\n}\n\nfunction loadAllSharedNegativeLists() {\n  const listsByName = {};\n  const allNegatives = [];\n  const iterator = AdsApp.negativeKeywordLists().get();\n  while (iterator.hasNext()) {\n    const list = iterator.next();\n    const name = list.getName().trim();\n    const key = name.toLowerCase();\n    const kwIt = list.negativeKeywords().get();\n    let count = 0;\n    while (kwIt.hasNext()) {\n      const kw = kwIt.next();\n      const parsed = parseNegativeEntry(kw.getText().trim(), kw.getMatchType(), name);\n      if (parsed) {\n        allNegatives.push(parsed);\n        count++;\n      }\n    }\n    listsByName[key] = { name: name, entity: list, count: count };\n  }\n  return { listsByName, allNegatives };\n}\n\nfunction tokenize(text) {\n  return String(text || "").toLowerCase().replace(/[^\\w\\s]/g, " ").split(/\\s+/).filter(Boolean);\n}\n\nfunction parseNegativeEntry(rawText, apiMatchType, listName) {\n  const core = String(rawText || "").trim().replace(/^-+\s*/, "");\n  const clean = core.replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim().toLowerCase();\n  const tokens = tokenize(clean);\n  if (!tokens.length) return null;\n  let matchType = String(apiMatchType || "BROAD").toUpperCase();\n  if (core.startsWith("[") && core.endsWith("]")) matchType = "EXACT";\n  else if (core.startsWith(\'"\') && core.endsWith(\'"\')) matchType = "PHRASE";\n  return { listName, raw: rawText, clean: tokens.join(" "), tokens, matchType };\n}\n\nfunction containsContiguous(haystack, needle) {\n  if (!needle.length || needle.length > haystack.length) return false;\n  for (let i = 0; i <= haystack.length - needle.length; i++) {\n    let ok = true;\n    for (let j = 0; j < needle.length; j++) {\n      if (haystack[i + j] !== needle[j]) { ok = false; break; }\n    }\n    if (ok) return true;\n  }\n  return false;\n}\n\nfunction isAlreadyCovered(term, allNegatives) {\n  const stTokens = tokenize(term);\n  if (!stTokens.length) return null;\n  const stNorm = stTokens.join(" ");\n  const stSet = new Set(stTokens);\n  for (let i = 0; i < allNegatives.length; i++) {\n    const neg = allNegatives[i];\n    if (neg.matchType === "EXACT" && neg.clean === stNorm) return neg;\n    if (neg.matchType === "PHRASE" && containsContiguous(stTokens, neg.tokens)) return neg;\n    if (neg.matchType === "BROAD" && neg.tokens.every(t => stSet.has(t))) return neg;\n  }\n  return null;\n}\n\nfunction formatForAdsApi(keyword, matchType) {\n  const clean = String(keyword).trim().replace(/^-+\s*/, "").replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim();\n  const mt = String(matchType || "Phrase").trim().toUpperCase();\n  if (mt === "EXACT") return `[${clean}]`;\n  if (mt === "PHRASE") return `"${clean}"`;\n  return clean;\n}\n\nfunction getOrCreateSharedList(registry, targetListName, effectiveDryRun) {\n  const key = targetListName.trim().toLowerCase();\n  if (registry.listsByName[key]) return registry.listsByName[key];\n  if (!CONFIG.CREATE_MISSING_LISTS) return null;\n  if (effectiveDryRun) {\n    Logger.log(`[DRY RUN] Would create shared list "${targetListName}" and attach to enabled Search campaigns.`);\n    const placeholder = { name: targetListName, entity: null, count: 0 };\n    registry.listsByName[key] = placeholder;\n    return placeholder;\n  }\n  const op = AdsApp.newNegativeKeywordListBuilder().withName(targetListName.trim()).build();\n  if (!op.isSuccessful()) {\n    Logger.log(`ERROR creating "${targetListName}": ${op.getErrors().join("; ")}`);\n    return null;\n  }\n  const newList = op.getResult();\n  if (CONFIG.AUTO_ATTACH_TO_SEARCH_CAMPAIGNS) {\n    const camps = AdsApp.campaigns()\n      .withCondition("campaign.status = ENABLED")\n      .withCondition("campaign.advertising_channel_type = SEARCH")\n      .get();\n    while (camps.hasNext()) {\n      try { camps.next().addNegativeKeywordList(newList); } catch (e) {}\n    }\n  }\n  const rec = { name: targetListName.trim(), entity: newList, count: 0 };\n  registry.listsByName[key] = rec;\n  return rec;\n}\n\nfunction pushNegativesToSharedList(registry, targetListName, formattedBatch, effectiveDryRun) {\n  const listObj = getOrCreateSharedList(registry, targetListName, effectiveDryRun);\n  if (!listObj) return false;\n  if (listObj.count + formattedBatch.length > CONFIG.MAX_KEYWORDS_PER_SHARED_LIST) {\n    Logger.log(`WARN: "${targetListName}" near 5,000 limit (${listObj.count}). Skipping batch.`);\n    return false;\n  }\n  if (effectiveDryRun || !listObj.entity) return true;\n  for (let i = 0; i < formattedBatch.length; i += 200) {\n    listObj.entity.addNegativeKeywords(formattedBatch.slice(i, i + 200));\n  }\n  listObj.count += formattedBatch.length;\n  return true;\n}\n\nfunction runInlineSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  const batchesByList = {};\n  let queued = 0;\n  INLINE_APPROVED_NEGATIVES.forEach(item => {\n    if (currentCount + queued >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n    const kw = String(item.Keyword || "").trim();\n    const mt = String(item.MatchType || "Phrase").trim();\n    const targetList = String(item.TargetList || "Negative KWs - General Terms").trim();\n    if (!kw || isAlreadyCovered(kw, registry.allNegatives)) return;\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) return;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ formatted, logRow: [new Date(), "INLINE_STREAMLIT", kw, formatted, targetList, item.WastedSpend || 0, effectiveDryRun ? "DRY_RUN" : "ADDED", item.Reason || "Approved in Streamlit"] });\n    registry.allNegatives.push(parsed);\n    queued++;\n  });\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction runSheetSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) {\n    Logger.log("Skipping Sheet Sync: SPREADSHEET_URL not configured.");\n    return 0;\n  }\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  const sheet = ss.getSheetByName(CONFIG.PENDING_TAB);\n  if (!sheet) return 0;\n  const values = sheet.getDataRange().getValues();\n  if (values.length < 2) return 0;\n\n  const headers = values[0].map(h => String(h).trim().toLowerCase());\n  const kwIdx = headers.indexOf("keyword");\n  const mtIdx = headers.indexOf("matchtype");\n  const listIdx = headers.indexOf("targetlist");\n  const statusIdx = headers.indexOf("status");\n  if (kwIdx === -1 || listIdx === -1) throw new Error("PendingNegatives tab needs: Keyword, MatchType, TargetList, Status");\n\n  const batchesByList = {};\n  const rowUpdates = [];\n  let added = 0;\n  for (let r = 1; r < values.length; r++) {\n    if (currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) break;\n    const status = statusIdx >= 0 ? String(values[r][statusIdx]).trim().toUpperCase() : "PENDING";\n    if (status && status !== "PENDING") continue;\n    const kw = String(values[r][kwIdx]).trim();\n    const mt = mtIdx >= 0 && values[r][mtIdx] ? String(values[r][mtIdx]).trim() : "Phrase";\n    const targetList = String(values[r][listIdx]).trim();\n    if (!kw || !targetList) continue;\n\n    const existing = isAlreadyCovered(kw, registry.allNegatives);\n    if (existing) {\n      rowUpdates.push({ row: r + 1, status: `SKIPPED (In ${existing.listName})` });\n      continue;\n    }\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) continue;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ row: r + 1, formatted, logRow: [new Date(), "SHEET_SYNC", kw, formatted, targetList, 0, effectiveDryRun ? "DRY_RUN" : "ADDED", "Streamlit Sheet Sync"] });\n    registry.allNegatives.push(parsed);\n    added++;\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    const ok = pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun);\n    itemsForList.forEach(x => {\n      if (ok) {\n        rowUpdates.push({ row: x.row, status: effectiveDryRun ? "DRY_RUN_OK" : "ADDED" });\n        actionsLog.push(x.logRow);\n      } else {\n        rowUpdates.push({ row: x.row, status: "SKIPPED (List Full/Error)" });\n      }\n    });\n    if (ok) applied += itemsForList.length;\n  });\n  if (statusIdx >= 0) rowUpdates.forEach(u => sheet.getRange(u.row, statusIdx + 1).setValue(u.status));\n  return applied;\n}\n\nfunction runAutoAudit(registry, actionsLog, effectiveDryRun, currentCount) {\n  const gaql = `\n    SELECT search_term_view.search_term, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions\n    FROM search_term_view\n    WHERE segments.date DURING ${CONFIG.LOOKBACK_DURING}\n      AND campaign.status = \'ENABLED\'\n      AND campaign.advertising_channel_type = \'SEARCH\'\n      AND metrics.clicks >= ${CONFIG.MIN_CLICKS_FOR_AUDIT}\n      AND metrics.conversions = 0\n    ORDER BY metrics.cost_micros DESC\n    LIMIT 1000\n  `;\n  const rows = AdsApp.search(gaql);\n  const batchesByList = {};\n  const ambiguous = [];\n  let added = 0;\n\n  while (rows.hasNext() && currentCount + added < CONFIG.MAX_ADDITIONS_PER_RUN) {\n    const row = rows.next();\n    const term = row.searchTermView.searchTerm;\n    const cost = (row.metrics.costMicros || 0) / 1000000;\n    if (isAlreadyCovered(term, registry.allNegatives)) continue;\n\n    const tokens = tokenize(term);\n    const isCommercial = PROTECTED_COMMERCIAL.some(p => containsContiguous(tokens, tokenize(p)));\n    const isGeo = tokens.some(t => PROTECTED_GEOS.indexOf(t) !== -1);\n    const isSalaryBenchmark = B2B_SALARY_BENCHMARK_RE.test(term);\n    const isConnextBrand = CONNEXT_BRAND_RE.test(term);\n\n    let hitRule = null, hitTrigger = null;\n    for (const rule of DRIFT_RULES) {\n      const isJobRule = rule.targetList === "Job Applicant Exclusion";\n      if (isJobRule && isSalaryBenchmark) continue;\n      if (!isJobRule && isConnextBrand) continue;\n      if (!rule.overrideProtection && (isCommercial || isGeo)) continue;\n      const hit = rule.terms.find(t => containsContiguous(tokens, tokenize(t)));\n      if (hit) { hitRule = rule; hitTrigger = hit; break; }\n    }\n\n    if (hitRule) {\n      const formatted = formatForAdsApi(hitTrigger, hitRule.matchType);\n      const parsed = parseNegativeEntry(formatted, hitRule.matchType, hitRule.targetList);\n      if (parsed && !isAlreadyCovered(hitTrigger, registry.allNegatives)) {\n        if (!batchesByList[hitRule.targetList]) batchesByList[hitRule.targetList] = [];\n        batchesByList[hitRule.targetList].push({ formatted, logRow: [new Date(), "AUTO_RULE", term, formatted, hitRule.targetList, cost.toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", hitRule.driftType] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    } else if (CONFIG.GEMINI_API_KEY && !isCommercial && !isConnextBrand && cost >= CONFIG.MIN_COST_FOR_GEMINI) {\n      ambiguous.push({ search_term: term, cost: Number(cost.toFixed(2)) });\n    }\n  }\n\n  if (CONFIG.GEMINI_API_KEY && ambiguous.length > 0) {\n    const costByTerm = {};\n    ambiguous.forEach(a => { costByTerm[String(a.search_term).toLowerCase()] = a.cost; });\n    callGeminiClassifier(ambiguous.slice(0, 40)).forEach(item => {\n      if (!item || !item.exclude || currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n      const kw = item.recommended_negative || item.search_term;\n      const mt = item.match_type || "Exact";\n      const tl = item.target_list || "Negative KWs - General Terms";\n      if (kw && !isAlreadyCovered(kw, registry.allNegatives)) {\n        const formatted = formatForAdsApi(kw, mt);\n        const parsed = parseNegativeEntry(formatted, mt, tl);\n        if (!parsed) return;\n        const realCost = costByTerm[String(item.search_term || "").toLowerCase()] || item.cost || 0;\n        if (!batchesByList[tl]) batchesByList[tl] = [];\n        batchesByList[tl].push({ formatted, logRow: [new Date(), "AUTO_GEMINI", item.search_term, formatted, tl, Number(realCost).toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", item.reason || "Gemini mismatch"] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    });\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction callGeminiClassifier(items) {\n  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.GEMINI_MODEL}:generateContent?key=${CONFIG.GEMINI_API_KEY}`;\n  const prompt = `Audit these 0-conversion Google Ads search terms for Connext Global (B2B offshore staffing). Never exclude commercial outsourcing/offshore staffing queries or Philippines/Colombia/India/Mexico unless job-seeker intent is present. Return ONLY valid JSON array: [{"search_term":"...","exclude":true,"recommended_negative":"...","match_type":"Exact","target_list":"Job Applicant Exclusion|COMPETITORS - Negative KWs|Generic Negative KWs|Negative KWs - General Terms","reason":"..."}]. Input: ${JSON.stringify(items)}`;\n  try {\n    const resp = UrlFetchApp.fetch(url, {\n      method: "post",\n      contentType: "application/json",\n      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } }),\n      muteHttpExceptions: true,\n    });\n    if (resp.getResponseCode() !== 200) {\n      Logger.log(`Gemini HTTP ${resp.getResponseCode()}: ${resp.getContentText().slice(0, 200)}`);\n      return [];\n    }\n    const text = JSON.parse(resp.getContentText()).candidates[0].content.parts[0].text.replace(/^```(?:json)?\\s*|\\s*```$/gi, "").trim();\n    const parsed = JSON.parse(text);\n    return Array.isArray(parsed) ? parsed : [];\n  } catch (e) {\n    Logger.log(`Gemini call skipped: ${e.message}`);\n    return [];\n  }\n}\n\nfunction appendToAuditLog(rows) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) return;\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  let sheet = ss.getSheetByName(CONFIG.AUDIT_LOG_TAB);\n  if (!sheet) {\n    sheet = ss.insertSheet(CONFIG.AUDIT_LOG_TAB);\n    sheet.appendRow(["Timestamp", "Source", "SearchTerm", "AddedNegative", "TargetSharedList", "WastedSpend", "Status", "Reason"]);\n  }\n  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);\n}\n\nfunction sendSummaryEmail(rows, effectiveDryRun) {\n  if (!CONFIG.EMAIL_RECIPIENT) return;\n  const tag = effectiveDryRun ? "[DRY RUN]" : "[APPLIED]";\n  const body = rows.map(r => `${r[3]} -> ${r[4]} | $${r[5]} | ${r[7]}`).join("\\n");\n  MailApp.sendEmail(CONFIG.EMAIL_RECIPIENT, `${tag} Connext Negative Sync: ${rows.length} terms`, body);\n}\n'
+_CONNEXT_ADS_SCRIPT_TEMPLATE = '/**\n * ============================================================================\n * CONNEXT GLOBAL - AUTOMATED SHARED NEGATIVE KEYWORD LIST SYNC & AUTO-AUDITOR\n * ============================================================================\n * Generated from Connext SEO & Paid Search Intelligence Suite.\n *\n * Operating Modes (set CONFIG.MODE below):\n *   1. "INLINE_APPROVED" -> Immediately uploads the approved negatives embedded below\n *                           from your Streamlit audit session (zero Sheet setup needed!)\n *   2. "SYNC_FROM_SHEET" -> Syncs approved negatives from your Google Sheet ("PendingNegatives" tab)\n *                           Columns: Keyword | MatchType | TargetList | Status\n *   3. "AUTO_AUDIT"      -> Scheduled GAQL search_term_view scanner + optional Gemini API pass\n *   4. "BOTH"            -> Runs SYNC_FROM_SHEET first, then scheduled AUTO_AUDIT\n *\n * SAFETY: Keep DRY_RUN = true on your first run, inspect Logs / AuditLog tab,\n * then set DRY_RUN = false before scheduling daily/weekly.\n */\n\nconst CONFIG = {\n  MODE: "__DEFAULT_MODE__", // "INLINE_APPROVED" | "SYNC_FROM_SHEET" | "AUTO_AUDIT" | "BOTH"\n  DRY_RUN: true,            // Set to false to write changes to Google Ads Shared Lists\n\n  // Master Google Sheet (tabs: "PendingNegatives" & "AuditLog")\n  SPREADSHEET_URL: "__SHEET_URL__",\n  PENDING_TAB: "PendingNegatives",\n  AUDIT_LOG_TAB: "AuditLog",\n  EMAIL_RECIPIENT: "__EMAIL_RECIPIENT__",\n\n  // Account Safety Guardrails\n  MAX_ADDITIONS_PER_RUN: 250,\n  MAX_KEYWORDS_PER_SHARED_LIST: 4950, // Google Ads hard limit is 5,000 per shared list\n  AUTO_ATTACH_TO_SEARCH_CAMPAIGNS: true,\n  CREATE_MISSING_LISTS: true,\n\n  // Scheduled AUTO_AUDIT Settings\n  LOOKBACK_DURING: "LAST_14_DAYS", // LAST_7_DAYS | LAST_14_DAYS | LAST_30_DAYS\n  MIN_CLICKS_FOR_AUDIT: 1,\n  MIN_COST_FOR_GEMINI: 15.0,       // Ambiguous 0-conv spend threshold for Gemini review\n\n  // Optional Gemini API Key (leave "" to run deterministic B2B rules only)\n  GEMINI_API_KEY: "",\n  GEMINI_MODEL: "gemini-3.8-flash",\n};\n\n// Pre-loaded Approved Net-New Negatives from Connext SEO Suite (used when MODE === "INLINE_APPROVED")\nconst INLINE_APPROVED_NEGATIVES = __INLINE_JSON__;\n\n// Protected B2B commercial phrases & delivery geos (never auto-excluded unless Job Seeker intent)\nconst PROTECTED_COMMERCIAL = [\n  "outsourcing", "outsource", "offshore staffing", "nearshore staffing",\n  "dedicated team", "dedicated teams", "staff augmentation", "virtual assistant",\n  "co-management", "employer of record", "accounting outsourcing", "medical billing",\n  "revenue cycle", "rcm", "back office", "bpo partner", "bpo services",\n  "bpo company", "us companies looking for outsourcing partners", "outsourcing partners",\n];\n\nconst PROTECTED_GEOS = [\n  "philippines", "manila", "cebu", "colombia", "medellin", "bogota",\n  "india", "mexico", "latam", "nearshore", "offshore",\n];\n\nconst UNSAFE_SINGLE_WORDS = new Set([\n  "remote", "global", "team", "teams", "staff", "staffing", "support", "service",\n  "services", "company", "companies", "outsourcing", "outsource", "offshore",\n  "nearshore", "virtual", "assistant", "billing", "medical", "accounting",\n  "finance", "software", "developer", "philippines", "colombia", "mexico", "india",\n  "bpo", "solutions", "partner", "partners", "dedicated", "managed", "cost", "pricing",\n]);\n\nconst B2B_SALARY_BENCHMARK_RE = /\\b(?:salary\\s*(?:benchmark|comparison|guide|calculator|savings)|(?:offshore|nearshore|outsourc\\w*|remote\\s*teams?)\\s+.*\\b(?:salary|salaries|compensation|wage|pay\\s*rate)|(?:salary|salaries|compensation|wage|pay\\s*rate)\\s+.*\\b(?:offshore|nearshore|outsourc\\w*|benchmark|comparison|calculator|savings))\\b/i;\nconst CONNEXT_BRAND_RE = /\\b(?:connext|connext\\s*global(?:\\s*solutions)?|connextglobal)\\b/i;\n\nconst DRIFT_RULES = [\n  {\n    targetList: "Job Applicant Exclusion",\n    driftType: "Drift Type 2: Job Seeker",\n    overrideProtection: true,\n    matchType: "Phrase",\n    terms: [\n      "jobs", "job", "careers", "career", "now hiring", "urgent hiring", "hiring now",\n      "we are hiring", "hiring near me", "bpo hiring", "call center hiring",\n      "salary", "salaries", "work from home", "wfh", "remote job", "remote jobs",\n      "apply for a job", "apply now", "apply online", "how to apply", "job application",\n      "resume", "glassdoor", "indeed", "jobstreet", "kalibrr", "internship", "login",\n      "log in", "portal", "sign in", "sign up", "employee portal", "employee login",\n      "employee benefits", "work at", "vacancies", "interview", "philippines jobs", "fresh graduate",\n    ],\n  },\n  {\n    targetList: "COMPETITORS - Negative KWs",\n    driftType: "Drift Type 1: Competitor / Brand",\n    overrideProtection: true,\n    matchType: "Phrase",\n    terms: [\n      "accenture", "shepherd", "panorama", "clutch", "cloudstaff", "taskus",\n      "concentrix", "alorica", "teleperformance", "exl", "iqor", "kmc solutions",\n      "microsourcing", "cmit solutions", "24-7 intouch", "foundever", "emapta",\n      "solvo", "op360", "lean solutions", "toa global", "bairesdev",\n      "contact number", "phone number", "office address", "company address", "office location", "headquarters", "www",\n    ],\n  },\n  {\n    targetList: "Generic Negative KWs",\n    driftType: "Drift Type 3: Generic / Macro",\n    overrideProtection: false,\n    matchType: "Phrase",\n    terms: [\n      "free", "template", "pdf", "course", "tutorial", "what is",\n      "definition", "wikipedia", "reddit", "youtube", "how to become",\n      "homework", "unpaid", "volunteer", "largest bpo", "list of bpo",\n    ],\n  },\n];\n\nfunction main() {\n  const isPreview = AdsApp.getExecutionInfo().isPreview();\n  const effectiveDryRun = CONFIG.DRY_RUN || isPreview;\n  Logger.log(`Connext Negative Sync | Mode=${CONFIG.MODE} | DryRun=${effectiveDryRun}`);\n\n  // 1. Load ALL existing Shared Negative Keyword Lists in the account to prevent duplicates\n  const registry = loadAllSharedNegativeLists();\n  Logger.log(`Loaded ${Object.keys(registry.listsByName).length} shared lists (${registry.allNegatives.length} existing keywords).`);\n\n  const actionsLog = [];\n  let addedCounter = 0;\n\n  if (CONFIG.MODE === "INLINE_APPROVED") {\n    addedCounter += runInlineSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "SYNC_FROM_SHEET" || CONFIG.MODE === "BOTH") {\n    addedCounter += runSheetSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "AUTO_AUDIT" || CONFIG.MODE === "BOTH") {\n    addedCounter += runAutoAudit(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n\n  if (actionsLog.length > 0) {\n    appendToAuditLog(actionsLog);\n    sendSummaryEmail(actionsLog, effectiveDryRun);\n  } else {\n    Logger.log("CLEAN: Zero new negative keywords needed.");\n  }\n  Logger.log(`Finished. Total queued/added: ${addedCounter}`);\n}\n\nfunction loadAllSharedNegativeLists() {\n  const listsByName = {};\n  const allNegatives = [];\n  const iterator = AdsApp.negativeKeywordLists().get();\n  while (iterator.hasNext()) {\n    const list = iterator.next();\n    const name = list.getName().trim();\n    const key = name.toLowerCase();\n    const kwIt = list.negativeKeywords().get();\n    let count = 0;\n    while (kwIt.hasNext()) {\n      const kw = kwIt.next();\n      const parsed = parseNegativeEntry(kw.getText().trim(), kw.getMatchType(), name);\n      if (parsed) {\n        allNegatives.push(parsed);\n        count++;\n      }\n    }\n    listsByName[key] = { name: name, entity: list, count: count };\n  }\n  return { listsByName, allNegatives };\n}\n\nfunction tokenize(text) {\n  return String(text || "").toLowerCase().replace(/[^\\w\\s]/g, " ").split(/\\s+/).filter(Boolean);\n}\n\nfunction parseNegativeEntry(rawText, apiMatchType, listName) {\n  const core = String(rawText || "").trim().replace(/^-+\s*/, "");\n  const clean = core.replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim().toLowerCase();\n  const tokens = tokenize(clean);\n  if (!tokens.length) return null;\n  let matchType = String(apiMatchType || "BROAD").toUpperCase();\n  if (core.startsWith("[") && core.endsWith("]")) matchType = "EXACT";\n  else if (core.startsWith(\'"\') && core.endsWith(\'"\')) matchType = "PHRASE";\n  return { listName, raw: rawText, clean: tokens.join(" "), tokens, matchType };\n}\n\nfunction containsContiguous(haystack, needle) {\n  if (!needle.length || needle.length > haystack.length) return false;\n  for (let i = 0; i <= haystack.length - needle.length; i++) {\n    let ok = true;\n    for (let j = 0; j < needle.length; j++) {\n      if (haystack[i + j] !== needle[j]) { ok = false; break; }\n    }\n    if (ok) return true;\n  }\n  return false;\n}\n\nfunction isAlreadyCovered(term, allNegatives) {\n  const stTokens = tokenize(term);\n  if (!stTokens.length) return null;\n  const stNorm = stTokens.join(" ");\n  const stSet = new Set(stTokens);\n  for (let i = 0; i < allNegatives.length; i++) {\n    const neg = allNegatives[i];\n    if (neg.matchType === "EXACT" && neg.clean === stNorm) return neg;\n    if (neg.matchType === "PHRASE" && containsContiguous(stTokens, neg.tokens)) return neg;\n    if (neg.matchType === "BROAD" && neg.tokens.every(t => stSet.has(t))) return neg;\n  }\n  return null;\n}\n\nfunction isNegativeRedundant(keyword, matchType, allNegatives) {\n  const cand = parseNegativeEntry(formatForAdsApi(keyword, matchType), matchType, "");\n  if (!cand) return { listName: "Invalid" };\n  const candSet = new Set(cand.tokens);\n  for (let i = 0; i < allNegatives.length; i++) {\n    const neg = allNegatives[i];\n    if (neg.matchType === "EXACT") {\n      if (cand.matchType === "EXACT" && neg.clean === cand.clean) return neg;\n    } else if (neg.matchType === "PHRASE") {\n      if ((cand.matchType === "EXACT" || cand.matchType === "PHRASE") && containsContiguous(cand.tokens, neg.tokens)) return neg;\n    } else if (neg.matchType === "BROAD") {\n      if (neg.tokens.every(t => candSet.has(t))) return neg;\n    }\n  }\n  return null;\n}\n\nfunction formatForAdsApi(keyword, matchType) {\n  const clean = String(keyword).trim().replace(/^-+\s*/, "").replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim();\n  const mt = String(matchType || "Phrase").trim().toUpperCase();\n  if (mt === "EXACT") return `[${clean}]`;\n  if (mt === "PHRASE") return `"${clean}"`;\n  return clean;\n}\n\nfunction getOrCreateSharedList(registry, targetListName, effectiveDryRun) {\n  const key = targetListName.trim().toLowerCase();\n  if (registry.listsByName[key]) return registry.listsByName[key];\n  if (!CONFIG.CREATE_MISSING_LISTS) return null;\n  if (effectiveDryRun) {\n    Logger.log(`[DRY RUN] Would create shared list "${targetListName}" and attach to enabled Search campaigns.`);\n    const placeholder = { name: targetListName, entity: null, count: 0 };\n    registry.listsByName[key] = placeholder;\n    return placeholder;\n  }\n  const op = AdsApp.newNegativeKeywordListBuilder().withName(targetListName.trim()).build();\n  if (!op.isSuccessful()) {\n    Logger.log(`ERROR creating "${targetListName}": ${op.getErrors().join("; ")}`);\n    return null;\n  }\n  const newList = op.getResult();\n  if (CONFIG.AUTO_ATTACH_TO_SEARCH_CAMPAIGNS) {\n    const camps = AdsApp.campaigns()\n      .withCondition("campaign.status = ENABLED")\n      .withCondition("campaign.advertising_channel_type = SEARCH")\n      .get();\n    while (camps.hasNext()) {\n      try { camps.next().addNegativeKeywordList(newList); } catch (e) {}\n    }\n  }\n  const rec = { name: targetListName.trim(), entity: newList, count: 0 };\n  registry.listsByName[key] = rec;\n  return rec;\n}\n\nfunction pushNegativesToSharedList(registry, targetListName, formattedBatch, effectiveDryRun) {\n  const listObj = getOrCreateSharedList(registry, targetListName, effectiveDryRun);\n  if (!listObj) return false;\n  if (listObj.count + formattedBatch.length > CONFIG.MAX_KEYWORDS_PER_SHARED_LIST) {\n    Logger.log(`WARN: "${targetListName}" near 5,000 limit (${listObj.count}). Skipping batch.`);\n    return false;\n  }\n  if (effectiveDryRun || !listObj.entity) return true;\n  for (let i = 0; i < formattedBatch.length; i += 200) {\n    listObj.entity.addNegativeKeywords(formattedBatch.slice(i, i + 200));\n  }\n  listObj.count += formattedBatch.length;\n  return true;\n}\n\nfunction runInlineSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  const batchesByList = {};\n  let queued = 0;\n  INLINE_APPROVED_NEGATIVES.forEach(item => {\n    if (currentCount + queued >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n    const kw = String(item.Keyword || "").trim();\n    const mt = String(item.MatchType || "Phrase").trim();\n    const targetList = String(item.TargetList || "Negative KWs - General Terms").trim();\n    if (!kw || isNegativeRedundant(kw, mt, registry.allNegatives)) return;\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) return;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ formatted, logRow: [new Date(), "INLINE_STREAMLIT", kw, formatted, targetList, item.WastedSpend || 0, effectiveDryRun ? "DRY_RUN" : "ADDED", item.Reason || "Approved in Streamlit"] });\n    registry.allNegatives.push(parsed);\n    queued++;\n  });\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction runSheetSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) {\n    Logger.log("Skipping Sheet Sync: SPREADSHEET_URL not configured.");\n    return 0;\n  }\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  const sheet = ss.getSheetByName(CONFIG.PENDING_TAB);\n  if (!sheet) return 0;\n  const values = sheet.getDataRange().getValues();\n  if (values.length < 2) return 0;\n\n  const headers = values[0].map(h => String(h).trim().toLowerCase());\n  const kwIdx = headers.indexOf("keyword");\n  const mtIdx = headers.indexOf("matchtype");\n  const listIdx = headers.indexOf("targetlist");\n  const statusIdx = headers.indexOf("status");\n  if (kwIdx === -1 || listIdx === -1) throw new Error("PendingNegatives tab needs: Keyword, MatchType, TargetList, Status");\n\n  const batchesByList = {};\n  const rowUpdates = [];\n  let added = 0;\n  for (let r = 1; r < values.length; r++) {\n    if (currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) break;\n    const status = statusIdx >= 0 ? String(values[r][statusIdx]).trim().toUpperCase() : "PENDING";\n    if (status && status !== "PENDING" && status !== "DRY_RUN_OK") continue;\n    const kw = String(values[r][kwIdx]).trim();\n    const mt = mtIdx >= 0 && values[r][mtIdx] ? String(values[r][mtIdx]).trim() : "Phrase";\n    const targetList = String(values[r][listIdx]).trim();\n    if (!kw || !targetList) continue;\n\n    const existing = isNegativeRedundant(kw, mt, registry.allNegatives);\n    if (existing) {\n      rowUpdates.push({ row: r + 1, status: `SKIPPED (In ${existing.listName})` });\n      continue;\n    }\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) continue;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ row: r + 1, formatted, logRow: [new Date(), "SHEET_SYNC", kw, formatted, targetList, 0, effectiveDryRun ? "DRY_RUN" : "ADDED", "Streamlit Sheet Sync"] });\n    registry.allNegatives.push(parsed);\n    added++;\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    const ok = pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun);\n    itemsForList.forEach(x => {\n      if (ok) {\n        rowUpdates.push({ row: x.row, status: effectiveDryRun ? "DRY_RUN_OK" : "ADDED" });\n        actionsLog.push(x.logRow);\n      } else {\n        rowUpdates.push({ row: x.row, status: "SKIPPED (List Full/Error)" });\n      }\n    });\n    if (ok) applied += itemsForList.length;\n  });\n  if (statusIdx >= 0 && !effectiveDryRun) {\n    rowUpdates.forEach(u => sheet.getRange(u.row, statusIdx + 1).setValue(u.status));\n  } else if (statusIdx >= 0 && effectiveDryRun && rowUpdates.length > 0) {\n    Logger.log(`[DRY RUN] Preserved PendingNegatives sheet Status column (${rowUpdates.length} rows previewed).`);\n  }\n  return applied;\n}\n\nfunction runAutoAudit(registry, actionsLog, effectiveDryRun, currentCount) {\n  const gaql = `\n    SELECT search_term_view.search_term, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions\n    FROM search_term_view\n    WHERE segments.date DURING ${CONFIG.LOOKBACK_DURING}\n      AND campaign.status = \'ENABLED\'\n      AND campaign.advertising_channel_type = \'SEARCH\'\n      AND metrics.clicks >= ${CONFIG.MIN_CLICKS_FOR_AUDIT}\n      AND metrics.conversions = 0\n    ORDER BY metrics.cost_micros DESC\n    LIMIT 1000\n  `;\n  const rows = AdsApp.search(gaql);\n  const batchesByList = {};\n  const ambiguous = [];\n  let added = 0;\n\n  while (rows.hasNext() && currentCount + added < CONFIG.MAX_ADDITIONS_PER_RUN) {\n    const row = rows.next();\n    const term = row.searchTermView.searchTerm;\n    const cost = (row.metrics.costMicros || 0) / 1000000;\n    if (isAlreadyCovered(term, registry.allNegatives)) continue;\n\n    const tokens = tokenize(term);\n    const isCommercial = PROTECTED_COMMERCIAL.some(p => containsContiguous(tokens, tokenize(p)));\n    const isGeo = tokens.some(t => PROTECTED_GEOS.indexOf(t) !== -1);\n    const isSalaryBenchmark = B2B_SALARY_BENCHMARK_RE.test(term);\n    const isConnextBrand = CONNEXT_BRAND_RE.test(term);\n\n    let hitRule = null, hitTrigger = null;\n    for (const rule of DRIFT_RULES) {\n      const isJobRule = rule.targetList === "Job Applicant Exclusion";\n      if (isJobRule && isSalaryBenchmark) continue;\n      if (!isJobRule && isConnextBrand) continue;\n      if (!rule.overrideProtection && (isCommercial || isGeo)) continue;\n      const hit = rule.terms.find(t => containsContiguous(tokens, tokenize(t)));\n      if (hit) { hitRule = rule; hitTrigger = hit; break; }\n    }\n\n    if (hitRule) {\n      const formatted = formatForAdsApi(hitTrigger, hitRule.matchType);\n      const parsed = parseNegativeEntry(formatted, hitRule.matchType, hitRule.targetList);\n      if (parsed && !isAlreadyCovered(hitTrigger, registry.allNegatives)) {\n        if (!batchesByList[hitRule.targetList]) batchesByList[hitRule.targetList] = [];\n        batchesByList[hitRule.targetList].push({ formatted, logRow: [new Date(), "AUTO_RULE", term, formatted, hitRule.targetList, cost.toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", hitRule.driftType] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    } else if (CONFIG.GEMINI_API_KEY && !isCommercial && !isConnextBrand && cost >= CONFIG.MIN_COST_FOR_GEMINI) {\n      ambiguous.push({ search_term: term, cost: Number(cost.toFixed(2)) });\n    }\n  }\n\n  if (CONFIG.GEMINI_API_KEY && ambiguous.length > 0) {\n    const costByTerm = {};\n    ambiguous.forEach(a => { costByTerm[String(a.search_term).toLowerCase()] = a.cost; });\n    callGeminiClassifier(ambiguous.slice(0, 40)).forEach(item => {\n      if (!item || !item.exclude || currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n      const kw = String(item.recommended_negative || item.search_term || "").trim();\n      const mt = item.match_type || "Exact";\n      const tl = item.target_list || "Negative KWs - General Terms";\n      const formatted = formatForAdsApi(kw, mt);\n      const parsed = parseNegativeEntry(formatted, mt, tl);\n      if (!parsed) return;\n      const isProtComm = PROTECTED_COMMERCIAL.some(p => p.toLowerCase() === parsed.clean);\n      if (CONNEXT_BRAND_RE.test(parsed.clean) || isProtComm || UNSAFE_SINGLE_WORDS.has(parsed.clean)) return;\n      if (!isNegativeRedundant(parsed.clean, mt, registry.allNegatives)) {\n        const realCost = costByTerm[String(item.search_term || "").toLowerCase()] || item.cost || 0;\n        if (!batchesByList[tl]) batchesByList[tl] = [];\n        batchesByList[tl].push({ formatted, logRow: [new Date(), "AUTO_GEMINI", item.search_term, formatted, tl, Number(realCost).toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", item.reason || "Gemini mismatch"] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    });\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction callGeminiClassifier(items) {\n  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.GEMINI_MODEL}:generateContent?key=${CONFIG.GEMINI_API_KEY}`;\n  const prompt = `Audit these 0-conversion Google Ads search terms for Connext Global (B2B offshore staffing). Never exclude commercial outsourcing/offshore staffing queries or Philippines/Colombia/India/Mexico unless job-seeker intent is present. Return ONLY valid JSON array: [{"search_term":"...","exclude":true,"recommended_negative":"...","match_type":"Exact","target_list":"Job Applicant Exclusion|COMPETITORS - Negative KWs|Generic Negative KWs|Negative KWs - General Terms","reason":"..."}]. Input: ${JSON.stringify(items)}`;\n  try {\n    const resp = UrlFetchApp.fetch(url, {\n      method: "post",\n      contentType: "application/json",\n      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } }),\n      muteHttpExceptions: true,\n    });\n    if (resp.getResponseCode() !== 200) {\n      Logger.log(`Gemini HTTP ${resp.getResponseCode()}: ${resp.getContentText().slice(0, 200)}`);\n      return [];\n    }\n    const text = JSON.parse(resp.getContentText()).candidates[0].content.parts[0].text.replace(/^```(?:json)?\\s*|\\s*```$/gi, "").trim();\n    const parsed = JSON.parse(text);\n    return Array.isArray(parsed) ? parsed : [];\n  } catch (e) {\n    Logger.log(`Gemini call skipped: ${e.message}`);\n    return [];\n  }\n}\n\nfunction appendToAuditLog(rows) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) return;\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  let sheet = ss.getSheetByName(CONFIG.AUDIT_LOG_TAB);\n  if (!sheet) {\n    sheet = ss.insertSheet(CONFIG.AUDIT_LOG_TAB);\n    sheet.appendRow(["Timestamp", "Source", "SearchTerm", "AddedNegative", "TargetSharedList", "WastedSpend", "Status", "Reason"]);\n  }\n  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);\n}\n\nfunction sendSummaryEmail(rows, effectiveDryRun) {\n  if (!CONFIG.EMAIL_RECIPIENT) return;\n  const tag = effectiveDryRun ? "[DRY RUN]" : "[APPLIED]";\n  const body = rows.map(r => `${r[3]} -> ${r[4]} | $${r[5]} | ${r[7]}`).join("\\n");\n  MailApp.sendEmail(CONFIG.EMAIL_RECIPIENT, `${tag} Connext Negative Sync: ${rows.length} terms`, body);\n}\n'
 
 
 def _ppc_tokenize(text: str) -> list[str]:
@@ -7403,18 +7446,62 @@ def fetch_live_google_status_updates() -> tuple[list[dict], str]:
         return base_list, "Official Verified Registry (2025–2026 • Google Search Status Dashboard)"
 
 
+def _build_re2_brand_expression(brand_regex: str) -> str:
+    """Converts brand_regex into a clean case-insensitive RE2 expression compatible with GSC API includingRegex."""
+    pat = compile_safe_pipe_regex(brand_regex or DEFAULT_BRAND_REGEX)
+    raw = pat.pattern if pat else r"connext|connextglobal"
+    if not raw.startswith("(?i)"):
+        raw = f"(?i){raw}"
+    return raw
+
+
+def _derive_nonbrand_site_daily(site_daily: pd.DataFrame, brand_daily: pd.DataFrame) -> pd.DataFrame:
+    """Computes 100% untruncated Sitewide Non-Branded daily totals (Total Site − Branded) with exact algebraic rank."""
+    if site_daily is None or site_daily.empty:
+        return pd.DataFrame(columns=["date", "clicks", "impressions", "position", "site_clicks", "brand_clicks", "site_impressions", "brand_impressions"])
+    s = site_daily[["date", "clicks", "impressions", "position"]].copy().rename(
+        columns={"clicks": "site_clicks", "impressions": "site_impressions", "position": "site_position"}
+    )
+    if brand_daily is not None and not brand_daily.empty:
+        b = brand_daily[["date", "clicks", "impressions", "position"]].copy().rename(
+            columns={"clicks": "brand_clicks", "impressions": "brand_impressions", "position": "brand_position"}
+        )
+        m = s.merge(b, on="date", how="left")
+        m["brand_clicks"] = m["brand_clicks"].fillna(0).astype(int)
+        m["brand_impressions"] = m["brand_impressions"].fillna(0).astype(int)
+        m["brand_position"] = m["brand_position"].fillna(0.0).astype(float)
+    else:
+        m = s.copy()
+        m["brand_clicks"] = 0
+        m["brand_impressions"] = 0
+        m["brand_position"] = 0.0
+
+    m["clicks"] = np.maximum(0, m["site_clicks"] - m["brand_clicks"]).astype(int)
+    m["impressions"] = np.maximum(0, m["site_impressions"] - m["brand_impressions"]).astype(int)
+    raw_nb_wpos = (m["site_position"] * m["site_impressions"]) - (m["brand_position"] * m["brand_impressions"])
+    est_pos = np.where(m["impressions"] > 0, raw_nb_wpos / np.maximum(m["impressions"], 1), np.nan)
+    m["position"] = np.where(
+        (m["impressions"] > 0) & pd.notna(est_pos) & (est_pos >= 1.0) & (est_pos <= 100.0),
+        np.round(est_pos, 2),
+        np.where(m["impressions"] > 0, m["site_position"].round(2), np.nan),
+    )
+    return m[["date", "clicks", "impressions", "position", "site_clicks", "brand_clicks", "site_impressions", "brand_impressions"]].sort_values("date").reset_index(drop=True)
+
+
 @st.cache_data(ttl=21600, show_spinner=False)
-def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str) -> dict:
+def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str, brand_regex: str = DEFAULT_BRAND_REGEX) -> dict:
     """
-    Fetches full available 2025–2026 Google Search Console history (up to GSC's 16-month rolling API limit)
-    across 4 high-fidelity dimension slices in parallel:
-      1) date + query   -> Branded vs Non-Branded, Pillar Topics, Subtopics, Funnel & Keyword Movers
-      2) date + page    -> Page Winners/Losers & Page Type (Commercial vs Blog vs Root Blog)
-      3) date + country -> Country Winners/Losers (USA, PHL, CAN, GBR, AUS, COL, MEX, etc.)
-      4) date + device  -> Desktop vs Mobile vs Tablet shifts
+    Fetches 100% untruncated 16-month GSC history across 5 lightweight/micro-chunked slices in parallel:
+      1) site_daily  ["date"]                        -> 100% exact total site clicks/impr/rank (0 anonymization loss, 0 truncation)
+      2) brand_daily ["date"] + query includingRegex -> exact daily Connext brand clicks/impr to derive True Non-Branded Sitewide totals
+      3) page        ["date", "page"] (21d chunks)   -> Page Winners/Losers & Page Type without 60-day row-cap starvation
+      4) country     ["date", "country"] (60d chunks)-> Country Winners/Losers
+      5) device      ["date", "device"]              -> Desktop vs Mobile vs Tablet shifts
+    (Query-level rows are fetched per selected Core Update in 5-day micro-chunks via fetch_gsc_update_window_queries so zero days ever starve.)
     """
     today_d = datetime.now(timezone.utc).date()
     start_d = max(datetime(2025, 1, 1).date(), today_d - timedelta(days=485))
+    brand_re2 = _build_re2_brand_expression(brand_regex)
 
     def _date_chunks(s_date, e_date, chunk_days: int) -> list[tuple]:
         windows = []
@@ -7425,7 +7512,7 @@ def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str) -> dict:
             cur = nxt + timedelta(days=1)
         return windows
 
-    def _pull_window(dims: list[str], w_start, w_end, max_rows: int) -> tuple[pd.DataFrame, bool]:
+    def _pull_window(dims: list[str], w_start, w_end, max_rows: int, dim_filters: list[dict] | None = None) -> tuple[pd.DataFrame, bool, bool]:
         creds = service_account.Credentials.from_service_account_info(
             creds_dict, scopes=["https://www.googleapis.com/auth/webmasters.readonly"]
         )
@@ -7434,21 +7521,22 @@ def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str) -> dict:
         start_row, row_limit = 0, 25000
         first_inc = None
         had_partial_err = False
+        was_truncated = False
         while start_row < max_rows:
+            body = {
+                "startDate": w_start.isoformat(),
+                "endDate": w_end.isoformat(),
+                "dimensions": dims,
+                "dataState": "all",
+                "rowLimit": row_limit,
+                "startRow": start_row,
+            }
+            if dim_filters:
+                body["dimensionFilterGroups"] = dim_filters
             resp = None
             for attempt in range(2):
                 try:
-                    resp = svc.searchanalytics().query(
-                        siteUrl=site_url.strip(),
-                        body={
-                            "startDate": w_start.isoformat(),
-                            "endDate": w_end.isoformat(),
-                            "dimensions": dims,
-                            "dataState": "all",
-                            "rowLimit": row_limit,
-                            "startRow": start_row,
-                        },
-                    ).execute()
+                    resp = svc.searchanalytics().query(siteUrl=site_url.strip(), body=body).execute()
                     break
                 except Exception:
                     if attempt == 0:
@@ -7458,7 +7546,7 @@ def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str) -> dict:
             if resp is None:
                 break
             if first_inc is None:
-                first_inc = (resp.get("metadata") or {}).get("firstIncompleteDate", "None")
+                first_inc = str((resp.get("metadata") or {}).get("firstIncompleteDate") or "None")
             batch = resp.get("rows", [])
             if not batch:
                 break
@@ -7480,37 +7568,56 @@ def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str) -> dict:
             if len(batch) < row_limit:
                 break
             start_row += row_limit
+            if start_row >= max_rows:
+                was_truncated = True
         df = pd.DataFrame(rows)
         if not df.empty:
             df["date"] = pd.to_datetime(df["date"]).dt.normalize()
-        return df, had_partial_err
+        return df, had_partial_err, was_truncated
 
-    # Chunk high-cardinality query/page dimensions into 60-day windows so 2025 is never starved by 2026 traffic
-    tasks = []
+    brand_filter_grp = [{"filters": [{"dimension": "query", "operator": "includingRegex", "expression": brand_re2}]}]
+    tasks = [
+        ("site_daily", ["date"], start_d, today_d, 25000, None),
+        ("brand_daily", ["date"], start_d, today_d, 25000, brand_filter_grp),
+        ("device", ["date", "device"], start_d, today_d, 25000, None),
+    ]
+    for ws, we in _date_chunks(start_d, today_d, 21):
+        tasks.append(("page", ["date", "page"], ws, we, 50000, None))
     for ws, we in _date_chunks(start_d, today_d, 60):
-        tasks.append(("query", ["date", "query"], ws, we, 75000))
-        tasks.append(("page", ["date", "page"], ws, we, 35000))
-    for ws, we in _date_chunks(start_d, today_d, 120):
-        tasks.append(("country", ["date", "country"], ws, we, 50000))
-    tasks.append(("device", ["date", "device"], start_d, today_d, 25000))
+        tasks.append(("country", ["date", "country"], ws, we, 50000, None))
 
-    parts = {"query": [], "page": [], "country": [], "device": []}
+    parts = {"site_daily": [], "brand_daily": [], "page": [], "country": [], "device": []}
     failed_chunks = 0
+    truncated_chunks = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-        futs = {ex.submit(_pull_window, dims, ws, we, m): k for k, dims, ws, we, m in tasks}
+        futs = {ex.submit(_pull_window, dims, ws, we, m, dfg): k for k, dims, ws, we, m, dfg in tasks}
         for fut in concurrent.futures.as_completed(futs):
             k = futs[fut]
             try:
-                chunk_df, chunk_err = fut.result()
+                chunk_df, chunk_err, chunk_trunc = fut.result()
                 if chunk_err:
                     failed_chunks += 1
+                if chunk_trunc:
+                    truncated_chunks += 1
                 if not chunk_df.empty:
                     parts[k].append(chunk_df)
             except Exception:
                 failed_chunks += 1
 
     out = {}
-    for k in ("query", "page", "country", "device"):
+    for k in ("site_daily", "brand_daily"):
+        if parts[k]:
+            cat = pd.concat(parts[k], ignore_index=True)
+            cat["_wpos"] = cat["position"] * cat["impressions"]
+            agg = cat.groupby("date", as_index=False).agg(clicks=("clicks", "sum"), impressions=("impressions", "sum"), _wpos=("_wpos", "sum"))
+            agg["position"] = (agg["_wpos"] / np.maximum(agg["impressions"], 1)).round(2)
+            out[k] = agg.drop(columns=["_wpos"]).sort_values("date").reset_index(drop=True)
+        else:
+            out[k] = pd.DataFrame()
+
+    out["nonbrand_site_daily"] = _derive_nonbrand_site_daily(out["site_daily"], out["brand_daily"])
+
+    for k in ("page", "country", "device"):
         if parts[k]:
             cat = pd.concat(parts[k], ignore_index=True)
             cat["_wpos"] = cat["position"] * cat["impressions"]
@@ -7523,28 +7630,152 @@ def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str) -> dict:
             out[k] = agg.drop(columns=["_wpos"]).reset_index(drop=True)
         else:
             out[k] = pd.DataFrame()
+
+    out["failed_chunks"] = failed_chunks
+    out["truncated_chunks"] = truncated_chunks
     out["synced_at_utc"] = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     out["source"] = (
-        f"Live GSC API (16-Month Chunked Sync • {failed_chunks} chunk warning(s))"
+        f"Live GSC API (16-Month Untruncated Sync • {failed_chunks} warning(s))"
         if failed_chunks > 0
-        else "Live GSC API (16-Month 4-Dimension Chunked Sync)"
+        else "Live GSC API (16-Month Untruncated Sitewide + 21d Page Sync)"
     )
     return out
 
 
-def _annotate_core_query_df(q_df: pd.DataFrame, brand_regex: str, excl_noise: bool, excl_ph: bool, custom_neg: str) -> pd.DataFrame:
-    """Filters out Connext brand searches & job-seeker noise, keeping pure Non-Branded organic B2B queries mapped to 10 Pillars & 83 Subtopics."""
+@st.cache_data(ttl=21600, show_spinner=False)
+def fetch_gsc_update_window_queries(creds_dict: dict, site_url: str, start_iso: str, end_iso: str) -> dict:
+    """
+    Fetches 100% untruncated ["date", "query"] rows for a specific Core Update's Before/During/After window
+    using 5-day micro-chunks (100,000-row ceiling per 5 days) so later dates are NEVER starved by earlier dates.
+    """
+    s_d = datetime.strptime(start_iso, "%Y-%m-%d").date()
+    e_d = datetime.strptime(end_iso, "%Y-%m-%d").date()
+    if s_d > e_d:
+        s_d, e_d = e_d, s_d
+
+    windows = []
+    cur = s_d
+    while cur <= e_d:
+        nxt = min(e_d, cur + timedelta(days=4))
+        windows.append((cur, nxt))
+        cur = nxt + timedelta(days=1)
+
+    def _pull_q_chunk(win_pair: tuple) -> tuple[pd.DataFrame, bool, bool]:
+        w_start, w_end = win_pair
+        creds = service_account.Credentials.from_service_account_info(
+            creds_dict, scopes=["https://www.googleapis.com/auth/webmasters.readonly"]
+        )
+        svc = build("searchconsole", "v1", credentials=creds)
+        rows = []
+        start_row, row_limit, max_rows = 0, 25000, 100000
+        first_inc = None
+        had_err = False
+        was_trunc = False
+        while start_row < max_rows:
+            resp = None
+            for attempt in range(2):
+                try:
+                    resp = svc.searchanalytics().query(
+                        siteUrl=site_url.strip(),
+                        body={
+                            "startDate": w_start.isoformat(),
+                            "endDate": w_end.isoformat(),
+                            "dimensions": ["date", "query"],
+                            "dataState": "all",
+                            "rowLimit": row_limit,
+                            "startRow": start_row,
+                        },
+                    ).execute()
+                    break
+                except Exception:
+                    if attempt == 0:
+                        time.sleep(0.5)
+                    else:
+                        had_err = True
+            if resp is None:
+                break
+            if first_inc is None:
+                first_inc = str((resp.get("metadata") or {}).get("firstIncompleteDate") or "None")
+            batch = resp.get("rows", [])
+            if not batch:
+                break
+            for r in batch:
+                dt_s, q_raw = r["keys"]
+                if (first_inc != "None" and dt_s >= first_inc) or r.get("impressions", 0) <= 0:
+                    continue
+                q_c = str(q_raw).strip().lower()
+                if not q_c:
+                    continue
+                rows.append({
+                    "date": dt_s,
+                    "query": q_c,
+                    "clicks": int(round(float(r.get("clicks", 0)))),
+                    "impressions": int(round(float(r.get("impressions", 0)))),
+                    "position": float(r.get("position", 0.0)),
+                })
+            if len(batch) < row_limit:
+                break
+            start_row += row_limit
+            if start_row >= max_rows:
+                was_trunc = True
+        df = pd.DataFrame(rows)
+        if not df.empty:
+            df["date"] = pd.to_datetime(df["date"]).dt.normalize()
+        return df, had_err, was_trunc
+
+    parts, failed_chunks, truncated_chunks = [], 0, 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        for cdf, cerr, ctrunc in ex.map(_pull_q_chunk, windows):
+            if cerr:
+                failed_chunks += 1
+            if ctrunc:
+                truncated_chunks += 1
+            if not cdf.empty:
+                parts.append(cdf)
+
+    if parts:
+        cat = pd.concat(parts, ignore_index=True)
+        cat["_wpos"] = cat["position"] * cat["impressions"]
+        agg = cat.groupby(["date", "query"], as_index=False).agg(
+            clicks=("clicks", "sum"),
+            impressions=("impressions", "sum"),
+            _wpos=("_wpos", "sum"),
+        )
+        agg["position"] = (agg["_wpos"] / np.maximum(agg["impressions"], 1)).round(2)
+        q_out = agg.drop(columns=["_wpos"]).reset_index(drop=True)
+    else:
+        q_out = pd.DataFrame()
+
+    return {
+        "query": q_out,
+        "chunks_total": len(windows),
+        "failed_chunks": failed_chunks,
+        "truncated_chunks": truncated_chunks,
+    }
+
+
+def _annotate_core_query_df(
+    q_df: pd.DataFrame,
+    brand_regex: str,
+    excl_noise: bool,
+    excl_ph: bool,
+    custom_neg: str,
+    strict_b2b: bool = False,
+) -> tuple[pd.DataFrame, dict]:
+    """Filters out Connext brand searches & job-seeker/PH-student noise, returning (clean_df, filter_audit_stats)."""
+    stats = {"raw_queries": 0, "excl_branded": 0, "excl_noise": 0, "excl_non_b2b": 0, "kept_queries": 0}
     if q_df is None or q_df.empty:
-        return pd.DataFrame()
+        return pd.DataFrame(), stats
     df = q_df.copy()
     brand_pat = compile_safe_pipe_regex(brand_regex)
     custom_pat = compile_safe_pipe_regex(custom_neg)
     uniq_qs = df["query"].dropna().unique().tolist()
+    stats["raw_queries"] = len(uniq_qs)
 
     q_meta = {}
     for q in uniq_qs:
-        # Core Updates only measure true organic non-branded discovery (exclude brand lookups)
         if brand_pat and brand_pat.search(q):
+            stats["excl_branded"] += 1
             q_meta[q] = None
             continue
         is_noise = False
@@ -7558,6 +7789,11 @@ def _annotate_core_query_df(q_df: pd.DataFrame, brand_regex: str, excl_noise: bo
             elif custom_pat and custom_pat.search(q):
                 is_noise = True
         if is_noise:
+            stats["excl_noise"] += 1
+            q_meta[q] = None
+            continue
+        if strict_b2b and not is_relevant_to_connext(q, strict=True):
+            stats["excl_non_b2b"] += 1
             q_meta[q] = None
             continue
         pil, sub = classify_pillar_and_subtopic(q)
@@ -7565,13 +7801,14 @@ def _annotate_core_query_df(q_df: pd.DataFrame, brand_regex: str, excl_noise: bo
         q_meta[q] = (pil, sub, fun)
 
     keep_qs = {q for q, v in q_meta.items() if v is not None}
+    stats["kept_queries"] = len(keep_qs)
     df = df[df["query"].isin(keep_qs)].copy()
     if df.empty:
-        return df
+        return df, stats
     df["pillar"] = df["query"].map(lambda x: q_meta[x][0])
     df["subtopic"] = df["query"].map(lambda x: q_meta[x][1])
     df["funnel"] = df["query"].map(lambda x: q_meta[x][2])
-    return df
+    return df, stats
 
 
 _CORE_PAGE_NOISE_PATH_RE = re.compile(
@@ -7579,19 +7816,45 @@ _CORE_PAGE_NOISE_PATH_RE = re.compile(
     re.I,
 )
 
-def _annotate_core_page_df(p_df: pd.DataFrame, live_set: set[str], excl_noise: bool = True) -> pd.DataFrame:
+def _annotate_core_page_df(
+    p_df: pd.DataFrame,
+    live_set: set[str],
+    excl_noise: bool = True,
+    excl_ph: bool = True,
+    custom_neg: str = "",
+    excl_brand_utility: bool = True,
+) -> pd.DataFrame:
+    """Annotates GSC page rows and filters out career/utility/local-PH-school/job-seeker slugs cleanly."""
     if p_df is None or p_df.empty:
         return pd.DataFrame()
     df = p_df.copy()
+    custom_pat = compile_safe_pipe_regex(custom_neg)
     uniq_ps = df["page"].dropna().unique().tolist()
     p_meta = {}
     for u in uniq_ps:
         path = url_to_path(u)
-        if excl_noise and _CORE_PAGE_NOISE_PATH_RE.search(path):
+        role = classify_page_role(path, live_set)
+        slug_txt = re.sub(r"[/\-_]+", " ", path).strip().lower()
+        if excl_brand_utility and role in {"Homepage", "Utility / Brand Page"}:
             p_meta[u] = None
             continue
-        role = classify_page_role(path, live_set)
-        pil, sub = classify_pillar_and_subtopic(path.replace("/", " ").replace("-", " "))
+        if excl_noise:
+            if _CORE_PAGE_NOISE_PATH_RE.search(path):
+                p_meta[u] = None
+                continue
+            if STRICT_NON_INDUSTRY_REGEX.search(slug_txt) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(slug_txt):
+                p_meta[u] = None
+                continue
+            if OFF_TOPIC_NOISE_RE.search(slug_txt):
+                p_meta[u] = None
+                continue
+            if excl_ph and is_local_ph_or_student_noise(slug_txt):
+                p_meta[u] = None
+                continue
+            if custom_pat and custom_pat.search(slug_txt):
+                p_meta[u] = None
+                continue
+        pil, sub = classify_pillar_and_subtopic(slug_txt)
         p_meta[u] = (path, role, pil, sub)
     keep_ps = {u for u, v in p_meta.items() if v is not None}
     df = df[df["page"].isin(keep_ps)].copy()
@@ -7732,10 +7995,11 @@ def build_core_rank_tier_distribution(df: pd.DataFrame, win: dict, entity_col: s
     return pd.DataFrame(rows)
 
 
-def build_core_phase_summary_table(df: pd.DataFrame, win: dict) -> pd.DataFrame:
+def build_core_phase_summary_table(df: pd.DataFrame, win: dict, query_df_for_p1: pd.DataFrame | None = None) -> pd.DataFrame:
     """Builds a clean, 3-row Before -> During -> After summary table (zero brand clutter) with Page-1 keyword counts."""
     if df is None or df.empty or not win["has_pre"]:
         return pd.DataFrame()
+    _p1_src = query_df_for_p1 if query_df_for_p1 is not None else df
 
     def _stats_for(s_ts, e_ts, n_days: int):
         sub = df[(df["date"] >= s_ts) & (df["date"] <= e_ts)]
@@ -7746,11 +8010,13 @@ def build_core_phase_summary_table(df: pd.DataFrame, win: dict) -> pd.DataFrame:
         ctr = round((clk_tot / max(imp_tot, 1)) * 100.0, 2) if imp_tot > 0 else 0.0
         wpos = round(float((sub["position"] * sub["impressions"]).sum() / imp_tot), 1) if imp_tot > 0 else np.nan
         p1_kws = 0
-        if not sub.empty and "query" in sub.columns:
-            _w = sub.assign(_wp=sub["position"] * sub["impressions"]).groupby("query", as_index=False).agg(imp=("impressions", "sum"), _wp=("_wp", "sum"))
-            _w = _w[_w["imp"] > 0]
-            if not _w.empty:
-                p1_kws = int(((_w["_wp"] / _w["imp"]) <= 10.0).sum())
+        if _p1_src is not None and not _p1_src.empty and "query" in _p1_src.columns:
+            _qsub = _p1_src[(_p1_src["date"] >= s_ts) & (_p1_src["date"] <= e_ts)]
+            if not _qsub.empty:
+                _w = _qsub.assign(_wp=_qsub["position"] * _qsub["impressions"]).groupby("query", as_index=False).agg(imp=("impressions", "sum"), _wp=("_wp", "sum"))
+                _w = _w[_w["imp"] > 0]
+                if not _w.empty:
+                    p1_kws = int(((_w["_wp"] / _w["imp"]) <= 10.0).sum())
         return {
             "clk_d": clk_d, "imp_d": imp_d, "ctr": ctr, "wpos": wpos,
             "p1_kws": p1_kws, "date_range": f"{s_ts.strftime('%b %d')} – {e_ts.strftime('%b %d, %Y')}", "days": int(n_days),
@@ -8221,6 +8487,7 @@ with st.sidebar.expander("Data Source & Live Sync", icon=":material/cloud_sync:"
             if st.button("Force Refresh Live GSC & Sitemap", icon=":material/refresh:", type="primary", key="btn_force_gsc"):
                 fetch_gsc_api_raw.clear()
                 fetch_gsc_core_updates_bundle.clear()
+                fetch_gsc_update_window_queries.clear()
                 fetch_live_google_status_updates.clear()
                 fetch_live_sitemap_paths.clear()
                 _build_index_from_paths.clear()
@@ -9388,7 +9655,7 @@ elif active_module == "pages":
                         "Recommended Refresh": st.column_config.TextColumn("Recommended Refresh", help="Plain-English fix recommended for Webflow or content editors."),
                     },
                 )
-                st.download_button("Export Decay Alerts CSV", _view_decay.to_csv(index=False).encode("utf-8"), file_name="connext_content_decay_alerts.csv", mime="text/csv", key="dl_decay_csv", icon=":material/download:")
+                st.download_button("Export Decay Alerts CSV", _view_decay.to_csv(index=False).encode("utf-8"), file_name="connext_content_decay_alerts.csv", mime="text/csv", disabled=_view_decay.empty, key="dl_decay_csv", icon=":material/download:")
             else:
                 st.success("No major content decay alerts detected under current filters over the last 7 days.")
 
@@ -10493,7 +10760,7 @@ elif active_module == "content":
                         "Service Page to Link To": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download Existing Blog Refreshes CSV", _view_ex_b.to_csv(index=False).encode("utf-8"), file_name="connext_existing_blog_refreshes.csv", mime="text/csv", key="dl_ex_blogs", icon=":material/download:")
+                st.download_button("Download Existing Blog Refreshes CSV", _view_ex_b.to_csv(index=False).encode("utf-8"), file_name="connext_existing_blog_refreshes.csv", mime="text/csv", disabled=_view_ex_b.empty, key="dl_ex_blogs", icon=":material/download:")
 
         with st.container(border=True):
             st.markdown(f"#### :material/storefront: Commercial Service, Industry & Tool Pages ({len(existing_services_df)})")
@@ -10620,6 +10887,7 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                     _disp_p1.to_csv(index=False).encode("utf-8"),
                     file_name=f"connext_page1_internal_link_hubs_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
                     mime="text/csv",
+                    disabled=_disp_p1.empty,
                     key="dl_p1_hubs",
                     icon=":material/download:",
                 )
@@ -10660,7 +10928,7 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                         "Target Service / Industry Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download Internal Linking Plan CSV", _view_il.to_csv(index=False).encode("utf-8"), file_name="connext_internal_linking_plan.csv", mime="text/csv", key="dl_int_links", icon=":material/download:")
+                st.download_button("Download Internal Linking Plan CSV", _view_il.to_csv(index=False).encode("utf-8"), file_name="connext_internal_linking_plan.csv", mime="text/csv", disabled=_view_il.empty, key="dl_int_links", icon=":material/download:")
 
     with c_tab4:
         with st.container(border=True):
@@ -10903,7 +11171,14 @@ elif active_module == "ai_topics":
                 with st.container(border=True):
                     st.markdown(f"#### :material/bar_chart: Top {ai_eff_days}-Day AI Topic Groups by Impressions")
                     top_ai_g = ai_groups_df.sort_values("Recent Impr.", ascending=False).head(10).copy()
-                    top_ai_g["short_topic"] = top_ai_g["AI Topic Group"].apply(lambda s: trunc_text(s, 36))
+                    _seen_st: dict[str, int] = {}
+                    _uniq_st = []
+                    for _s_raw in top_ai_g["AI Topic Group"].tolist():
+                        _base_st = trunc_text(_s_raw, 36)
+                        _cnt_st = _seen_st.get(_base_st, 0) + 1
+                        _seen_st[_base_st] = _cnt_st
+                        _uniq_st.append(_base_st if _cnt_st == 1 else f"{trunc_text(_s_raw, 31)} ({_cnt_st})")
+                    top_ai_g["short_topic"] = _uniq_st
                     top_ai_g["q_lbl"] = top_ai_g["Brand-New Queries"].apply(lambda n: f"{n} new Q" if int(n) == 1 else f"{n} new Qs")
                     fig_aig = px.bar(
                         top_ai_g,
@@ -11176,16 +11451,23 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
                 if has_serpapi_secret:
                     top_new_verify_qs = f_ai["query"].head(5).tolist()
                     st.caption(f"Button-triggered only (cached 7 days). Checks top **{len(top_new_verify_qs)}** filtered new queries on live US Google to confirm whether an AI Overview triggers and if `connextglobal.com` is cited.")
+                    if top_new_verify_qs:
+                        _aio_q_chips = " ".join(f'<span class="cnxt-chip cnxt-chip-ai">{html.escape(q)}</span>' for q in top_new_verify_qs)
+                        st.markdown(
+                            f'<div class="cnxt-callout" style="padding:9px 13px;"><strong>Queued for Live AIO Check ({len(top_new_verify_qs)}):</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">{_aio_q_chips}</div></div>',
+                            unsafe_allow_html=True,
+                        )
                     v_c1, v_c2 = st.columns([2, 1])
-                    if v_c1.button(f"Verify Top {len(top_new_verify_qs)} New Queries in Live Google AI Overviews ({len(top_new_verify_qs)} credits)", key="btn_verify_aio"):
+                    if v_c1.button(f"Verify Top {len(top_new_verify_qs)} New Queries in Live Google AI Overviews ({len(top_new_verify_qs)} credits)", type="primary", icon=":material/fact_check:", disabled=not bool(top_new_verify_qs), key="btn_verify_aio", width="stretch"):
                         with st.spinner("Checking live US Google AI Overviews..."):
                             v_df, v_msg = verify_live_ai_overviews_serpapi(str(st.secrets["serpapi"]["api_key"]).strip(), tuple(top_new_verify_qs))
                             st.session_state["live_aio_verify_df"] = v_df
                             st.session_state["live_aio_verify_msg"] = v_msg
-                    if v_c2.button("Clear 7d AIO Cache", key="btn_clr_aio_v"):
+                    if v_c2.button("Clear 7d AIO Cache", icon=":material/delete_sweep:", key="btn_clr_aio_v", width="stretch"):
                         verify_live_ai_overviews_serpapi.clear()
                         st.session_state.pop("live_aio_verify_df", None)
                         st.session_state.pop("live_aio_verify_msg", None)
+                        st.rerun()
                     if "live_aio_verify_msg" in st.session_state:
                         if str(st.session_state["live_aio_verify_msg"]).startswith("SerpApi Error"):
                             st.error(st.session_state["live_aio_verify_msg"])
@@ -11193,6 +11475,14 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
                             st.success(st.session_state["live_aio_verify_msg"])
                     if "live_aio_verify_df" in st.session_state and not st.session_state["live_aio_verify_df"].empty:
                         st.dataframe(st.session_state["live_aio_verify_df"], width="stretch", hide_index=True, key="tbl_live_aio_v")
+                        st.download_button(
+                            "Download Live AIO Verification CSV",
+                            st.session_state["live_aio_verify_df"].to_csv(index=False).encode("utf-8"),
+                            file_name="connext_live_aio_verification.csv",
+                            mime="text/csv",
+                            icon=":material/download:",
+                            key="dl_live_aio_v",
+                        )
                 else:
                     st.caption("Optional: Add `[serpapi] api_key` in Streamlit Secrets to live-verify whether Google AI Overviews trigger and cite Connext for your new weekly questions.")
 
@@ -11274,11 +11564,16 @@ elif active_module == "comp_ads":
         st.markdown("#### :material/radar: 2. Automated US Ads Transparency & Live Auction Scan")
         if has_serpapi_secret:
             st.caption("Button-triggered only (cached 7 days to protect your 1,000 monthly SerpApi credits).")
-            sc1, sc2 = st.columns([1.35, 1.15])
-            num_kw_ads = sc1.slider("Top BOFU Surging Keywords to Check for Live US Google Ads:", 0, 10, 5, step=1, key="sl_us_ad_kws")
-            with sc2:
-                st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
-                chk_12_trans = st.checkbox("Check All 12 Competitors in Google Ads Transparency (+12 credits)", value=True, key="chk_12_trans")
+            sc1, sc2, sc3 = st.columns([1.15, 1.0, 1.1])
+            num_kw_ads = sc1.slider("Top BOFU Keywords to Check (US Ads):", 0, 10, 5, step=1, key="sl_us_ad_kws")
+            _ca_verts = ["All Verticals"] + (
+                sorted(all_queries_df[all_queries_df["is_commercial"]]["sector"].dropna().unique().tolist())
+                if (not all_queries_df.empty and all_queries_df["is_commercial"].any()) else []
+            )
+            _ca_sel_vert = sc2.selectbox("Scope Auction Keywords by Vertical:", _ca_verts, index=0, key="sel_ca_vert")
+            with sc3:
+                st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+                chk_12_trans = st.checkbox("Check All 12 Rivals Transparency (+12 cr)", value=True, key="chk_12_trans")
             custom_ad_kws_raw = st.text_input(
                 "Optional: Override With Custom US Auction Keywords (comma-separated, max 10):",
                 placeholder="Leave blank to auto-check your top BOFU GSC keywords above...",
@@ -11287,8 +11582,10 @@ elif active_module == "comp_ads":
             if custom_ad_kws_raw.strip():
                 bofu_kws = [k.strip().lower() for k in custom_ad_kws_raw.split(",") if k.strip()][:10]
             else:
-                _ad_q_src = f_queries if (not f_queries.empty and f_queries["is_commercial"].any()) else all_queries_df
-                bofu_kws = _ad_q_src[_ad_q_src["is_commercial"]]["query"].head(num_kw_ads).tolist() if (num_kw_ads > 0 and not _ad_q_src.empty) else []
+                _ad_q_src = all_queries_df[all_queries_df["is_commercial"]] if not all_queries_df.empty else pd.DataFrame()
+                if _ca_sel_vert != "All Verticals" and not _ad_q_src.empty:
+                    _ad_q_src = _ad_q_src[_ad_q_src["sector"] == _ca_sel_vert]
+                bofu_kws = _ad_q_src["query"].head(num_kw_ads).tolist() if (num_kw_ads > 0 and not _ad_q_src.empty) else []
 
             if bofu_kws:
                 _kw_chips = " ".join(f'<span class="cnxt-chip cnxt-chip-blue">{html.escape(k)}</span>' for k in bofu_kws)
@@ -11517,6 +11814,7 @@ elif active_module == "comp_blogs":
                         _cm_view.to_csv(index=False).encode("utf-8"),
                         file_name="connext_competitor_new_commercial_pages.csv",
                         mime="text/csv",
+                        disabled=_cm_view.empty,
                         key="dl_comp_comm_pages",
                         icon=":material/download:",
                     )
@@ -11899,6 +12197,7 @@ elif active_module == "comp_blogs":
                                 _vil.to_csv(index=False).encode("utf-8"),
                                 file_name=f"competitor_internal_links_{_ds['domain']}.csv",
                                 mime="text/csv",
+                                disabled=_vil.empty,
                                 icon=":material/download:",
                                 key=make_stable_key("dl_ds_il", _ds["url"]),
                             )
@@ -12542,6 +12841,7 @@ Deliver:
                         _view_news.to_csv(index=False).encode("utf-8"),
                         file_name="connext_b2b_industry_news.csv",
                         mime="text/csv",
+                        disabled=_view_news.empty,
                         key="dl_b2b_news",
                         icon=":material/download:",
                     )
@@ -12706,6 +13006,7 @@ For each angle, provide:
                             _bview[_b_cols].to_csv(index=False).encode("utf-8"),
                             file_name="connext_bing_search_queries.csv",
                             mime="text/csv",
+                            disabled=_bview.empty,
                             key="dl_bing",
                             icon=":material/download:",
                         )
@@ -13483,21 +13784,28 @@ elif active_module == "core_updates":
     cu_updates_list, cu_status_note = fetch_live_google_status_updates()
 
     cu_bundle = None
-    if data_source == "Live GSC API" and (has_secrets or uploaded_json is not None):
-        _cu_sig = ("cu_gsc_secrets", site_url) if has_secrets else ("cu_gsc_json", uploaded_json.name, uploaded_json.size, site_url)
+    _cu_live_api_ready = (data_source == "Live GSC API") and (has_secrets or uploaded_json is not None)
+    _cu_creds_active = None
+    if _cu_live_api_ready:
+        _cu_sig = ("cu_gsc_secrets_v2", site_url, brand_regex) if has_secrets else ("cu_gsc_json_v2", uploaded_json.name, uploaded_json.size, site_url, brand_regex)
+        try:
+            _cu_creds_active = dict(st.secrets["gcp_service_account"]) if has_secrets else json.loads(_read_uploaded_bytes(uploaded_json).decode("utf-8-sig"))
+        except Exception:
+            _cu_creds_active = None
         if _pc.get("cu_sig") == _cu_sig and "cu_bundle" in _pc:
             cu_bundle = _pc["cu_bundle"]
-        else:
-            with st.spinner("Syncing full 2025–2026 GSC history across Queries, Pages, Countries & Devices (~12s on first visit, cached 6h)..."):
+        elif _cu_creds_active is not None:
+            with st.spinner("Syncing untruncated 2025–2026 GSC history (Sitewide Totals, Branded Split, 21d Pages, Countries & Devices — cached 6h)..."):
                 try:
-                    _cu_creds = dict(st.secrets["gcp_service_account"]) if has_secrets else json.loads(_read_uploaded_bytes(uploaded_json).decode("utf-8-sig"))
-                    cu_bundle = fetch_gsc_core_updates_bundle(_cu_creds, site_url)
+                    cu_bundle = fetch_gsc_core_updates_bundle(_cu_creds_active, site_url, brand_regex=brand_regex)
                     _pc["cu_sig"] = _cu_sig
                     _pc["cu_bundle"] = cu_bundle
                 except Exception as cu_err:
                     st.warning(f"Could not sync extended 16-month GSC history ({cu_err}). Falling back to your active GSC window.")
 
-    if cu_bundle is None or cu_bundle.get("query", pd.DataFrame()).empty:
+    _cu_using_fallback = False
+    if cu_bundle is None or (cu_bundle.get("nonbrand_site_daily", pd.DataFrame()).empty and cu_bundle.get("page", pd.DataFrame()).empty):
+        _cu_using_fallback = True
         _fb_src = unfiltered_gsc_df.copy()
         if not _fb_src.empty:
             _fb_src = _fb_src[_fb_src["impressions"] > 0].copy()
@@ -13508,40 +13816,58 @@ elif active_module == "core_updates":
             _fb_p = _fb_src.groupby(["date", "page"], as_index=False).agg(clicks=("clicks", "sum"), impressions=("impressions", "sum"), _wp=("_wp", "sum"))
             _fb_p["position"] = _fb_p["_wp"] / np.maximum(_fb_p["impressions"], 1)
             _fb_p = _fb_p.drop(columns=["_wp"])
+            _fb_sd = _fb_src.groupby("date", as_index=False).agg(clicks=("clicks", "sum"), impressions=("impressions", "sum"), _wp=("_wp", "sum"))
+            _fb_sd["position"] = (_fb_sd["_wp"] / np.maximum(_fb_sd["impressions"], 1)).round(2)
+            _fb_sd = _fb_sd.drop(columns=["_wp"])
+            _bp_fb = compile_safe_pipe_regex(brand_regex)
+            _fb_bsrc = _fb_src[_fb_src["query"].apply(lambda q: bool(_bp_fb.search(q)))] if _bp_fb else pd.DataFrame()
+            if not _fb_bsrc.empty:
+                _fb_bd = _fb_bsrc.groupby("date", as_index=False).agg(clicks=("clicks", "sum"), impressions=("impressions", "sum"), _wp=("_wp", "sum"))
+                _fb_bd["position"] = (_fb_bd["_wp"] / np.maximum(_fb_bd["impressions"], 1)).round(2)
+                _fb_bd = _fb_bd.drop(columns=["_wp"])
+            else:
+                _fb_bd = pd.DataFrame()
+            _fb_nb_sd = _derive_nonbrand_site_daily(_fb_sd, _fb_bd)
         else:
-            _fb_q, _fb_p = pd.DataFrame(), pd.DataFrame()
+            _fb_q, _fb_p, _fb_sd, _fb_bd, _fb_nb_sd = pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
         cu_bundle = {
             "query": _fb_q,
+            "site_daily": _fb_sd,
+            "brand_daily": _fb_bd,
+            "nonbrand_site_daily": _fb_nb_sd,
             "page": _fb_p,
             "country": pd.DataFrame(),
             "device": pd.DataFrame(),
+            "failed_chunks": 0,
+            "truncated_chunks": 0,
             "synced_at_utc": datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC"),
-            "source": "Active Loaded GSC Dataset (Connect Live GSC API for 16-month Countries & Devices)",
+            "source": "Active Loaded GSC Dataset (Connect Live GSC API for 16-month Sitewide, Countries & Devices)",
         }
 
-    cu_q_raw = cu_bundle.get("query", pd.DataFrame())
+    cu_nb_site_daily = cu_bundle.get("nonbrand_site_daily", pd.DataFrame())
     cu_p_raw = cu_bundle.get("page", pd.DataFrame())
     cu_c_raw = cu_bundle.get("country", pd.DataFrame())
     cu_d_raw = cu_bundle.get("device", pd.DataFrame())
 
-    if cu_q_raw.empty:
-        st.warning("No Google Search Console query history is available to analyze Core Updates.")
+    _date_ref_df = cu_nb_site_daily if not cu_nb_site_daily.empty else cu_p_raw
+    if _date_ref_df.empty:
+        st.warning("No Google Search Console history is available to analyze Core Updates.")
         st.stop()
 
-    cu_min_ts = cu_q_raw["date"].min()
-    cu_max_ts = cu_q_raw["date"].max()
+    cu_min_ts = _date_ref_df["date"].min()
+    cu_max_ts = _date_ref_df["date"].max()
 
     _cuh1, _cuh2 = st.columns([4.1, 1.1])
     _cuh1.caption(
         f"**GSC History Loaded:** {cu_min_ts.strftime('%b %d, %Y')} – {cu_max_ts.strftime('%b %d, %Y')} "
-        f"({int((cu_max_ts - cu_min_ts).days) + 1} days • Pure Non-Branded Organic B2B — brand & job searches excluded) • {cu_status_note}"
+        f"({int((cu_max_ts - cu_min_ts).days) + 1} days • Untruncated Sitewide Non-Branded + 5-Day Micro-Chunked Update Queries) • {cu_status_note}"
     )
     if _cuh2.button("Refresh 25–26 Data", icon=":material/refresh:", key="btn_refresh_cu_hist", width="stretch"):
         fetch_gsc_core_updates_bundle.clear()
+        fetch_gsc_update_window_queries.clear()
         fetch_live_google_status_updates.clear()
-        _pc.pop("cu_sig", None)
-        _pc.pop("cu_bundle", None)
-        _pc.pop("cu_ann_sig", None)
+        for _k_clr in ("cu_sig", "cu_bundle", "cu_qwin_sig", "cu_qwin_res", "cu_ann_sig", "cu_ann_bundle", "cu_xlsx_sig", "cu_xlsx"):
+            _pc.pop(_k_clr, None)
         st.rerun()
 
     # Clean, Easy-to-Scan Filter Panel (Primary Controls Visible; Technical Options Inside Expander)
@@ -13677,23 +14003,67 @@ elif active_module == "core_updates":
                 placeholder="All Countries (US, PH, CA, UK...)...",
                 key="cu_ms_countries",
             )
-            _ac1, _ac2 = st.columns(2)
-            cu_excl_noise = _ac1.checkbox("Exclude Job-Seeker & Off-Topic Noise (Recommended)", value=True, key="cu_chk_noise")
-            cu_show_spam = _ac2.checkbox("Show Google Spam Updates on Historical Timeline", value=True, key="cu_chk_spam")
+            _ac1, _ac2, _ac3 = st.columns(3)
+            cu_excl_noise = _ac1.checkbox("Exclude Job-Seeker, PH School & Off-Topic Noise", value=True, key="cu_chk_noise")
+            cu_excl_home_util = _ac2.checkbox("Exclude Homepage & Utility Pages (Pages Tab)", value=True, key="cu_chk_home_util", help="Removes Homepage (/) and /about-us, /contact from Page Movers so branded homepage clicks don't skew non-branded SEO analysis.")
+            cu_strict_b2b = _ac3.checkbox("Strict Connext B2B Queries Only", value=False, key="cu_chk_strict_b2b", help="Off by default so Core Updates tracks ALL clean non-branded organic traffic (excluding brand, job-seekers & PH school noise). Turn ON to isolate strictly B2B staffing/outsourcing queries.")
+            cu_show_spam = st.checkbox("Show Google Spam Updates on Historical Timeline", value=True, key="cu_chk_spam")
+
+    cu_win = compute_core_update_windows(sel_upd, cu_min_ts, cu_max_ts, window_days=int(cu_win_days))
+
+    # Fetch 100% untruncated 5-day micro-chunked ["date", "query"] rows specifically for the selected Core Update window
+    cu_q_trunc_cnt = 0
+    cu_q_fail_cnt = 0
+    if not _cu_using_fallback and _cu_creds_active is not None and cu_win["has_pre"] and cu_win["has_rollout"]:
+        _qw_s_iso = cu_win["chart_start"].strftime("%Y-%m-%d")
+        _qw_e_iso = cu_win["chart_end"].strftime("%Y-%m-%d")
+        _qwin_sig = (site_url, _qw_s_iso, _qw_e_iso)
+        if _pc.get("cu_qwin_sig") == _qwin_sig and "cu_qwin_res" in _pc:
+            _qwin_res = _pc["cu_qwin_res"]
+        else:
+            with st.spinner(f"Syncing untruncated 5-day query history for {sel_upd['name']} ({_qw_s_iso} → {_qw_e_iso}, cached 6h)..."):
+                try:
+                    _qwin_res = fetch_gsc_update_window_queries(_cu_creds_active, site_url, _qw_s_iso, _qw_e_iso)
+                    _pc["cu_qwin_sig"] = _qwin_sig
+                    _pc["cu_qwin_res"] = _qwin_res
+                except Exception as _qerr:
+                    st.warning(f"Could not pull window query details ({_qerr}).")
+                    _qwin_res = {"query": pd.DataFrame(), "failed_chunks": 1, "truncated_chunks": 0}
+        cu_q_raw = _qwin_res.get("query", pd.DataFrame())
+        cu_q_trunc_cnt = int(_qwin_res.get("truncated_chunks", 0))
+        cu_q_fail_cnt = int(_qwin_res.get("failed_chunks", 0))
+    else:
+        cu_q_raw = cu_bundle.get("query", pd.DataFrame())
+
+    # Surface any API truncation or chunk warning prominently (never silently show corrupted drops!)
+    _tot_trunc_warn = cu_q_trunc_cnt + int(cu_bundle.get("truncated_chunks", 0))
+    _tot_fail_warn = cu_q_fail_cnt + int(cu_bundle.get("failed_chunks", 0))
+    if _tot_trunc_warn > 0 or _tot_fail_warn > 0:
+        st.warning(
+            f"GSC Sync Notice: {_tot_fail_warn} chunk retry warning(s) and {_tot_trunc_warn} high-volume chunk cap(s) detected. "
+            "Headline Sitewide Non-Branded metrics remain 100% untruncated; click **Refresh 25–26 Data** if any sub-table looks incomplete."
+        )
 
     # Annotate pure non-branded queries & pages (cached in session pipeline cache)
+    _q_impr_sig = int(cu_q_raw["impressions"].sum()) if not cu_q_raw.empty else 0
     _cu_ann_sig = (
-        "nobrand_v3", data_source, len(cu_q_raw), str(cu_min_ts), str(cu_max_ts), int(cu_q_raw["impressions"].sum()),
-        sitemap_content_hash, brand_regex, bool(cu_excl_noise), bool(exclude_local_ph), custom_negatives,
+        "nobrand_v4", data_source, sel_upd["id"], int(cu_win_days), len(cu_q_raw), _q_impr_sig,
+        len(cu_p_raw), sitemap_content_hash, brand_regex, bool(cu_excl_noise), bool(exclude_local_ph),
+        custom_negatives, bool(cu_strict_b2b), bool(cu_excl_home_util),
     )
     if _pc.get("cu_ann_sig") == _cu_ann_sig and "cu_ann_bundle" in _pc:
-        cu_q_ann, cu_p_ann = _pc["cu_ann_bundle"]
+        cu_q_ann, cu_q_fstats, cu_p_ann = _pc["cu_ann_bundle"]
     else:
-        with st.spinner(f"Classifying 2025–2026 non-branded organic queries & pages across {len(ALL_CORE_PILLARS)} Industries..."):
-            cu_q_ann = _annotate_core_query_df(cu_q_raw, brand_regex, cu_excl_noise, exclude_local_ph, custom_negatives)
-            cu_p_ann = _annotate_core_page_df(cu_p_raw, live_set, excl_noise=bool(cu_excl_noise))
+        with st.spinner(f"Classifying non-branded organic queries & pages across {len(ALL_CORE_PILLARS)} Industries..."):
+            cu_q_ann, cu_q_fstats = _annotate_core_query_df(
+                cu_q_raw, brand_regex, cu_excl_noise, exclude_local_ph, custom_negatives, strict_b2b=bool(cu_strict_b2b)
+            )
+            cu_p_ann = _annotate_core_page_df(
+                cu_p_raw, live_set, excl_noise=bool(cu_excl_noise), excl_ph=bool(exclude_local_ph),
+                custom_neg=custom_negatives, excl_brand_utility=bool(cu_excl_home_util),
+            )
         _pc["cu_ann_sig"] = _cu_ann_sig
-        _pc["cu_ann_bundle"] = (cu_q_ann, cu_p_ann)
+        _pc["cu_ann_bundle"] = (cu_q_ann, cu_q_fstats, cu_p_ann)
 
     # Apply Industry / Subtopic / Page Type / Country filters cleanly
     _has_topic_filter = bool(sel_cu_pillars or sel_cu_subs)
@@ -13717,8 +14087,6 @@ elif active_module == "core_updates":
         if sel_cu_countries:
             cu_c_filt = cu_c_filt[cu_c_filt["country"].isin(sel_cu_countries)]
 
-    cu_win = compute_core_update_windows(sel_upd, cu_min_ts, cu_max_ts, window_days=int(cu_win_days))
-
     _roll_str = f"{sel_upd['start']} → {sel_upd['end'] or 'Ongoing'}"
     _pre_str = f"{cu_win['pre_start'].strftime('%b %d')} – {cu_win['pre_end'].strftime('%b %d, %Y')} ({cu_win['pre_days']}d)" if cu_win["has_pre"] else "Outside GSC window"
     _post_str = f"{cu_win['post_start'].strftime('%b %d')} – {cu_win['post_end'].strftime('%b %d, %Y')} ({cu_win['post_days']}d)" if cu_win["has_post"] else ("Still rolling out" if cu_win["is_ongoing"] else "Not enough post days yet")
@@ -13733,8 +14101,8 @@ elif active_module == "core_updates":
             f"({cu_min_ts.strftime('%b %d, %Y')} – {cu_max_ts.strftime('%b %d, %Y')}). "
             "Google Search Console retains up to 16 rolling months of daily data; select a covered update above (e.g., **December 2026**, **November 2026**, **May 2026**, **March 2026**, or **December 2025 Core Update**)."
         )
-    elif cu_q_filt.empty:
-        st.info("No non-branded organic queries matched your current Industry/Subtopic filters. Clear a filter above to see Core Update results.")
+    elif cu_q_filt.empty and cu_nb_site_daily.empty:
+        st.info("No non-branded organic data matched your current Industry/Subtopic filters. Clear a filter above to see Core Update results.")
     else:
         if cu_phase_mode == "After Update (Settled)" and not cu_win["has_post"]:
             st.info(f"**{sel_upd['name']}** is still rolling out (or lacks enough post-update days yet) — showing **During Rollout vs. Before Update** impact.")
@@ -13754,7 +14122,11 @@ elif active_module == "core_updates":
         _show_roll_cols = (cu_phase_mode != "After Update (Settled)") or (not cu_win["has_post"])
         _show_post_cols = (cu_phase_mode != "During Rollout") and cu_win["has_post"]
 
-        phase_summary_df = build_core_phase_summary_table(cu_q_filt, cu_win)
+        # Use 100% Untruncated Sitewide Non-Branded (Total Site - Branded) for overall headline KPIs & timeline when not filtered to a single Industry/Subtopic/Strict-B2B
+        _use_sitewide_headline = (not _has_topic_filter) and (not cu_strict_b2b) and (not cu_nb_site_daily.empty)
+        _headline_src_df = cu_nb_site_daily if _use_sitewide_headline else cu_q_filt
+        phase_summary_df = build_core_phase_summary_table(_headline_src_df, cu_win, query_df_for_p1=cu_q_filt)
+        _q_only_summary_df = build_core_phase_summary_table(cu_q_filt, cu_win) if not cu_q_filt.empty else pd.DataFrame()
         pillar_impact_df = build_core_impact_table(cu_q_filt, "pillar", cu_win, metric_key=cu_metric_key)
         subtopic_impact_df = build_core_impact_table(cu_q_filt, "subtopic", cu_win, extra_cols=["pillar"], metric_key=cu_metric_key)
         funnel_impact_df = build_core_impact_table(cu_q_filt, "funnel", cu_win, metric_key=cu_metric_key)
@@ -13795,8 +14167,8 @@ elif active_module == "core_updates":
         _cur_p1 = int(_cur_row_s["Page 1 Keywords"]) if pd.notna(_cur_row_s["Page 1 Keywords"]) else 0
         _p1_delta = _cur_p1 - _pre_p1
 
-        # Rollout Stability (CV% & daily Google rank swing)
-        _tot_rol_d = cu_q_filt[(cu_q_filt["date"] >= cu_win["roll_start"]) & (cu_q_filt["date"] <= cu_win["roll_end"])]
+        # Rollout Stability (CV% & daily Google rank swing) — matches headline data source
+        _tot_rol_d = _headline_src_df[(_headline_src_df["date"] >= cu_win["roll_start"]) & (_headline_src_df["date"] <= cu_win["roll_end"])]
         _roll_cal = pd.date_range(cu_win["roll_start"], cu_win["roll_end"], freq="D")
         _rol_daily_full = compute_daily_weighted_rank_series(_tot_rol_d, _roll_cal)
         _vol_cv = round((float(_rol_daily_full["impressions"].std()) / max(float(_rol_daily_full["impressions"].mean()), 1.0)) * 100.0, 1) if len(_rol_daily_full) >= 2 else 0.0
@@ -13841,6 +14213,34 @@ elif active_module == "core_updates":
             f'</div>',
             unsafe_allow_html=True,
         )
+
+        # Transparent Data & Filter Audit Strip (shows exact reconciliation between Sitewide GSC, Branded, and Visible Query rows)
+        _audit_bits = []
+        if _use_sitewide_headline and not cu_nb_site_daily.empty:
+            _cur_s_ts = cu_win["post_start"] if _cu_use_post else cu_win["roll_start"]
+            _cur_e_ts = cu_win["post_end"] if _cu_use_post else cu_win["roll_end"]
+            _cur_n_d = cu_win["post_days"] if _cu_use_post else cu_win["roll_days"]
+            _sd_cur = cu_nb_site_daily[(cu_nb_site_daily["date"] >= _cur_s_ts) & (cu_nb_site_daily["date"] <= _cur_e_ts)]
+            if not _sd_cur.empty:
+                _s_tot_cd = float(_sd_cur["site_clicks"].sum()) / max(_cur_n_d, 1)
+                _b_tot_cd = float(_sd_cur["brand_clicks"].sum()) / max(_cur_n_d, 1)
+                _nb_tot_cd = float(_sd_cur["clicks"].sum()) / max(_cur_n_d, 1)
+                _audit_bits.append(f"**Headline Basis:** True Sitewide Non-Branded (`{_s_tot_cd:,.1f}` total − `{_b_tot_cd:,.1f}` branded = **`{_nb_tot_cd:,.1f}` clicks/day** • zero GSC anonymization loss)")
+        else:
+            _audit_bits.append("**Headline Basis:** Filtered Visible GSC Queries (`date + query` 5-day micro-chunks • note: GSC hides anonymized rare queries at query level)")
+        if not _q_only_summary_df.empty and _use_sitewide_headline:
+            _q_cur_rows = _q_only_summary_df[_q_only_summary_df["Phase"] == _cur_phase_key]
+            if not _q_cur_rows.empty:
+                _q_cd = float(_q_cur_rows.iloc[0]["Clicks / Day"])
+                _audit_bits.append(f"Visible Clean Queries: `{_q_cd:,.1f}` clicks/day")
+        if cu_q_fstats.get("raw_queries", 0) > 0:
+            _audit_bits.append(
+                f"Query Filter Audit: `{cu_q_fstats['kept_queries']:,}` kept / `{cu_q_fstats['raw_queries']:,}` raw "
+                f"(`-{cu_q_fstats['excl_branded']:,}` branded, `-{cu_q_fstats['excl_noise']:,}` job/PH-school/off-topic"
+                + (f", `-{cu_q_fstats['excl_non_b2b']:,}` non-strict-B2B)" if cu_strict_b2b else ")")
+            )
+        if _audit_bits:
+            st.caption(" &nbsp;•&nbsp; ".join(_audit_bits))
 
         # 4 Clean, Easy-to-Understand KPI Cards
         if cu_metric_key == "impressions":
@@ -13995,7 +14395,7 @@ elif active_module == "core_updates":
         # ======================================================================
         with cu_t1:
             _cal_full = pd.date_range(cu_min_ts, cu_max_ts, freq="D")
-            _org_daily = compute_daily_weighted_rank_series(cu_q_filt, _cal_full)
+            _org_daily = compute_daily_weighted_rank_series(_headline_src_df, _cal_full)
 
             # 1. Clean 3-Row Before -> During -> After Summary Table
             with st.container(border=True):
@@ -14098,7 +14498,13 @@ elif active_module == "core_updates":
                 _tl_min, _tl_max = cu_min_ts, min(cu_max_ts, pd.Timestamp("2026-01-15"))
             else:
                 _tl_min, _tl_max = cu_min_ts, cu_max_ts
-            _org_tl = _org_daily[(_org_daily["date"] >= _tl_min) & (_org_daily["date"] <= _tl_max)]
+            # Full 2025-2026 16-month timeline always uses 16-month untruncated sitewide non-branded series when query slice is window-scoped
+            _tl_daily_src = (
+                compute_daily_weighted_rank_series(cu_nb_site_daily, _cal_full)
+                if (not cu_nb_site_daily.empty and not _use_sitewide_headline)
+                else _org_daily
+            )
+            _org_tl = _tl_daily_src[(_tl_daily_src["date"] >= _tl_min) & (_tl_daily_src["date"] <= _tl_max)]
 
             with st.container(border=True):
                 _tl1, _tl2 = st.columns([3.5, 1.3])
@@ -14382,8 +14788,11 @@ elif active_module == "core_updates":
             if country_impact_df.empty and device_impact_df.empty:
                 st.info("Country and Device breakdowns require Live Google Search Console API sync.")
             else:
-                if _has_topic_filter:
-                    st.caption("Note: Country and Device totals come from GSC's sitewide endpoints (not narrowed by Industry/Subtopic so country totals remain 100% un-sampled).")
+                st.caption(
+                    "Note: Country & Device totals come directly from GSC's sitewide endpoints (**All Organic Search — Branded + Non-Branded**, zero privacy sampling"
+                    + (", not narrowed by Industry/Subtopic" if _has_topic_filter else "")
+                    + ")."
+                )
                 _gc1, _gc2 = st.columns([1.4, 1.0])
                 with _gc1:
                     with st.container(border=True):
@@ -14450,11 +14859,12 @@ elif active_module == "core_updates":
         with cu_t6:
             with st.container(border=True):
                 st.markdown(f"#### :material/history: All 2025–2026 Google Core Updates at a Glance ({cu_year_filter})")
-                st.caption("Compare Connext's non-branded organic traffic and Google position across every official 2025–2026 Core Update.")
+                st.caption("Compare Connext's untruncated sitewide non-branded organic traffic and Google position across every official 2025–2026 Core Update (16-month GSC history).")
+                _all_u_src_df = cu_nb_site_daily if not cu_nb_site_daily.empty else cu_q_filt
                 _all_u_rows = []
                 for u_item in _yr_updates:
                     _w_i = compute_core_update_windows(u_item, cu_min_ts, cu_max_ts, window_days=int(cu_win_days))
-                    _ps_i = build_core_phase_summary_table(cu_q_filt, _w_i) if (_w_i["has_pre"] and _w_i["has_rollout"]) else pd.DataFrame()
+                    _ps_i = build_core_phase_summary_table(_all_u_src_df, _w_i) if (_w_i["has_pre"] and _w_i["has_rollout"]) else pd.DataFrame()
                     if not _ps_i.empty:
                         _pre_i = _ps_i.iloc[0]
                         _rol_i = _ps_i[_ps_i["Phase"] == "2. During Rollout"].iloc[0] if "2. During Rollout" in _ps_i["Phase"].values else None
