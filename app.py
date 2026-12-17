@@ -1879,18 +1879,37 @@ def clean_numeric_series(series: pd.Series) -> pd.Series:
     return series.apply(_parse_kp_number).astype(float)
 
 
-def fmt_signed_pct(val: int | float) -> str:
+SYNTHETIC_BOT_PROMPT_RE = re.compile(
+    r"(?:\babout\s*me\s*:|\baudience\s*:|\bicp\s*description\s*:|\bpersona\s*:|\bquestion\s*:|\bprompt\s*:|series\s*a,\s*b)",
+    re.I,
+)
+
+
+def is_synthetic_bot_prompt(query: str) -> bool:
+    """Detects automated GEO/AEO persona-testing prompts (25+ words or 'about me:' headers) leaking into GSC."""
+    q = str(query or "").strip()
+    if not q:
+        return False
+    return len(q.split()) >= 25 or bool(SYNTHETIC_BOT_PROMPT_RE.search(q))
+
+
+def fmt_signed_pct(val) -> str:
+    if val is None or pd.isna(val):
+        return "New"
     iv = int(round(float(val)))
     return f"+{iv}%" if iv >= 0 else f"{iv}%"
 
 
 def format_peak_surge(row: pd.Series) -> str:
-    """Formats the positive surging metric for 'All Surging' with an explicit horizon label."""
+    """Formats the positive surging metric for 'All Surging' with an explicit horizon label (never invents % for 0 baseline)."""
     if bool(row["is_today"]):
-        return f"{fmt_signed_pct(row['growth_pct_3d'])} (3d)"
+        g = row["growth_pct_3d"]
+        return "New (3d)" if (g is None or pd.isna(g)) else f"{fmt_signed_pct(g)} (3d)"
     if bool(row["is_week"]):
-        return f"{fmt_signed_pct(row['growth_pct_week'])} (7d)"
-    return f"{fmt_signed_pct(row['month_growth_pct'])} (30d)"
+        g = row["growth_pct_week"]
+        return "New (7d)" if (g is None or pd.isna(g)) else f"{fmt_signed_pct(g)} (7d)"
+    g = row["month_growth_pct"]
+    return "New (30d)" if (g is None or pd.isna(g)) else f"{fmt_signed_pct(g)} (30d)"
 
 
 def trunc_text(text: str, max_len: int = 60) -> str:
@@ -3994,13 +4013,23 @@ def build_google_trends_scorecard(
         peak_sc = int(vals[peak_idx]) if len(vals) else 0
         peak_dt = pd.Timestamp(g.loc[peak_idx, "date"]).strftime("%b %d, %Y") if len(g) else "—"
 
+        mom_lbl = "+0%"
         if len(vals) >= 4:
             mid = len(vals) // 2
             first_half = float(np.mean(vals[:mid]))
             second_half = float(np.mean(vals[mid:]))
-            mom_pct = int(round(((second_half - first_half) / max(first_half, 1.0)) * 100)) if first_half > 0 else (100 if second_half > 0 else 0)
+            if first_half > 0:
+                mom_pct = int(round(((second_half - first_half) / first_half) * 100))
+                mom_lbl = fmt_signed_pct(mom_pct)
+            elif second_half > 0:
+                mom_pct = 999999
+                mom_lbl = "Breakout"
+            else:
+                mom_pct = 0
+                mom_lbl = "0%"
         else:
             mom_pct = 0
+            mom_lbl = "—"
 
         vert = classify_sector(str(kw))
         is_rival_brand = any(re.search(pat, str(kw), re.I) for _, _, pat in COMPETITORS_REGISTRY)
@@ -4040,7 +4069,7 @@ def build_google_trends_scorecard(
             "Peak": peak_sc,
             "Peak Date": peak_dt,
             "_mom_num": mom_pct,
-            "Momentum": fmt_signed_pct(mom_pct),
+            "Momentum": mom_lbl,
             "Connext GSC Impr.": gsc_impr_win,
             "Connext Google Rank": gsc_rank_lbl,
             "Connext Status": cov_lbl,
@@ -4183,9 +4212,14 @@ def fetch_free_bing_webmaster_queries(api_key: str, site_url: str, brand_regex: 
         pri_df = df[df["date"].isin(prior_dates)].groupby("query", as_index=False).agg(bing_impr_prior=("impressions", "sum"))
         agg = agg.merge(pri_df, on="query", how="left").fillna({"bing_impr_prior": 0})
         scale = len(recent_dates) / max(len(prior_dates), 1)
-        agg["growth_pct"] = (((agg["bing_impr_recent"] / np.maximum(agg["bing_impr_prior"] * scale, 1.0)) - 1.0) * 100).round(0).astype(int)
+        _b_pri_scaled = agg["bing_impr_prior"] * scale
+        agg["growth_pct"] = np.where(
+            _b_pri_scaled > 0,
+            (((agg["bing_impr_recent"] / np.maximum(_b_pri_scaled, 1e-6)) - 1.0) * 100.0).round(0),
+            np.nan,
+        )
     else:
-        agg["growth_pct"] = 0
+        agg["growth_pct"] = np.nan
     agg["vertical"] = agg["query"].apply(classify_sector)
     agg["funnel"] = agg["query"].apply(lambda q: classify_single_query_funnel(q)[0])
     agg["bing_rank_label"] = agg["bing_rank"].apply(human_rank_label)
@@ -4409,6 +4443,8 @@ def cluster_queries(
     active_end: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     non_brand = df[~df["is_branded"]].copy()
+    if not non_brand.empty:
+        non_brand = non_brand[~non_brand["query"].apply(is_synthetic_bot_prompt)].copy()
     if non_brand.empty:
         return non_brand
     non_brand["norm_page"] = non_brand["page"].apply(normalize_url)
@@ -4576,8 +4612,10 @@ def analyze_trends_and_decay(
         arr_today, arr_week, arr_prior14 = series.loc[today_dates].values, series.loc[week_dates].values, series.loc[prior_14_dates].values
         arr_m_rec, arr_m_base = series.loc[month_recent].values, series.loc[month_prior].values
 
-        m_today, m_week, m_prior = float(np.mean(arr_today)), float(np.mean(arr_week)), max(float(np.mean(arr_prior14)), 1.0)
-        m_mrec, m_mbase = float(np.mean(arr_m_rec)), max(float(np.mean(arr_m_base)), 1.0)
+        raw_m_prior = float(np.mean(arr_prior14))
+        raw_m_mbase = float(np.mean(arr_m_base))
+        m_today, m_week, m_prior = float(np.mean(arr_today)), float(np.mean(arr_week)), max(raw_m_prior, 1.0)
+        m_mrec, m_mbase = float(np.mean(arr_m_rec)), max(raw_m_mbase, 1.0)
 
         rec_grp = group[group["date"].isin(week_dates)]
         pri_grp = group[group["date"].isin(prior_14_dates)]
@@ -4738,9 +4776,9 @@ def analyze_trends_and_decay(
             "is_striking_distance": bool(4.0 <= avg_pos_now <= 15.0),
             "is_cannibalized": bool(sig_pages >= 2),
             "team_action": action,
-            "growth_pct_3d": round((lift_today - 1.0) * 100),
-            "growth_pct_week": round((lift_week - 1.0) * 100),
-            "month_growth_pct": round((lift_month - 1.0) * 100),
+            "growth_pct_3d": round(((m_today / raw_m_prior) - 1.0) * 100) if raw_m_prior > 0 else None,
+            "growth_pct_week": round(((m_week / raw_m_prior) - 1.0) * 100) if raw_m_prior > 0 else None,
+            "month_growth_pct": round(((m_mrec / raw_m_mbase) - 1.0) * 100) if raw_m_mbase > 0 else None,
             "impressions_7d": imp_7d, "clicks_7d": clicks_7d, "real_ctr_7d_%": real_ctr_7d,
             "impressions_30d": imp_30d, "clicks_30d": clicks_30d, "real_ctr_30d_%": real_ctr_30d,
             "sparkline_7d": [int(v) for v in arr_week],
@@ -4782,7 +4820,12 @@ def analyze_trends_and_decay(
     q_merged["imp_30d"] = q_merged["imp_30d"].astype(int)
     q_merged["real_ctr_30d_%"] = ((q_merged["clicks_30d"] / np.maximum(q_merged["imp_30d"], 1)) * 100).round(2)
     q_merged["daily_7d"] = (q_merged["imp_7d"] / max(len(week_dates), 1)).round(1)
-    q_merged["query_growth_pct"] = (((q_merged["daily_7d"] / np.maximum(q_merged["imp_base14"] / max(len(prior_14_dates), 1), 0.5)) - 1.0) * 100).round(0).astype(int)
+    _q_base_d = q_merged["imp_base14"] / max(len(prior_14_dates), 1)
+    q_merged["query_growth_pct"] = np.where(
+        _q_base_d > 0,
+        (((q_merged["daily_7d"] / np.maximum(_q_base_d, 1e-6)) - 1.0) * 100.0).round(0),
+        np.nan,
+    )
     q_merged["connext_org_pos"] = (q_merged["weighted_pos"] / np.maximum(q_merged["imp_7d"], 1)).round(1)
     q_merged["sector"] = q_merged.apply(lambda r: classify_sector(f"{r['query']} {r['top_page']}"), axis=1)
     q_merged["query_funnel"] = q_merged["query"].apply(lambda q: classify_single_query_funnel(q)[0])
@@ -4957,8 +5000,7 @@ def analyze_ai_overview_and_new_queries(
         return "Old / Recurring"
 
     merged["novelty"] = merged.apply(_novelty_label, axis=1)
-    _synth_re = re.compile(r"(?:\babout\s*me\s*:|\baudience\s*:|\bicp\s*description\s*:|\bpersona\s*:|\bquestion\s*:|\bprompt\s*:|series\s*a,\s*b)", re.I)
-    merged["is_synthetic_prompt"] = (merged["word_count"] >= 25) | merged["query"].str.contains(_synth_re, na=False)
+    merged["is_synthetic_prompt"] = merged["query"].apply(is_synthetic_bot_prompt)
     merged["is_brand_new"] = merged["prior_impr"] == 0
     merged["is_zero_click_aio"] = (merged["avg_pos"] > 0) & (merged["avg_pos"] <= 12.0) & (merged["recent_impr"] >= 10) & (merged["ctr_%"] < 2.0)
 
@@ -5519,6 +5561,8 @@ def build_page1_internal_link_hubs(
     if raw_b2b_df is None or raw_b2b_df.empty:
         return pd.DataFrame()
     df = raw_b2b_df if include_branded else raw_b2b_df[~raw_b2b_df["is_branded"]]
+    if not df.empty:
+        df = df[~df["query"].apply(is_synthetic_bot_prompt)]
     if df.empty:
         return pd.DataFrame()
 
@@ -5698,7 +5742,7 @@ def slice_gsc_by_date_range(
     prev_start = prev_end - pd.Timedelta(days=span_days - 1)
     cal_dates = pd.date_range(start_ts, end_ts, freq="D")
 
-    base = raw_b2b_df.copy()
+    base = raw_b2b_df[~raw_b2b_df["query"].apply(is_synthetic_bot_prompt)].copy()
     base["norm_page"] = base["page"].apply(normalize_url)
     base["path"] = base["norm_page"].apply(url_to_path)
 
@@ -5820,13 +5864,13 @@ def slice_gsc_by_date_range(
             q_df = q_df.merge(pq_m, on="query", how="left").fillna({"Prior Impr.": 0})
             q_df["Prior Impr."] = q_df["Prior Impr."].astype(int)
             q_df["Growth (%)"] = np.where(
-                q_df["Prior Impr."] == 0,
-                100,
-                (((q_df["Impressions"] - q_df["Prior Impr."]) / np.maximum(q_df["Prior Impr."], 1)) * 100).round(0).astype(int),
+                q_df["Prior Impr."] > 0,
+                (((q_df["Impressions"] - q_df["Prior Impr."]) / np.maximum(q_df["Prior Impr."], 1)) * 100.0).round(0),
+                np.nan,
             )
         else:
             q_df["Prior Impr."] = 0
-            q_df["Growth (%)"] = 0
+            q_df["Growth (%)"] = np.nan
         queries_df = q_df.drop(columns=["wpos"]).rename(columns={"query": "Query"}).sort_values(["Impressions", "Clicks"], ascending=False).reset_index(drop=True)
 
         # Funnel breakdown
@@ -5972,7 +6016,7 @@ def build_general_report_markdown(
         lines.append("## 5. Top High-Demand Non-Branded Queries")
         q_lim = 12 if "Detailed" in detail_level else 6
         for _, r in q_df.head(q_lim).iterrows():
-            g_tag = f", {fmt_signed_pct(r['Growth (%)'])} vs prior" if m["has_prior"] else ""
+            g_tag = (", New vs prior" if pd.isna(r["Growth (%)"]) else f", {fmt_signed_pct(r['Growth (%)'])} vs prior") if m["has_prior"] else ""
             lines.append(f"- **{r['Query']}** ({r['Vertical']} • {r['Funnel']}): {int(r['Impressions']):,} impr.{g_tag}, {int(r['Clicks']):,} clicks, Rank {r['Google Rank']}")
         lines.append("")
 
@@ -6041,7 +6085,7 @@ def build_date_filtered_content_strategy(
         ctr = round((tot_c / max(tot_i, 1)) * 100, 2)
         wpos = round(float((grp["Avg Rank"] * grp["Impressions"]).sum() / max(tot_i, 1)), 1)
         pri_i = int(grp["Prior Impr."].sum())
-        growth_pct = int(round(((tot_i - pri_i) / max(pri_i, 1)) * 100)) if (m["has_prior"] and pri_i > 0) else (100 if m["has_prior"] else 0)
+        growth_pct = int(round(((tot_i - pri_i) / max(pri_i, 1)) * 100)) if (m["has_prior"] and pri_i > 0) else None
         top_qs = grp["Query"].tolist()
         top_url = grp["Top Page"].iloc[0]
         top_role = classify_page_role(url_to_path(top_url), live_set) if top_url else "Not Ranking"
@@ -6486,7 +6530,13 @@ PPC_JOB_SEEKER_PHRASES = [
     "pay rate", "careers page",
 ]
 
-# Drift Type 1 -> COMPETITORS - Negative KWs (rival BPOs, staffing agencies, marketplaces & contact/system lookups)
+# Non-buyer local HR / directory / contact lookups (overrides Connext Brand protection -> Negative KWs - General Terms)
+PPC_NON_BUYER_CONTACT_LOOKUPS = [
+    "contact number", "phone number", "office address", "company address",
+    "office location", "headquarters", "customer service number", "hr email",
+]
+
+# Drift Type 1 -> COMPETITORS - Negative KWs (rival BPOs, staffing agencies & marketplaces)
 PPC_COMPETITOR_AND_BRAND_DRIFT = [
     "accenture", "shepherd", "panorama", "clutch", "cloudstaff", "taskus",
     "concentrix", "alorica", "teleperformance", "exl", "iqor", "kmc solutions",
@@ -6495,9 +6545,7 @@ PPC_COMPETITOR_AND_BRAND_DRIFT = [
     "hcl", "emapta", "solvo", "solvo global", "op360", "lean solutions", "toa global",
     "bairesdev", "outsourced ph", "joingenius", "hirewithnear", "bruntwork",
     "wing assistant", "belay", "time etc", "upwork", "fiverr", "toptal", "deel",
-    "remote.com", "gusto", "adp", "bpo seats", "contact number", "phone number",
-    "office address", "company address", "office location", "headquarters",
-    "customer service number", "hr email", "www",
+    "remote.com", "gusto", "adp", "bpo seats", "www",
 ]
 
 # Drift Type 3 -> Generic Negative KWs (macro BPO, academic, free/DIY informational drift)
@@ -6877,7 +6925,7 @@ def run_connext_ppc_search_term_audit(
         # 3. Drift Type 2: Job Applicant Intent (Overrides geo & brand protection - e.g. 'connext jobs' or 'philippines jobs')
         job_hit = _ppc_has_phrase(tokens, PPC_JOB_SEEKER_PHRASES)
         if job_hit and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(term):
-            rec_kw = job_hit if len(_ppc_tokenize(job_hit)) <= 2 else term.lower()
+            rec_kw = job_hit if len(_ppc_tokenize(job_hit)) <= 3 else term.lower()
             mt = "Phrase" if rec_kw == job_hit else "Exact"
             records.append({
                 "search_term": term,
@@ -6895,7 +6943,26 @@ def run_connext_ppc_search_term_audit(
             })
             continue
 
-        # 4. Protect clean Connext branded searches (non-job-seeker)
+        # 3b. Non-Buyer HR / Contact Number / Office Address Lookups (overrides Brand protection)
+        contact_hit = _ppc_has_phrase(tokens, PPC_NON_BUYER_CONTACT_LOOKUPS)
+        if contact_hit:
+            records.append({
+                "search_term": term,
+                "status": "Exclude (Net-New)",
+                "covered_by_list": "", "covered_by_kw": "",
+                "recommended_negative": contact_hit,
+                "match_type": "Phrase",
+                "target_list": "Negative KWs - General Terms",
+                "drift_type": "Drift Type 2: HR / Directory Lookup",
+                "sector": sector,
+                "reason": f"Non-buyer contact/directory signal '{contact_hit}'",
+                "campaigns": row.get("campaigns", ""),
+                "cost": cost, "clicks": clicks, "impressions": impr, "conversions": convs,
+                "approve": True,
+            })
+            continue
+
+        # 4. Protect clean Connext branded searches (non-job-seeker, non-directory)
         if brand_pat and brand_pat.search(term):
             records.append({
                 "search_term": term,
@@ -7615,6 +7682,16 @@ def fetch_gsc_core_updates_bundle(creds_dict: dict, site_url: str, brand_regex: 
         else:
             out[k] = pd.DataFrame()
 
+    # Safety fallback: if custom brand_regex returned 0 rows while site_daily succeeded, retry with guaranteed-RE2 '(?i)connext'
+    if not out["site_daily"].empty and out["brand_daily"].empty:
+        _fb_b_grp = [{"filters": [{"dimension": "query", "operator": "includingRegex", "expression": "(?i)connext"}]}]
+        _fb_bdf, _fb_berr, _ = _pull_window(["date"], start_d, today_d, 25000, _fb_b_grp)
+        if not _fb_bdf.empty:
+            _fb_bdf["_wpos"] = _fb_bdf["position"] * _fb_bdf["impressions"]
+            _fb_bagg = _fb_bdf.groupby("date", as_index=False).agg(clicks=("clicks", "sum"), impressions=("impressions", "sum"), _wpos=("_wpos", "sum"))
+            _fb_bagg["position"] = (_fb_bagg["_wpos"] / np.maximum(_fb_bagg["impressions"], 1)).round(2)
+            out["brand_daily"] = _fb_bagg.drop(columns=["_wpos"]).sort_values("date").reset_index(drop=True)
+    out["brand_split_verified"] = bool(not out["brand_daily"].empty)
     out["nonbrand_site_daily"] = _derive_nonbrand_site_daily(out["site_daily"], out["brand_daily"])
 
     for k in ("page", "country", "device"):
@@ -7780,7 +7857,9 @@ def _annotate_core_query_df(
             continue
         is_noise = False
         if excl_noise:
-            if STRICT_NON_INDUSTRY_REGEX.search(q) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(q):
+            if is_synthetic_bot_prompt(q):
+                is_noise = True
+            elif STRICT_NON_INDUSTRY_REGEX.search(q) and not B2B_SALARY_BENCHMARK_EXEMPT_RE.search(q):
                 is_noise = True
             elif OFF_TOPIC_NOISE_RE.search(q):
                 is_noise = True
@@ -7910,10 +7989,12 @@ def compute_core_update_windows(update_obj: dict, data_min_ts: pd.Timestamp, dat
     }
 
 
-def _classify_core_trajectory(roll_val: float | None, post_val: float | None, has_post: bool, metric_key: str = "clicks") -> str:
+def _classify_core_trajectory(roll_val: float | None, post_val: float | None, has_post: bool, metric_key: str = "clicks", base_val: float | None = None) -> str:
     """Classifies rollout -> post-update status in plain English for Clicks/Impressions (%) OR Google Rank (spots)."""
+    if base_val is not None and float(base_val) <= 0.0:
+        return "New (0 Baseline)"
     if roll_val is None or pd.isna(roll_val):
-        return "New / Low Baseline"
+        return "New (0 Baseline)"
     if metric_key == "rank":
         up_thr, down_thr, flat_band = 1.0, -1.0, 0.5
     else:
@@ -8040,7 +8121,7 @@ def build_core_phase_summary_table(df: pd.DataFrame, win: dict, query_df_for_p1:
     def _pct(now_v, old_v):
         if old_v > 0:
             return round(((now_v - old_v) / old_v) * 100.0, 1)
-        return 100.0 if now_v > 0 else 0.0
+        return np.nan if now_v > 0 else 0.0
 
     for phase_lbl, has_flag, s_ts, e_ts, n_days in [
         ("2. During Rollout", win["has_rollout"], win["roll_start"], win["roll_end"], win["roll_days"]),
@@ -8131,7 +8212,7 @@ def build_core_impact_table(
         return np.where(
             base_s > 0,
             (((now_s - base_s) / base_s) * 100.0).round(1),
-            np.where(now_s > 0, 100.0, 0.0),
+            np.where(now_s > 0, np.nan, 0.0),
         )
 
     merged["roll_clk_delta"] = (merged["roll_clk_d"] - merged["pre_clk_d"]).round(2)
@@ -8156,14 +8237,16 @@ def build_core_impact_table(
             (merged["pre_pos"] - merged["post_pos"]).round(1),
             np.nan,
         )
+        _tr_b = merged["pre_imp_d"] if metric_key == "rank" else (merged["pre_clk_d"] if metric_key == "clicks" else merged["pre_imp_d"])
         _tr_r = merged["roll_pos_shift"] if metric_key == "rank" else (merged["roll_clk_pct"] if metric_key == "clicks" else merged["roll_imp_pct"])
         _tr_p = merged["post_pos_shift"] if metric_key == "rank" else (merged["post_clk_pct"] if metric_key == "clicks" else merged["post_imp_pct"])
-        merged["trajectory"] = [_classify_core_trajectory(r_v, p_v, True, metric_key=metric_key) for r_v, p_v in zip(_tr_r, _tr_p)]
+        merged["trajectory"] = [_classify_core_trajectory(r_v, p_v, True, metric_key=metric_key, base_val=b_v) for b_v, r_v, p_v in zip(_tr_b, _tr_r, _tr_p)]
     else:
         for _nc in ("post_clk_d", "post_imp_d", "post_ctr", "post_pos", "post_clk_delta", "post_clk_pct", "post_imp_delta", "post_imp_pct", "post_ctr_delta", "post_pos_shift"):
             merged[_nc] = np.nan
+        _tr_b = merged["pre_imp_d"] if metric_key == "rank" else (merged["pre_clk_d"] if metric_key == "clicks" else merged["pre_imp_d"])
         _tr_r = merged["roll_pos_shift"] if metric_key == "rank" else (merged["roll_clk_pct"] if metric_key == "clicks" else merged["roll_imp_pct"])
-        merged["trajectory"] = [_classify_core_trajectory(r_v, None, False, metric_key=metric_key) for r_v in _tr_r]
+        merged["trajectory"] = [_classify_core_trajectory(r_v, None, False, metric_key=metric_key, base_val=b_v) for b_v, r_v in zip(_tr_b, _tr_r)]
 
     if extra_cols:
         meta_df = work.groupby(group_col, as_index=False)[extra_cols].first()
@@ -8203,7 +8286,7 @@ def build_core_updates_insights(
     pos_sh_col = f"{pfx}_pos_shift"
 
     def _fmt_delta_val(v, suffix: str = "%") -> str:
-        return f"{float(v):+.1f}{suffix}" if pd.notna(v) else "n/a"
+        return f"{float(v):+.1f}{suffix}" if pd.notna(v) else ("New" if suffix == "%" else "n/a")
 
     findings = []
     ctx = {"update": sel_upd["name"], "phase": phase_lbl, "metric": unit_lbl}
@@ -8321,7 +8404,9 @@ def build_core_updates_insights(
 
     # 4. Countries & Devices Impact
     if country_tbl is not None and not country_tbl.empty:
-        c_sig = country_tbl[country_tbl[abs_col].notna() & (country_tbl[base_col] >= (0.3 if metric_key == "clicks" else 10.0))]
+        c_sig = country_tbl[country_tbl[abs_col].notna() & (country_tbl[base_col] >= (1.0 if metric_key == "clicks" else 25.0))]
+        if len(c_sig) < 2:
+            c_sig = country_tbl[country_tbl[abs_col].notna() & (country_tbl[base_col] >= (0.3 if metric_key == "clicks" else 10.0))]
         if c_sig.empty:
             c_sig = country_tbl[country_tbl[abs_col].notna()]
         if not c_sig.empty:
@@ -9237,7 +9322,8 @@ if active_module == "overview":
                 if has_active_global_filter:
                     st.caption("Sitewide Connext Branded vs. Non-Branded curve for the active date period (unfiltered by Vertical/Action).")
                 bnb_grid = pd.MultiIndex.from_product([all_cal_dates, [True, False]], names=["date", "is_branded"])
-                bnb = raw_df.groupby(["date", "is_branded"])["impressions"].sum().reindex(bnb_grid, fill_value=0).reset_index()
+                _bnb_clean = raw_df[~raw_df["query"].apply(is_synthetic_bot_prompt)] if not raw_df.empty else raw_df
+                bnb = _bnb_clean.groupby(["date", "is_branded"])["impressions"].sum().reindex(bnb_grid, fill_value=0).reset_index()
                 nb_s = bnb[~bnb["is_branded"]].sort_values("date")
                 br_s = bnb[bnb["is_branded"]].sort_values("date")
                 fig_bnb = go.Figure()
@@ -13258,6 +13344,10 @@ elif active_module == "strategy_studio":
         _pc["st_slice_bundle"] = st_bundle
 
     _sm, _sk = st_bundle["meta"], st_bundle["kpis"]
+    st.caption(
+        f"Data Basis: Filtered visible B2B queries (`date + query + page`, synthetic bot & job-seeker noise excluded) for **{_sm['start_str']} – {_sm['end_str']}**. "
+        "Note: Google Search Console omits anonymized rare queries at query+page granularity—for untruncated sitewide daily totals, see **Google Core Updates**."
+    )
     _imp_pill = fmt_signed_pct(_sk["impr_delta_pct"]) if _sk["impr_delta_pct"] is not None else f"{_sm['span_days']}D WINDOW"
     _clk_pill = fmt_signed_pct(_sk["clicks_delta_pct"]) if _sk["clicks_delta_pct"] is not None else f"{_sk['ctr']:.2f}% CTR"
     render_kpi_strip([
@@ -13838,6 +13928,7 @@ elif active_module == "core_updates":
             "page": _fb_p,
             "country": pd.DataFrame(),
             "device": pd.DataFrame(),
+            "brand_split_verified": bool(not _fb_bd.empty),
             "failed_chunks": 0,
             "truncated_chunks": 0,
             "synced_at_utc": datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC"),
@@ -14123,7 +14214,8 @@ elif active_module == "core_updates":
         _show_post_cols = (cu_phase_mode != "During Rollout") and cu_win["has_post"]
 
         # Use 100% Untruncated Sitewide Non-Branded (Total Site - Branded) for overall headline KPIs & timeline when not filtered to a single Industry/Subtopic/Strict-B2B
-        _use_sitewide_headline = (not _has_topic_filter) and (not cu_strict_b2b) and (not cu_nb_site_daily.empty)
+        _brand_split_ok = bool(cu_bundle.get("brand_split_verified", True))
+        _use_sitewide_headline = (not _has_topic_filter) and (not cu_strict_b2b) and (not cu_nb_site_daily.empty) and _brand_split_ok
         _headline_src_df = cu_nb_site_daily if _use_sitewide_headline else cu_q_filt
         phase_summary_df = build_core_phase_summary_table(_headline_src_df, cu_win, query_df_for_p1=cu_q_filt)
         _q_only_summary_df = build_core_phase_summary_table(cu_q_filt, cu_win) if not cu_q_filt.empty else pd.DataFrame()
@@ -14508,7 +14600,8 @@ elif active_module == "core_updates":
 
             with st.container(border=True):
                 _tl1, _tl2 = st.columns([3.5, 1.3])
-                _tl1.markdown(f"#### :material/timeline: Full {cu_year_filter} Non-Branded Organic Timeline ({cu_metric_lbl})")
+                _tl_scope_tag = "Sitewide Non-Branded" if (not _use_sitewide_headline and not cu_nb_site_daily.empty) else "Non-Branded Organic"
+                _tl1.markdown(f"#### :material/timeline: Full {cu_year_filter} {_tl_scope_tag} Timeline ({cu_metric_lbl})")
                 _smooth_7d = _tl2.checkbox("7-Day Smooth Average (Hide Weekend Dips)", value=True, key="cu_chk_smooth7")
                 if _org_tl.empty:
                     st.info(f"No GSC daily history loaded inside **{cu_year_filter}**. Switch Year Filter to **All 2025–2026** to view the full timeline.")
@@ -14859,7 +14952,11 @@ elif active_module == "core_updates":
         with cu_t6:
             with st.container(border=True):
                 st.markdown(f"#### :material/history: All 2025–2026 Google Core Updates at a Glance ({cu_year_filter})")
-                st.caption("Compare Connext's untruncated sitewide non-branded organic traffic and Google position across every official 2025–2026 Core Update (16-month GSC history).")
+                st.caption(
+                    "Compare Connext's untruncated **sitewide non-branded** organic traffic and Google position across every official 2025–2026 Core Update (16-month GSC history"
+                    + ("; Industry/Subtopic filters apply to the selected update above" if _has_topic_filter else "")
+                    + ")."
+                )
                 _all_u_src_df = cu_nb_site_daily if not cu_nb_site_daily.empty else cu_q_filt
                 _all_u_rows = []
                 for u_item in _yr_updates:
