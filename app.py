@@ -68,7 +68,7 @@ COMPETITORS_REGISTRY = [
     ("Genius", "joingenius.com", r"\b(join\s*)?genius\b"),
     ("Microsourcing", "microsourcing.com", r"\bmicro\s*sourcing\b"),
     ("Emapta", "emapta.com", r"\bemapta\b"),
-    ("Outsourced", "outsourced.ph", r"\boutsourced(\.ph|\s*philippines)?\b"),
+    ("Outsourced", "outsourced.co", r"\boutsourced(\.(?:co|ph)|\s*philippines)?\b"),
     ("OP360", "op360.com", r"\b(op\s*360|office\s*partners\s*360)\b"),
     ("Lean Solutions", "leangroup.com", r"\b(lean\s*solutions(\s*group)?|lean\s*group|leangroup)\b"),
     ("TaskUs", "taskus.com", r"\btask\s*us\b"),
@@ -76,7 +76,29 @@ COMPETITORS_REGISTRY = [
     ("Cloudstaff", "cloudstaff.com", r"\bcloud\s*staff\b"),
     ("Near", "hirewithnear.com", r"\b(hire\s*with\s*near|near\s*(staffing|outsourcing|latam|talent))\b"),
     ("BairesDev", "bairesdev.com", r"\bbaires\s*dev\b"),
+    ("Concentrix", "concentrix.com", r"\bconcentrix\b"),
+    ("Toptal", "toptal.com", r"\btoptal\b"),
+    ("Andela", "andela.com", r"\bandela\b"),
+    ("KMC Solutions", "kmc.solutions", r"\b(kmc\s*solutions?|kmc\s*teams?)\b"),
+    ("Horatio", "hirehoratio.com", r"\b(hire\s*horatio|horatio)\b"),
 ]
+
+# Secondary official domains that belong to the same tracked rival (e.g., Outsourced's PH-only site)
+COMPETITOR_DOMAIN_ALIASES = {
+    "outsourced.ph": "Outsourced",
+}
+
+# Verified canonical host & sitemap endpoint hints (prioritized before generic guesses)
+COMPETITOR_SITEMAP_HINTS = {
+    "cloudstaff.com": ["https://www.cloudstaff.com/sitemap_index.xml", "https://www.cloudstaff.com/sitemap.xml"],
+    "concentrix.com": ["https://www.concentrix.com/sitemap_index.xml", "https://www.concentrix.com/sitemap.xml"],
+    "toptal.com": ["https://www.toptal.com/sitemap.xml", "https://toptal.com/sitemap.xml"],
+    "bairesdev.com": ["https://www.bairesdev.com/sitemap_index.xml", "https://www.bairesdev.com/blog/sitemap_index.xml", "https://bairesdev.com/blog/sitemap_index.xml"],
+    "outsourced.co": ["https://outsourced.co/sitemap_index.xml", "https://outsourced.co/sitemap.xml", "https://outsourced.ph/sitemap_index.xml"],
+    "andela.com": ["https://www.andela.com/sitemap_index.xml", "https://andela.com/sitemap.xml"],
+    "kmc.solutions": ["https://kmc.solutions/sitemap.xml", "https://www.kmc.solutions/sitemap.xml"],
+    "hirehoratio.com": ["https://www.hirehoratio.com/sitemap.xml", "https://hirehoratio.com/sitemap.xml"],
+}
 
 BLOG_INCLUDE_PATH_RE = re.compile(
     r"/(blog|blogs|insights|articles|article|resources|learn/blog|learn|news|guides|learning-center|knowledge-base|knowledge-hub|thought-leadership|posts)/[^/]+",
@@ -109,7 +131,8 @@ BLOG_KW_STOPWORDS = {
 COMP_BRAND_WORDS = {
     "solvo", "solvoglobal", "genius", "joingenius", "microsourcing", "emapta", "outsourced",
     "op360", "leangroup", "lean", "taskus", "toaglobal", "toa", "cloudstaff", "near",
-    "hirewithnear", "bairesdev", "global", "solutions", "group", "inc", "llc",
+    "hirewithnear", "bairesdev", "concentrix", "toptal", "andela", "kmc", "horatio",
+    "hirehoratio", "global", "solutions", "group", "inc", "llc",
 }
 
 INDUSTRY_NEWS_FEEDS = {
@@ -218,6 +241,11 @@ GOOGLE_TRENDS_TOPIC_LIBRARY = {
         "op360",
         "hire with near",
         "outsourced philippines",
+        "concentrix",
+        "toptal",
+        "andela",
+        "kmc solutions",
+        "hire horatio",
     ],
 }
 
@@ -693,7 +721,7 @@ def render_goal_launcher(key_prefix: str = "gl"):
         ("Find Paid Ads Keywords", "paid_ads", ":material/campaign:", "Get ready-to-buy B2B keywords, negatives & RSA ad copy"),
         ("Check Core Update Impact", "core_updates", ":material/timeline:", "See how 2025–2026 Google Core Updates moved organic clicks, Google rank, industries, pages & countries"),
         ("Fix Pages Losing Traffic", "pages", ":material/troubleshoot:", "Spot slipping Google pages & grade live Webflow HTML"),
-        ("Spy on 12 Competitors", "comp_blogs", ":material/hub:", "Audit rival blogs, Google Trends, Bing & US Ad Libraries"),
+        (f"Spy on {len(COMPETITORS_REGISTRY)} Competitors", "comp_blogs", ":material/hub:", "Audit rival blogs, Google Trends, Bing & US Ad Libraries"),
     ]
     cols = st.columns(len(goals))
     for col, (lbl, target_mod, ico, tip) in zip(cols, goals):
@@ -1217,14 +1245,14 @@ def build_comp_ads_insights(us_trans_df: pd.DataFrame, us_paid_df: pd.DataFrame,
         findings.append({
             "tag": "US AD PRESSURE",
             "tone": "warn",
-            "title": f"{len(active_rivals)} / 12 Rivals Actively Running US Search Ads",
+            "title": f"{len(active_rivals)} / {len(COMPETITORS_REGISTRY)} Rivals Actively Running US Search Ads",
             "body_html": f"Most aggressive US advertiser: <strong>{html.escape(str(top_adv['Competitor']))}</strong> with <strong>{int(top_adv['Active US Creatives']):,}+</strong> active US creatives (last shown {html.escape(str(top_adv['Last Shown']))}).",
             "action": "Inspect their US ad angles via 'Open US Ads ↗' and differentiate Connext's co-management offer",
         })
         ctx["top_advertisers"] = us_trans_df.head(5)[["Competitor", "Active US Creatives", "Formats Detected", "Last Shown"]].to_dict(orient="records")
 
     if not us_paid_df.empty:
-        rival_hits = us_paid_df[us_paid_df["Tracked 12 Rival?"] == "Yes (Tracked Rival)"]
+        rival_hits = us_paid_df[us_paid_df["Tracked Rival?"] == "Yes (Tracked Rival)"]
         cnxt_hits = us_paid_df[us_paid_df["Advertiser"] == "Connext Global (You)"]
         top_rivals = rival_hits["Advertiser"].value_counts().head(3).to_dict()
         r_str = ", ".join(f"<strong>{html.escape(k)}</strong> ({v})" for k, v in top_rivals.items()) if top_rivals else "external aggregators"
@@ -1252,8 +1280,8 @@ def build_comp_ads_insights(us_trans_df: pd.DataFrame, us_paid_df: pd.DataFrame,
         findings.append({
             "tag": "MULTI-CHANNEL $0",
             "tone": "blue",
-            "title": "12 Rival Ad Libraries Ready (Google, LinkedIn & Meta)",
-            "body_html": "Inspect active US Search/Display/YouTube ads, B2B LinkedIn creatives (last 30d), and Meta ads across all <strong>12 BPO competitors</strong> at <strong>$0</strong> before spending API credits.",
+            "title": f"{len(COMPETITORS_REGISTRY)} Rival Ad Libraries Ready (Google, LinkedIn & Meta)",
+            "body_html": f"Inspect active US Search/Display/YouTube ads, B2B LinkedIn creatives (last 30d), and Meta ads across all <strong>{len(COMPETITORS_REGISTRY)} BPO competitors</strong> at <strong>$0</strong> before spending API credits.",
             "action": "Open any rival hub in Section 1 or run automated Transparency + Auction checks below",
         })
         ctx["bofu_below5_count"] = len(bofu_below5)
@@ -1269,13 +1297,17 @@ def build_comp_blogs_insights(comp_sitemap_df: pd.DataFrame, comp_blogs_df: pd.D
     ctx = {"window_days": used_days, "connext_editorial_count": connext_ed, "rivals_scanned": len(comp_sitemap_df)}
 
     if comp_sitemap_df is not None and not comp_sitemap_df.empty:
-        top_vel = comp_sitemap_df.sort_values("Velocity (Posts/Mo)", ascending=False).iloc[0]
+        _clean_vel_df = comp_sitemap_df[~comp_sitemap_df["Sitemap Status"].str.contains("Bulk CMS Rebuild", na=False)]
+        _vel_pool = _clean_vel_df if not _clean_vel_df.empty else comp_sitemap_df
+        top_vel = _vel_pool.sort_values("Velocity (Posts/Mo)", ascending=False).iloc[0]
         top_arch = comp_sitemap_df.sort_values("Total Blog Archive", ascending=False).iloc[0]
+        _bulk_cnt = int(comp_sitemap_df["Sitemap Status"].str.contains("Bulk CMS Rebuild", na=False).sum())
+        _bulk_note = f" ({_bulk_cnt} rival{'s' if _bulk_cnt != 1 else ''} flagged for bulk CMS lastmod rebuild and excluded from velocity.)" if _bulk_cnt > 0 else ""
         findings.append({
             "tag": "VELOCITY BENCHMARK",
             "tone": "blue",
             "title": f"Fastest Publisher: {top_vel['Competitor']} ({top_vel['Velocity (Posts/Mo)']} posts/mo)",
-            "body_html": f"Largest blog archive: <strong>{html.escape(str(top_arch['Competitor']))}</strong> ({int(top_arch['Total Blog Archive']):,} posts) vs. Connext's <strong>{connext_ed:,}</strong> editorial pages.",
+            "body_html": f"Largest blog archive: <strong>{html.escape(str(top_arch['Competitor']))}</strong> ({int(top_arch['Total Blog Archive']):,} posts) vs. Connext's <strong>{connext_ed:,}</strong> editorial pages.{_bulk_note}",
             "action": "Match or outpace top vertical velocity using high-intent BOFU/MOFU guides",
         })
         blocked_df = comp_sitemap_df[comp_sitemap_df["AI Bots (robots.txt)"].str.contains("Blocked", na=False)]
@@ -1358,10 +1390,10 @@ def require_connext_login():
 <img src="{CNXT_LOGO_WHITE}" width="165" style="margin-bottom:4px;"/>
 <div style="font-family:var(--font-mono);font-size:0.68rem;letter-spacing:0.14em;text-transform:uppercase;color:#38BDF8;margin-top:8px;">ENTERPRISE SEO, AEO &amp; COMPETITIVE SUITE</div>
 <h2>Connext Search Intelligence</h2>
-<p>Real-time Google Search Console demand radar, weekly AI Overview query discovery, site decay diagnostics, PPC keyword engineering, and 12-rival sitemap intelligence—built strictly on 100% verified data.</p>
+<p>Real-time Google Search Console demand radar, weekly AI Overview query discovery, site decay diagnostics, PPC keyword engineering, and 17-rival sitemap intelligence—built strictly on 100% verified data.</p>
 <div class="cnxt-auth-feat"><div><strong>Organic &amp; Decay Diagnostics</strong><br/>Live GSC topic clustering, SERP position distribution, content decay early warning &amp; HTML on-page audits.</div></div>
 <div class="cnxt-auth-feat"><div><strong>AI Overview &amp; New Weekly Queries</strong><br/>Excludes old recurring queries to surface brand-new buyer prompts, live Google Search grounding &amp; Query Fan-Out gaps.</div></div>
-<div class="cnxt-auth-feat"><div><strong>Paid Search &amp; 12-Rival Intel</strong><br/>BOFU Google/Bing Ads keyword lists, real Keyword Planner merger, US Ads Transparency &amp; competitor XML sitemap monitoring.</div></div>
+<div class="cnxt-auth-feat"><div><strong>Paid Search &amp; 17-Rival Intel</strong><br/>BOFU Google/Bing Ads keyword lists, real Keyword Planner merger, US Ads Transparency &amp; competitor XML sitemap monitoring.</div></div>
 <div style="margin-top:14px;font-family:var(--font-mono);font-size:0.70rem;color:#94A3B8;">● READ-ONLY GSC ACCESS &nbsp;•&nbsp; ZERO INVENTED METRICS &nbsp;•&nbsp; CACHED 1H</div>
 </div>""",
             unsafe_allow_html=True,
@@ -2151,11 +2183,28 @@ def build_enterprise_excel_bytes(sheets_dict: dict[str, pd.DataFrame]) -> bytes:
     return buf.getvalue()
 
 
-def _fetch_xml_root(sm_url: str, headers: dict, timeout: int = 8):
-    with urllib.request.urlopen(urllib.request.Request(sm_url, headers=headers), timeout=timeout) as resp:
-        raw_bytes = resp.read()
-    if sm_url.lower().endswith(".gz") or raw_bytes[:2] == b"\x1f\x8b":
+_COMP_BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/xml, text/xml, application/rss+xml, application/atom+xml, text/html;q=0.9, */*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip",
+    "Cache-Control": "no-cache",
+}
+
+
+def _fetch_bytes_safe(url: str, headers: dict | None = None, timeout: int = 10, max_bytes: int | None = None) -> bytes:
+    req_hdrs = {**_COMP_BROWSER_HEADERS, **(headers or {})}
+    with urllib.request.urlopen(urllib.request.Request(url, headers=req_hdrs), timeout=timeout) as resp:
+        raw_bytes = resp.read(max_bytes) if max_bytes else resp.read()
+        enc = str(resp.headers.get("Content-Encoding") or "").lower()
+    if enc == "gzip" or url.lower().endswith(".gz") or raw_bytes[:2] == b"\x1f\x8b":
         raw_bytes = gzip.decompress(raw_bytes)
+    return raw_bytes
+
+
+def _fetch_xml_root(sm_url: str, headers: dict, timeout: int = 10):
+    raw_bytes = _fetch_bytes_safe(sm_url, headers=headers, timeout=timeout)
+    raw_bytes = raw_bytes.lstrip(b"\xef\xbb\xbf \t\r\n")
     return ET.fromstring(raw_bytes)
 
 
@@ -3488,17 +3537,184 @@ def deep_scrape_competitor_blog(url: str) -> dict:
     }
 
 
+_SKIP_CHILD_SITEMAP_RE = re.compile(
+    r"(?:post_tag|product_tag|tag[-_]sitemap|category[-_]sitemap|author[-_]sitemap|"
+    r"attachment[-_]sitemap|taxonomy|image[-_]sitemap|video[-_]sitemap|local[-_]sitemap|"
+    r"job[-_]|career[-_]|es[-_]|pt[-_]|fr[-_]|de[-_])",
+    re.I,
+)
+_BLOG_CHILD_SITEMAP_RE = re.compile(
+    r"(?:^|/|-|_)(?:posts?|blogs?|articles?|insights?|news|resources?|learn|guides?|editorial)(?:[-_\d]|\.|/|$)",
+    re.I,
+)
+
+
+def _sitemap_num_sort_key(sm_url: str) -> tuple[int, int, str]:
+    """Prioritizes real blog/post sitemaps and puts highest-numbered chunks (newest WP posts) first alongside #1."""
+    path = urlparse(sm_url).path.lower()
+    m_num = re.search(r"(\d+)\.xml", path)
+    num = int(m_num.group(1)) if m_num else 0
+    is_core_post = 0 if re.search(r"(?:post|blog|article|insight)", path) else 1
+    return (is_core_post, -num, path)
+
+
+def _detect_bulk_lastmod_rebuild(found_blogs_list: list[dict], total_blog_urls_seen: int) -> tuple[bool, str]:
+    """Detects CMS/Webflow sitemap rebuilds where dozens/hundreds of old posts share one identical lastmod date."""
+    dated = [str(b.get("Published") or "") for b in found_blogs_list if b.get("Date Source") == "Sitemap lastmod" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(b.get("Published") or ""))]
+    if len(dated) < 25:
+        return False, ""
+    counts: dict[str, int] = {}
+    for d in dated:
+        counts[d] = counts.get(d, 0) + 1
+    top_date, top_cnt = max(counts.items(), key=lambda kv: kv[1])
+    if top_cnt >= 25 and (top_cnt / len(dated)) >= 0.55:
+        return True, top_date
+    if total_blog_urls_seen >= 30 and (len(dated) / max(total_blog_urls_seen, 1)) >= 0.70:
+        return True, top_date
+    return False, ""
+
+
+def _fallback_discover_competitor_blogs(cname: str, domain: str, cutoff_date, today_utc, headers: dict) -> tuple[list[dict], str, int]:
+    """
+    3-tier fallback when XML sitemaps return 0 blogs or are WAF-blocked:
+      1) RSS / Atom feeds (/blog/feed/, /feed/, /blog/rss.xml, /learn/blog/feed/)
+      2) WordPress public REST API (/wp-json/wp/v2/posts?per_page=20)
+      3) HTML Blog / Sitemap page link extraction (/learn/blog, /blog/, /sitemap/)
+    """
+    hosts = [f"https://{domain}", f"https://www.{domain}"]
+
+    # Tier 1: RSS / Atom Feeds
+    for h in hosts:
+        for ep in ("/blog/feed/", "/feed/", "/blog/rss.xml", "/rss.xml", "/learn/blog/feed/", "/insights/feed/"):
+            feed_u = f"{h}{ep}"
+            try:
+                froot = _fetch_xml_root(feed_u, headers, timeout=7)
+                items_found = []
+                for node in froot.iter():
+                    tag_l = node.tag.split("}")[-1].lower()
+                    if tag_l not in ("item", "entry"):
+                        continue
+                    link_u, pub_s = "", ""
+                    for ch in node:
+                        ct = ch.tag.split("}")[-1].lower()
+                        if ct == "link":
+                            link_u = (ch.attrib.get("href") or ch.text or "").strip()
+                        elif ct in ("pubdate", "published", "updated") and ch.text:
+                            dt_p = pd.to_datetime(ch.text.strip(), errors="coerce", utc=True)
+                            if pd.notna(dt_p):
+                                pub_s = dt_p.strftime("%Y-%m-%d")
+                    if not link_u or domain not in link_u.lower():
+                        continue
+                    p_parts = [p for p in urlparse(link_u).path.split("/") if p]
+                    if not p_parts:
+                        continue
+                    days_ago = -1
+                    if pub_s:
+                        try:
+                            dt_o = datetime.strptime(pub_s, "%Y-%m-%d").date()
+                            days_ago = max(0, (today_utc - dt_o).days)
+                        except ValueError:
+                            pass
+                    items_found.append({
+                        "Competitor": cname,
+                        "Published": pub_s or "No lastmod",
+                        "Date Source": "RSS Feed" if pub_s else "HTML Sample",
+                        "Days Ago": days_ago,
+                        "Blog Folder": f"/{p_parts[0]}/",
+                        "Source Sitemap": ep.strip("/") or "feed",
+                        "slug": p_parts[-1],
+                        "Blog URL": link_u,
+                    })
+                if items_found:
+                    in_win = [x for x in items_found if x["Days Ago"] == -1 or (0 <= x["Days Ago"] <= (today_utc - cutoff_date).days)]
+                    return (in_win or items_found[:8]), f"RSS Feed ({ep})", len(items_found)
+            except Exception:
+                continue
+
+    # Tier 2: WordPress REST API (/wp-json/wp/v2/posts)
+    for h in hosts:
+        for wp_ep in ("/wp-json/wp/v2/posts?per_page=20&_fields=link,date,modified", "/blog/wp-json/wp/v2/posts?per_page=20&_fields=link,date,modified"):
+            try:
+                raw_b = _fetch_bytes_safe(f"{h}{wp_ep}", headers={"Accept": "application/json"}, timeout=8, max_bytes=200000)
+                posts = json.loads(raw_b.decode("utf-8", errors="ignore"))
+                if not isinstance(posts, list) or not posts:
+                    continue
+                items_found = []
+                for p in posts:
+                    link_u = str(p.get("link") or "").strip()
+                    pub_s = str(p.get("date") or p.get("modified") or "")[:10]
+                    if not link_u or domain not in link_u.lower():
+                        continue
+                    p_parts = [x for x in urlparse(link_u).path.split("/") if x]
+                    if not p_parts:
+                        continue
+                    days_ago = -1
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub_s):
+                        dt_o = datetime.strptime(pub_s, "%Y-%m-%d").date()
+                        days_ago = max(0, (today_utc - dt_o).days)
+                    items_found.append({
+                        "Competitor": cname,
+                        "Published": pub_s if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub_s) else "No lastmod",
+                        "Date Source": "WP REST API" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub_s) else "HTML Sample",
+                        "Days Ago": days_ago,
+                        "Blog Folder": f"/{p_parts[0]}/",
+                        "Source Sitemap": "wp-json",
+                        "slug": p_parts[-1],
+                        "Blog URL": link_u,
+                    })
+                if items_found:
+                    in_win = [x for x in items_found if x["Days Ago"] == -1 or (0 <= x["Days Ago"] <= (today_utc - cutoff_date).days)]
+                    return (in_win or items_found[:8]), "WP REST API Fallback", len(items_found)
+            except Exception:
+                continue
+
+    # Tier 3: HTML Blog Index / HTML Sitemap Fallback (recovers Microsourcing /learn/blog, Genius /blog/, etc.)
+    for h in hosts:
+        for html_ep in ("/learn/blog", "/blog/", "/sitemap/", "/insights/"):
+            page_u = f"{h}{html_ep}"
+            try:
+                raw_h = _fetch_bytes_safe(page_u, headers=headers, timeout=8, max_bytes=300000).decode("utf-8", errors="ignore")
+                hrefs = re.findall(r"""href=["']([^"'#?]+)["']""", raw_h, re.I)
+                seen_u, items_found = set(), []
+                for hr in hrefs:
+                    abs_u = urllib.parse.urljoin(page_u, hr).rstrip("/")
+                    if domain not in urlparse(abs_u).netloc.lower() or abs_u in seen_u:
+                        continue
+                    if is_competitor_blog_url(abs_u, "blog"):
+                        seen_u.add(abs_u)
+                        p_parts = [x for x in urlparse(abs_u).path.split("/") if x]
+                        if not p_parts or len(p_parts[-1]) < 6:
+                            continue
+                        items_found.append({
+                            "Competitor": cname,
+                            "Published": "No lastmod",
+                            "Date Source": "HTML Sample",
+                            "Days Ago": -1,
+                            "Blog Folder": f"/{p_parts[0]}/",
+                            "Source Sitemap": html_ep.strip("/") or "blog-html",
+                            "slug": p_parts[-1],
+                            "Blog URL": abs_u,
+                        })
+                if items_found:
+                    return items_found[:8], f"HTML Index ({html_ep})", len(items_found)
+            except Exception:
+                continue
+
+    return [], "", 0
+
+
 @st.cache_data(ttl=86400, show_spinner=False)
 def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str]]:
     """
-    Deeply audits all 12 BPO competitors' robots.txt + XML sitemaps:
+    Deeply audits all tracked BPO competitors' robots.txt + XML sitemaps (including nested 2-level sitemap indexes,
+    multi-sitemap robots.txt declarations, subfolder /blog/ sitemaps, RSS/WP-JSON/HTML fallbacks & bulk-lastmod detection):
     Returns:
       1) blogs_df: newly published/updated B2B blog posts with H2 outlines, word counts, schemas, meta summaries & keywords
-      2) sitemap_df: complete per-competitor sitemap intelligence matrix (total URLs, blog archive size, velocity, child sitemaps, lastmod, AI bot policy)
+      2) sitemap_df: complete per-competitor sitemap intelligence matrix
       3) commercial_df: newly published/updated non-blog commercial/service/solution pages found in rival sitemaps
       4) notes: concise status summary per competitor
     """
-    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    headers = dict(_COMP_BROWSER_HEADERS)
     today_utc = datetime.now(timezone.utc).date()
     cutoff_date = today_utc - timedelta(days=lookback_days)
 
@@ -3516,120 +3732,202 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
         latest_blog_date = ""
         undated_blog_samples: list[tuple[str, str]] = []
         ai_bot_policy = "Not Checked"
+        fallback_method = ""
 
-        candidate_sitemaps = [
-            f"https://{domain}/sitemap_index.xml",
-            f"https://{domain}/sitemap.xml",
-            f"https://www.{domain}/sitemap_index.xml",
-            f"https://www.{domain}/sitemap.xml",
-            f"https://{domain}/wp-sitemap.xml",
-        ]
+        robots_sitemaps: list[str] = []
         for rob_u in (f"https://{domain}/robots.txt", f"https://www.{domain}/robots.txt"):
             try:
-                with urllib.request.urlopen(urllib.request.Request(rob_u, headers=headers), timeout=5) as r_rob:
-                    rob_txt = r_rob.read(25000).decode("utf-8", errors="ignore")
-                ai_bot_policy = _parse_robots_ai_bot_policy(rob_txt)
-                for ln in rob_txt.splitlines():
-                    if ln.strip().lower().startswith("sitemap:"):
-                        sm_loc = ln.split(":", 1)[1].strip()
-                        if sm_loc.startswith("http") and sm_loc not in candidate_sitemaps:
-                            candidate_sitemaps.insert(0, sm_loc)
-                break
+                rob_txt = _fetch_bytes_safe(rob_u, headers=headers, timeout=7, max_bytes=40000).decode("utf-8", errors="ignore")
+                if rob_txt.strip() and not rob_txt.lstrip().lower().startswith("<!doctype"):
+                    ai_bot_policy = _parse_robots_ai_bot_policy(rob_txt)
+                    for ln in rob_txt.splitlines():
+                        if ln.strip().lower().startswith("sitemap:"):
+                            sm_loc = ln.split(":", 1)[1].strip()
+                            if sm_loc.startswith("http") and sm_loc not in robots_sitemaps:
+                                robots_sitemaps.append(sm_loc)
+                    break
             except Exception:
                 continue
 
-        for sm_url in candidate_sitemaps:
-            try:
-                root = _fetch_xml_root(sm_url, headers, timeout=7)
-                parsed_any = True
-                root_sm_used = sm_url
-                child_locs = [el.text.strip() for el in root.iter() if el.tag.endswith("loc") and el.text and _is_child_sitemap_loc(el.text.strip())]
-                sub_pairs: list[tuple[str, ET.Element]] = []
-                if child_locs:
-                    is_index_sm = True
-                    child_sitemaps_all = list(dict.fromkeys(child_locs))
-                    blog_children = [u for u in child_sitemaps_all if any(k in u.lower() for k in ["post", "blog", "article", "insight", "news", "resource", "learn"])]
-                    other_children = [u for u in child_sitemaps_all if u not in blog_children]
-                    blog_child_names = [urlparse(u).path.rsplit("/", 1)[-1] or u for u in blog_children[:5]]
-                    to_fetch = blog_children[:6] + other_children[:3]
-                    for sub_u in to_fetch:
-                        try:
-                            sub_pairs.append((sub_u, _fetch_xml_root(sub_u, headers, timeout=7)))
-                        except Exception:
-                            continue
-                else:
-                    sub_pairs = [(sm_url, root)]
+        default_sitemaps = list(dict.fromkeys(
+            list(COMPETITOR_SITEMAP_HINTS.get(domain, []))
+            + [
+                f"https://{domain}/sitemap_index.xml",
+                f"https://{domain}/sitemap.xml",
+                f"https://www.{domain}/sitemap_index.xml",
+                f"https://www.{domain}/sitemap.xml",
+                f"https://{domain}/wp-sitemap.xml",
+            ]
+        ))
+        subfolder_blog_sitemaps = [
+            f"https://{domain}/blog/sitemap_index.xml",
+            f"https://www.{domain}/blog/sitemap_index.xml",
+            f"https://{domain}/blog/sitemap.xml",
+            f"https://www.{domain}/blog/sitemap.xml",
+            f"https://{domain}/learn/sitemap.xml",
+            f"https://www.{domain}/learn/sitemap.xml",
+        ]
 
-                seen_locs_comp = set()
-                for src_sm_u, sroot in sub_pairs:
-                    src_sm_short = urlparse(src_sm_u).path.rsplit("/", 1)[-1] or "sitemap.xml"
-                    for url_node in sroot.iter():
-                        if not url_node.tag.endswith("url"):
-                            continue
-                        loc_txt, mod_txt = None, None
-                        for ch in url_node:
-                            if ch.tag.endswith("loc") and ch.text:
-                                loc_txt = ch.text.strip()
-                            elif ch.tag.endswith("lastmod") and ch.text:
-                                mod_txt = ch.text.strip()[:10].replace("/", "-")
-                                saw_any_lastmod = True
-                        if not loc_txt or loc_txt in seen_locs_comp:
-                            continue
-                        seen_locs_comp.add(loc_txt)
-                        total_urls_seen += 1
+        seen_xml_fetched: set[str] = set()
+        seen_locs_comp: set[str] = set()
 
-                        if is_competitor_blog_url(loc_txt, src_sm_short):
-                            total_blog_urls_seen += 1
-                            p_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
-                            folder_lbl = f"/{p_parts[0]}/" if p_parts else "/"
-                            blog_folder_counts[folder_lbl] = blog_folder_counts.get(folder_lbl, 0) + 1
-                            if mod_txt:
-                                try:
-                                    dt_obj = datetime.strptime(mod_txt, "%Y-%m-%d").date()
-                                    if not latest_blog_date or mod_txt > latest_blog_date:
-                                        latest_blog_date = mod_txt
-                                    if dt_obj >= cutoff_date:
-                                        found_blogs.append({
-                                            "Competitor": cname,
-                                            "Published": mod_txt,
-                                            "Date Source": "Sitemap lastmod",
-                                            "Days Ago": max(0, (today_utc - dt_obj).days),
-                                            "Blog Folder": folder_lbl,
-                                            "Source Sitemap": src_sm_short,
-                                            "slug": p_parts[-1],
-                                            "Blog URL": loc_txt,
-                                        })
-                                except ValueError:
-                                    pass
-                            else:
-                                undated_blog_samples.append((loc_txt, src_sm_short))
-                        elif mod_txt and _is_competitor_commercial_page_url(loc_txt, src_sm_short):
+        def _collect_urlsets_recursive(xml_url: str, depth: int = 0) -> list[tuple[str, ET.Element]]:
+            nonlocal is_index_sm, child_sitemaps_all, blog_child_names
+            norm_x = xml_url.strip()
+            if norm_x in seen_xml_fetched or depth > 2:
+                return []
+            seen_xml_fetched.add(norm_x)
+            root = _fetch_xml_root(norm_x, headers, timeout=9)
+            child_locs = [
+                el.text.strip()
+                for el in root.iter()
+                if el.tag.endswith("loc") and el.text and _is_child_sitemap_loc(el.text.strip())
+            ]
+            if not child_locs:
+                return [(norm_x, root)]
+
+            is_index_sm = True
+            uniq_children = [u for u in dict.fromkeys(child_locs) if not _SKIP_CHILD_SITEMAP_RE.search(urlparse(u).path)]
+            if not uniq_children:
+                uniq_children = list(dict.fromkeys(child_locs))
+            for u in uniq_children:
+                if u not in child_sitemaps_all:
+                    child_sitemaps_all.append(u)
+
+            blog_children = sorted(
+                [u for u in uniq_children if _BLOG_CHILD_SITEMAP_RE.search(urlparse(u).path) or "sitemap_index" in urlparse(u).path.lower()],
+                key=_sitemap_num_sort_key,
+            )
+            other_children = [u for u in uniq_children if u not in blog_children]
+            for u in blog_children[:6]:
+                short_n = urlparse(u).path.strip("/") or u
+                if short_n not in blog_child_names:
+                    blog_child_names.append(short_n)
+
+            # Cap safely per level: up to 10 blog child sitemaps + 3 commercial child sitemaps
+            to_fetch = blog_children[:10] + other_children[:3]
+            collected: list[tuple[str, ET.Element]] = []
+            for sub_u in to_fetch:
+                try:
+                    collected.extend(_collect_urlsets_recursive(sub_u, depth=depth + 1))
+                except Exception:
+                    continue
+            return collected
+
+        def _ingest_urlsets(urlset_pairs: list[tuple[str, ET.Element]]):
+            nonlocal saw_any_lastmod, total_urls_seen, total_blog_urls_seen, latest_blog_date
+            for src_sm_u, sroot in urlset_pairs:
+                src_sm_short = urlparse(src_sm_u).path.strip("/") or "sitemap.xml"
+                for url_node in sroot.iter():
+                    if not url_node.tag.endswith("url"):
+                        continue
+                    loc_txt, mod_txt = None, None
+                    for ch in url_node:
+                        if ch.tag.endswith("loc") and ch.text:
+                            loc_txt = ch.text.strip()
+                        elif ch.tag.endswith("lastmod") and ch.text:
+                            mod_txt = ch.text.strip()[:10].replace("/", "-")
+                            saw_any_lastmod = True
+                    if not loc_txt or loc_txt in seen_locs_comp:
+                        continue
+                    seen_locs_comp.add(loc_txt)
+                    total_urls_seen += 1
+
+                    if is_competitor_blog_url(loc_txt, src_sm_short):
+                        total_blog_urls_seen += 1
+                        p_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
+                        folder_lbl = f"/{p_parts[0]}/" if p_parts else "/"
+                        blog_folder_counts[folder_lbl] = blog_folder_counts.get(folder_lbl, 0) + 1
+                        if mod_txt:
                             try:
-                                dt_c = datetime.strptime(mod_txt, "%Y-%m-%d").date()
-                                if dt_c >= cutoff_date:
-                                    c_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
-                                    c_folder = f"/{c_parts[0]}/" if c_parts else "/"
-                                    c_slug = c_parts[-1].replace("-", " ").replace("_", " ").title() if c_parts else "Homepage"
-                                    found_comm.append({
+                                dt_obj = datetime.strptime(mod_txt, "%Y-%m-%d").date()
+                                if not latest_blog_date or mod_txt > latest_blog_date:
+                                    latest_blog_date = mod_txt
+                                if dt_obj >= cutoff_date:
+                                    found_blogs.append({
                                         "Competitor": cname,
-                                        "Updated": mod_txt,
-                                        "Page Folder": c_folder,
-                                        "Page Topic / Slug": c_slug,
-                                        "Vertical": classify_sector(f"{c_slug} {loc_txt}"),
+                                        "Published": mod_txt,
+                                        "Date Source": "Sitemap lastmod",
+                                        "Days Ago": max(0, (today_utc - dt_obj).days),
+                                        "Blog Folder": folder_lbl,
                                         "Source Sitemap": src_sm_short,
-                                        "Page URL": loc_txt,
+                                        "slug": p_parts[-1],
+                                        "Blog URL": loc_txt,
                                     })
                             except ValueError:
                                 pass
-                break
+                        else:
+                            undated_blog_samples.append((loc_txt, src_sm_short))
+                    elif mod_txt and _is_competitor_commercial_page_url(loc_txt, src_sm_short):
+                        try:
+                            dt_c = datetime.strptime(mod_txt, "%Y-%m-%d").date()
+                            if dt_c >= cutoff_date:
+                                c_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
+                                c_folder = f"/{c_parts[0]}/" if c_parts else "/"
+                                c_slug = c_parts[-1].replace("-", " ").replace("_", " ").title() if c_parts else "Homepage"
+                                found_comm.append({
+                                    "Competitor": cname,
+                                    "Updated": mod_txt,
+                                    "Page Folder": c_folder,
+                                    "Page Topic / Slug": c_slug,
+                                    "Vertical": classify_sector(f"{c_slug} {loc_txt}"),
+                                    "Source Sitemap": src_sm_short,
+                                    "Page URL": loc_txt,
+                                })
+                        except ValueError:
+                            pass
+
+        # 1) Always parse ALL Sitemaps explicitly listed in robots.txt (up to 4)
+        for r_sm in robots_sitemaps[:4]:
+            try:
+                pairs = _collect_urlsets_recursive(r_sm, depth=0)
+                if pairs:
+                    parsed_any = True
+                    if not root_sm_used:
+                        root_sm_used = r_sm
+                    _ingest_urlsets(pairs)
             except Exception:
                 continue
 
-        # Fallback for sitemaps without <lastmod>: sample up to 5 latest blog entries to inspect HTML dates
+        # 2) If robots.txt gave nothing OR only a tiny stub (<= 5 URLs), try default root sitemaps (apex + www.)
+        if not parsed_any or total_urls_seen <= 5:
+            for d_sm in default_sitemaps:
+                if d_sm in seen_xml_fetched:
+                    continue
+                try:
+                    pairs = _collect_urlsets_recursive(d_sm, depth=0)
+                    if pairs:
+                        parsed_any = True
+                        if not root_sm_used or total_urls_seen <= 5:
+                            root_sm_used = d_sm
+                        _ingest_urlsets(pairs)
+                        if total_urls_seen > 5:
+                            break
+                except Exception:
+                    continue
+
+        # 3) If still 0 blog URLs found (e.g., Genius /blog/ separate WP install), probe subfolder blog sitemaps
+        if total_blog_urls_seen == 0:
+            for sub_sm in subfolder_blog_sitemaps:
+                if sub_sm in seen_xml_fetched:
+                    continue
+                try:
+                    pairs = _collect_urlsets_recursive(sub_sm, depth=0)
+                    if pairs:
+                        parsed_any = True
+                        if not root_sm_used:
+                            root_sm_used = sub_sm
+                        _ingest_urlsets(pairs)
+                        if total_blog_urls_seen > 0:
+                            break
+                except Exception:
+                    continue
+
+        # 4) Fallback for XML sitemaps without <lastmod>: sample latest 5 blog entries for HTML date recovery
         sampled_no_lastmod = False
         if parsed_any and not saw_any_lastmod and undated_blog_samples:
             sampled_no_lastmod = True
-            for loc_txt, src_sm_short in undated_blog_samples[-5:]:
+            for loc_txt, src_sm_short in undated_blog_samples[-6:]:
                 p_parts = [p for p in urlparse(loc_txt).path.split("/") if p]
                 folder_lbl = f"/{p_parts[0]}/" if p_parts else "/"
                 found_blogs.append({
@@ -3643,9 +3941,35 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                     "Blog URL": loc_txt,
                 })
 
-        dated_new_cnt = sum(1 for b in found_blogs if b["Date Source"] == "Sitemap lastmod")
+        # 5) 3-tier RSS / WP-JSON / HTML fallback if XML was WAF-blocked or yielded 0 blogs (Cloudstaff, Microsourcing, Genius)
+        if total_blog_urls_seen == 0:
+            fb_blogs, fb_method, fb_seen_cnt = _fallback_discover_competitor_blogs(cname, domain, cutoff_date, today_utc, headers)
+            if fb_blogs:
+                fallback_method = fb_method
+                found_blogs.extend(fb_blogs)
+                total_blog_urls_seen = max(total_blog_urls_seen, fb_seen_cnt)
+                total_urls_seen = max(total_urls_seen, fb_seen_cnt)
+                for fb in fb_blogs:
+                    blog_folder_counts[fb["Blog Folder"]] = blog_folder_counts.get(fb["Blog Folder"], 0) + 1
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(fb.get("Published") or "")):
+                        saw_any_lastmod = True
+                        if not latest_blog_date or fb["Published"] > latest_blog_date:
+                            latest_blog_date = fb["Published"]
+
+        # 6) Detect Bulk CMS lastmod rebuilds (e.g., Webflow/Next.js stamping all 290 blogs on one date!)
+        is_bulk_rebuild, bulk_date = _detect_bulk_lastmod_rebuild(found_blogs, total_blog_urls_seen)
+        dated_new_cnt = sum(1 for b in found_blogs if b["Date Source"] in ("Sitemap lastmod", "RSS Feed", "WP REST API"))
         true_comm_cnt = len(found_comm)
-        vel_mo = round((dated_new_cnt * 30.0) / max(lookback_days, 1), 1)
+
+        if is_bulk_rebuild:
+            vel_mo = 0.0
+            # Re-tag as Bulk CMS Rebuild so downstream scraper inspects true HTML datePublished instead of trusting mass lastmod
+            for b in found_blogs:
+                if b.get("Published") == bulk_date and b.get("Date Source") == "Sitemap lastmod":
+                    b["Date Source"] = "Bulk CMS Rebuild"
+        else:
+            vel_mo = round((dated_new_cnt * 30.0) / max(lookback_days, 1), 1)
+
         if found_blogs:
             found_blogs = sorted(found_blogs, key=lambda x: x["Published"] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(x["Published"])) else "0000-00-00", reverse=True)[:12]
         if found_comm:
@@ -3653,9 +3977,18 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
 
         top_folder = max(blog_folder_counts.items(), key=lambda kv: kv[1])[0] if blog_folder_counts else "—"
 
-        if not parsed_any:
-            sm_status = "Blocked / Unreachable"
-            note = f"{cname}: blocked"
+        if not parsed_any and fallback_method:
+            sm_status = f"Recovered via {fallback_method}"
+            note = f"{cname}: {fallback_method} ({total_blog_urls_seen} blogs)"
+        elif not parsed_any:
+            sm_status = "WAF / Cloudflare Blocked (Cloud IP)"
+            note = f"{cname}: WAF blocked on Cloud IP"
+        elif is_bulk_rebuild:
+            sm_status = f"Bulk CMS Rebuild ({bulk_date})"
+            note = f"{cname}: bulk CMS lastmod rebuild on {bulk_date} ({total_blog_urls_seen} archive)"
+        elif fallback_method:
+            sm_status = f"XML + {fallback_method}"
+            note = f"{cname}: {fallback_method} ({total_blog_urls_seen} blogs)"
         elif not saw_any_lastmod:
             sm_status = "No lastmod (HTML Sampled)" if sampled_no_lastmod else "No lastmod Dates"
             note = f"{cname}: no lastmod ({total_blog_urls_seen} blogs in archive)"
@@ -3669,13 +4002,13 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
             "Sitemap Status": sm_status,
             "Total Sitemap URLs": total_urls_seen,
             "Total Blog Archive": total_blog_urls_seen,
-            f"New Blogs ({lookback_days}d)": dated_new_cnt,
+            f"New Blogs ({lookback_days}d)": 0 if is_bulk_rebuild else dated_new_cnt,
             "Velocity (Posts/Mo)": vel_mo,
             f"New Commercial Pages ({lookback_days}d)": true_comm_cnt,
             "Latest Blog Date": latest_blog_date or "—",
-            "Has lastmod?": "Yes" if saw_any_lastmod else ("No" if parsed_any else "—"),
+            "Has lastmod?": "Bulk Rebuild" if is_bulk_rebuild else ("Yes" if saw_any_lastmod else ("No" if parsed_any else "—")),
             "Child Sitemaps": len(child_sitemaps_all),
-            "Blog Child Sitemaps": ", ".join(blog_child_names) if blog_child_names else ("Single Sitemap" if parsed_any and not is_index_sm else "—"),
+            "Blog Child Sitemaps": ", ".join(blog_child_names[:4]) if blog_child_names else (fallback_method or ("Single Sitemap" if parsed_any and not is_index_sm else "—")),
             "Top Blog Folder": top_folder,
             "AI Bots (robots.txt)": ai_bot_policy,
             "Root Sitemap URL": root_sm_used or f"https://{domain}/sitemap.xml",
@@ -3683,7 +4016,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
         return found_blogs, found_comm, sm_row, note
 
     all_blogs, all_comm, sm_rows, notes = [], [], [], []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         for b_list, c_list, sm_r, n_txt in ex.map(scan_one, COMPETITORS_REGISTRY):
             all_blogs.extend(b_list)
             all_comm.extend(c_list)
@@ -3699,7 +4032,7 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
     _raw_b = pd.DataFrame(all_blogs).drop_duplicates(subset=["Blog URL"]).copy()
     _raw_b["_pub_sort"] = _raw_b["Published"].apply(lambda s: s if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(s)) else "0000-00-00")
     _raw_b = _raw_b.sort_values("_pub_sort", ascending=False)
-    out_df = _raw_b.groupby("Competitor", group_keys=False).head(10).sort_values("_pub_sort", ascending=False).head(60).drop(columns=["_pub_sort"]).reset_index(drop=True)
+    out_df = _raw_b.groupby("Competitor", group_keys=False).head(10).sort_values("_pub_sort", ascending=False).head(85).drop(columns=["_pub_sort"]).reset_index(drop=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         meta_results = list(ex.map(lambda p: _scrape_blog_metadata(p[0], p[1]), zip(out_df["Blog URL"], out_df["slug"])))
 
@@ -3714,10 +4047,11 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
     out_df["Content Format"] = [m["content_format"] for m in meta_results]
     out_df["_h2_list"] = [m["h2_list"] for m in meta_results]
 
-    # Recover HTML dates for sampled no-lastmod posts and enforce cutoff_date so multi-year-old posts never leak in
+    # Recover real HTML dates for sampled no-lastmod AND Bulk CMS Rebuild posts so old rebuilt posts never leak in
     _drop_stale_idxs = []
     for idx_r, m_res in enumerate(meta_results):
-        if out_df.loc[idx_r, "Published"] == "No lastmod" and m_res["html_pub_date"]:
+        _is_unverified = (out_df.loc[idx_r, "Published"] == "No lastmod") or (out_df.loc[idx_r, "Date Source"] == "Bulk CMS Rebuild")
+        if _is_unverified and m_res["html_pub_date"]:
             out_df.loc[idx_r, "Published"] = m_res["html_pub_date"]
             out_df.loc[idx_r, "Date Source"] = "HTML Meta/Schema"
             try:
@@ -3727,6 +4061,8 @@ def scan_competitor_new_blogs_auto(lookback_days: int = 45) -> tuple[pd.DataFram
                     _drop_stale_idxs.append(idx_r)
             except ValueError:
                 pass
+        elif out_df.loc[idx_r, "Date Source"] == "Bulk CMS Rebuild" and not m_res["html_pub_date"]:
+            out_df.loc[idx_r, "Published"] = "Bulk Rebuild (Unverified)"
     if _drop_stale_idxs:
         out_df = out_df.drop(index=_drop_stale_idxs).reset_index(drop=True)
 
@@ -3757,13 +4093,16 @@ def _serpapi_get(params: dict, api_key: str) -> dict:
 
 
 def _match_ad_advertiser_by_domain(ad_link: str, displayed_link: str) -> str:
-    """Matches Google Ads strictly by domain so generic headline words like 'Outsourced' never false-match."""
+    """Matches Google Ads strictly by domain (including official secondary domains like outsourced.ph) so generic headline words never false-match."""
     combined_url = f"{ad_link} {displayed_link}".lower()
     if "connextglobal.com" in combined_url:
         return "Connext Global (You)"
     for cname, domain, _ in COMPETITORS_REGISTRY:
         if domain in combined_url:
             return cname
+    for alias_dom, alias_cname in COMPETITOR_DOMAIN_ALIASES.items():
+        if alias_dom in combined_url:
+            return alias_cname
     return "Other Advertiser"
 
 
@@ -3827,7 +4166,7 @@ def run_on_demand_us_ads_transparency_scan(
                 hits.append({
                     "Trending Keyword": kw,
                     "Advertiser": matched,
-                    "Tracked 12 Rival?": "Yes (Tracked Rival)" if matched not in ("Other Advertiser", "Connext Global (You)") else matched,
+                    "Tracked Rival?": "Yes (Tracked Rival)" if matched not in ("Other Advertiser", "Connext Global (You)") else matched,
                     "Ad Slot": str(ad.get("block_position") or "Top").title(),
                     "Ad Headline": str(ad.get("title") or "").strip(),
                     "Ad Description": str(ad.get("description") or ad.get("snippet") or "").strip(),
@@ -3850,6 +4189,720 @@ def run_on_demand_us_ads_transparency_scan(
     if errors and t_df.empty and p_df.empty:
         return t_df, p_df, f"SerpApi Error: {errors[0]}"
     return t_df, p_df, f"Completed US Google Ads Transparency scan ({credits_used} SerpApi credits used • cached 7 days • {ts_str})"
+
+
+_ADS_REGION_CODES = {
+    "United States (US)": ("2840", "United States", "us"),
+    "United Kingdom (UK)": ("2826", "United Kingdom", "uk"),
+    "Canada (CA)": ("2124", "Canada", "ca"),
+    "Australia (AU)": ("2036", "Australia", "au"),
+    "Worldwide (All Regions)": ("", "United States", "us"),
+}
+
+_ADS_STOPWORDS = {
+    "the", "and", "for", "with", "your", "you", "our", "from", "that", "this", "are", "how",
+    "get", "now", "more", "best", "top", "today", "start", "free", "book", "learn", "discover",
+    "https", "http", "www", "com", "php", "html", "utm", "source", "medium", "campaign",
+}
+
+
+def _extract_ad_copy_themes(headline: str, description: str, landing_url: str, domain: str) -> str:
+    """Deterministically extracts real topical keywords/themes present in the ad headline, description & URL slug."""
+    slug = urlparse(str(landing_url or "")).path.replace("/", " ").replace("-", " ").replace("_", " ")
+    raw_blob = f"{headline} {description} {slug}".lower()
+    dom_root = str(domain or "").split(".")[0].lower()
+    phrases: list[str] = []
+    seen_p: set[str] = set()
+    for chunk in re.split(r"[|•·–—,:;.!?()\[\]]+", raw_blob):
+        toks = [t for t in re.findall(r"[a-z0-9]+", chunk) if (len(t) > 2 or t in {"ai", "it", "hr", "qa", "va"}) and t not in _ADS_STOPWORDS and t != dom_root]
+        for n in (3, 2):
+            for i in range(len(toks) - n + 1):
+                ph = " ".join(toks[i:i + n])
+                if ph not in seen_p:
+                    seen_p.add(ph)
+                    phrases.append(ph)
+                if len(phrases) >= 5:
+                    break
+            if len(phrases) >= 5:
+                break
+        if len(phrases) >= 5:
+            break
+    if not phrases:
+        singles = [t for t in re.findall(r"[a-z]{3,}", raw_blob) if t not in _ADS_STOPWORDS and t != dom_root]
+        phrases = list(dict.fromkeys(singles))[:5]
+    return ", ".join(phrases[:5]) if phrases else "—"
+
+
+def _parse_ad_details_payload(detail_json: dict) -> dict:
+    """Extracts headline, long_headline, description/snippet, CTA, destination URL & preview image from SerpApi Ad Details JSON."""
+    creatives = detail_json.get("ad_creatives") or []
+    if not creatives and isinstance(detail_json.get("ad_creative"), dict):
+        creatives = [detail_json["ad_creative"]]
+
+    headlines, descriptions, ctas, links, images = [], [], [], [], []
+
+    def _add_uniq(lst: list[str], val):
+        s = str(val or "").strip()
+        if s and s.lower() not in {"none", "null"} and s not in lst:
+            lst.append(s)
+
+    for c in creatives:
+        if not isinstance(c, dict):
+            continue
+        _add_uniq(headlines, c.get("headline"))
+        _add_uniq(headlines, c.get("long_headline"))
+        _add_uniq(headlines, c.get("title"))
+        _add_uniq(descriptions, c.get("snippet"))
+        _add_uniq(descriptions, c.get("description"))
+        _add_uniq(descriptions, c.get("body"))
+        _add_uniq(ctas, c.get("call_to_action"))
+        _add_uniq(links, c.get("link"))
+        _add_uniq(links, c.get("destination_url"))
+        _add_uniq(images, c.get("image"))
+        for v in (c.get("variations") or []):
+            if isinstance(v, dict):
+                _add_uniq(headlines, v.get("headline"))
+                _add_uniq(descriptions, v.get("snippet") or v.get("description"))
+                _add_uniq(ctas, v.get("call_to_action"))
+                _add_uniq(links, v.get("link"))
+                _add_uniq(images, v.get("image"))
+
+    return {
+        "headline": " | ".join(headlines[:3]) if headlines else "",
+        "description": " ".join(descriptions[:2]) if descriptions else "",
+        "cta": ", ".join(ctas[:2]) if ctas else "",
+        "link": links[0] if links else "",
+        "image": images[0] if images else "",
+    }
+
+
+@st.cache_data(ttl=604800, show_spinner=False)
+def fetch_competitor_google_ads_catalog(
+    api_key: str,
+    competitors_tuple: tuple[tuple[str, str], ...],
+    region_code: str = "2840",
+    platform_filter: str = "ALL",
+    days_back: int = 90,
+    details_per_rival: int = 3,
+    live_keywords_tuple: tuple[str, ...] = (),
+    serp_location: str = "United States",
+    serp_gl: str = "us",
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
+    """
+    On-demand Competitor Google Ads Downloader (cached 7 days):
+      1) Pulls Google Ads Transparency Center creatives per competitor (formats, active dates, legal advertiser, preview links)
+      2) Enriches top TEXT (and image/video) creatives via google_ads_transparency_center_ad_details to pull real Headlines, Descriptions, CTAs & Final URLs
+      3) Optionally runs Live Google SERP checks on BOFU keywords to capture real triggering keywords + live search ads
+    Returns: (summary_df, creatives_df, live_auction_df, status_msg)
+    """
+    summary_rows, creative_rows, live_ads_rows, errors = [], [], [], []
+    credits_used = 0
+    end_d = datetime.now(timezone.utc).date()
+    start_d_str = (end_d - timedelta(days=int(days_back))).strftime("%Y%m%d") if int(days_back) > 0 else ""
+    end_d_str = (end_d + timedelta(days=1)).strftime("%Y%m%d") if int(days_back) > 0 else ""
+
+    def _scan_rival_transparency(pair: tuple[str, str]):
+        cname, domain = pair
+        params = {
+            "engine": "google_ads_transparency_center",
+            "text": domain,
+            "num": 40,
+        }
+        if region_code:
+            params["region"] = region_code
+        if platform_filter and platform_filter != "ALL":
+            params["platform"] = platform_filter
+        if start_d_str and end_d_str:
+            params["start_date"] = start_d_str
+            params["end_date"] = end_d_str
+        tdata = _serpapi_get(params, api_key)
+        if "error" in tdata:
+            raise RuntimeError(f"{cname}: {tdata['error']}")
+        return cname, domain, tdata
+
+    # Step 1: Transparency Center list per competitor (1 credit each)
+    raw_by_rival = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {ex.submit(_scan_rival_transparency, pair): pair for pair in competitors_tuple}
+        for fut in concurrent.futures.as_completed(futs):
+            credits_used += 1
+            try:
+                raw_by_rival.append(fut.result())
+            except Exception as exc:
+                errors.append(str(exc))
+
+    # Queue top creatives for Ad Details enrichment (prioritize TEXT ads so we extract real headlines & descriptions!)
+    detail_jobs: list[tuple[str, str, str, str, dict]] = []
+    base_creatives_map: dict[tuple[str, str], dict] = {}
+
+    for cname, domain, tdata in raw_by_rival:
+        creatives = tdata.get("ad_creatives") or []
+        tot_res = int((tdata.get("search_information") or {}).get("total_results") or len(creatives))
+        sample_adv = next((str(c.get("advertiser") or "").strip() for c in creatives if c.get("advertiser")), "—")
+        sample_adv_id = next((str(c.get("advertiser_id") or "").strip() for c in creatives if c.get("advertiser_id")), "")
+        fmts_cnt: dict[str, int] = {}
+        dates_valid = []
+
+        for c in creatives:
+            fmt = str(c.get("format") or "Unknown").strip().title()
+            fmts_cnt[fmt] = fmts_cnt.get(fmt, 0) + 1
+            last_dt = _format_serpapi_date(c.get("last_shown"))
+            first_dt = _format_serpapi_date(c.get("first_shown"))
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", last_dt):
+                dates_valid.append(last_dt)
+            adv_id = str(c.get("advertiser_id") or sample_adv_id or "").strip()
+            cr_id = str(c.get("creative_id") or "").strip()
+            det_link = str(c.get("details_link") or "").strip()
+            if not det_link and adv_id and cr_id:
+                det_link = f"https://adstransparency.google.com/advertiser/{adv_id}/creative/{cr_id}"
+            elif not det_link:
+                det_link = f"https://adstransparency.google.com/?domain={domain}"
+
+            rec = {
+                "Competitor": cname,
+                "Domain": domain,
+                "Source": "Ads Transparency Center",
+                "Verified Advertiser": str(c.get("advertiser") or sample_adv or "—").strip(),
+                "Advertiser ID": adv_id or "—",
+                "Creative ID": cr_id or "—",
+                "Format": fmt,
+                "Platform": platform_filter if platform_filter != "ALL" else "All Google Platforms",
+                "Headline": "",
+                "Description / Ad Copy": "",
+                "Call to Action": "",
+                "Keywords / Copy Themes": "",
+                "Destination URL": f"https://{c.get('target_domain')}" if c.get("target_domain") else f"https://{domain}",
+                "Preview / Image URL": str(c.get("image") or "").strip(),
+                "Transparency Link": det_link,
+                "First Shown": first_dt,
+                "Last Shown": last_dt,
+                "Days Active": int(c.get("total_days_shown") or 0),
+                "_has_details": False,
+            }
+            if cr_id:
+                base_creatives_map[(cname, cr_id)] = rec
+            creative_rows.append(rec)
+
+        # Pick up to details_per_rival creatives for Ad Details API (TEXT first, then IMAGE/VIDEO)
+        if int(details_per_rival) > 0 and creatives:
+            sorted_for_det = sorted(
+                [c for c in creatives if c.get("advertiser_id") and c.get("creative_id")],
+                key=lambda x: (0 if str(x.get("format") or "").lower() == "text" else 1, -int(x.get("total_days_shown") or 0)),
+            )
+            for c_pick in sorted_for_det[: int(details_per_rival)]:
+                detail_jobs.append((
+                    cname,
+                    domain,
+                    str(c_pick["advertiser_id"]).strip(),
+                    str(c_pick["creative_id"]).strip(),
+                    c_pick,
+                ))
+
+        fmt_summary = ", ".join(f"{k} ({v})" for k, v in sorted(fmts_cnt.items(), key=lambda kv: -kv[1])) if fmts_cnt else "None"
+        summary_rows.append({
+            "Competitor": cname,
+            "Domain": domain,
+            "Verified Legal Advertiser": sample_adv,
+            "Active Creatives Found": tot_res,
+            "Creatives Fetched": len(creatives),
+            "Text Ads": fmts_cnt.get("Text", 0),
+            "Image Ads": fmts_cnt.get("Image", 0),
+            "Video Ads": fmts_cnt.get("Video", 0),
+            "Formats Breakdown": fmt_summary,
+            "Latest Shown": max(dates_valid) if dates_valid else "—",
+            "Transparency Center": f"https://adstransparency.google.com/?domain={domain}" + ("&region=US" if region_code == "2840" else ""),
+        })
+
+    # Step 2: Enrich selected creatives with exact Headlines, Descriptions, CTAs & Final URLs
+    if detail_jobs:
+        def _pull_detail(job):
+            cname, domain, adv_id, cr_id, _ = job
+            d_params = {
+                "engine": "google_ads_transparency_center_ad_details",
+                "advertiser_id": adv_id,
+                "creative_id": cr_id,
+            }
+            if region_code:
+                d_params["region"] = region_code
+            d_json = _serpapi_get(d_params, api_key)
+            if "error" in d_json:
+                raise RuntimeError(f"{cname}/{cr_id}: {d_json['error']}")
+            return cname, cr_id, _parse_ad_details_payload(d_json)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+            futs = {ex.submit(_pull_detail, jb): jb for jb in detail_jobs}
+            for fut in concurrent.futures.as_completed(futs):
+                credits_used += 1
+                try:
+                    cname_d, cr_id_d, parsed_d = fut.result()
+                    target_rec = base_creatives_map.get((cname_d, cr_id_d))
+                    if target_rec is not None:
+                        target_rec["Headline"] = parsed_d["headline"]
+                        target_rec["Description / Ad Copy"] = parsed_d["description"]
+                        target_rec["Call to Action"] = parsed_d["cta"]
+                        if parsed_d["link"]:
+                            target_rec["Destination URL"] = parsed_d["link"]
+                        if parsed_d["image"] and not target_rec["Preview / Image URL"]:
+                            target_rec["Preview / Image URL"] = parsed_d["image"]
+                        target_rec["_has_details"] = True
+                except Exception as exc:
+                    errors.append(str(exc))
+
+    # Step 3: Optional Live Google SERP Check to capture real triggering Keywords + live Search Ads
+    live_kws_by_domain: dict[str, set[str]] = {}
+    comp_domain_lookup = {dom.lower(): cname for cname, dom in competitors_tuple}
+    if live_keywords_tuple:
+        def _check_live_serp(kw: str) -> list[dict]:
+            sdata = _serpapi_get(
+                {"engine": "google", "q": kw, "location": serp_location, "hl": "en", "gl": serp_gl, "num": 10},
+                api_key,
+            )
+            if "error" in sdata:
+                raise RuntimeError(f"SERP '{kw}': {sdata['error']}")
+            hits = []
+            raw_ads = (sdata.get("ads") or []) + (sdata.get("top_ads") or []) + (sdata.get("bottom_ads") or [])
+            for ad in raw_ads:
+                ad_link = str(ad.get("link") or ad.get("tracking_link") or "")
+                disp_link = str(ad.get("displayed_link") or "")
+                combined = f"{ad_link} {disp_link}".lower()
+                matched_comp = _match_ad_advertiser_by_domain(ad_link, disp_link)
+                matched_dom = ""
+                for dom_k, cn_k in comp_domain_lookup.items():
+                    if dom_k in combined:
+                        matched_comp = cn_k
+                        matched_dom = dom_k
+                        break
+                sitelinks = [str(sl.get("title") or "").strip() for sl in (ad.get("sitelinks") or []) if isinstance(sl, dict) and sl.get("title")]
+                hits.append({
+                    "Triggering Keyword": kw,
+                    "Competitor": matched_comp,
+                    "Domain": matched_dom or (urlparse(ad_link).netloc.replace("www.", "").lower() if ad_link else "—"),
+                    "Format": "Search Text (Live Auction)",
+                    "Ad Slot": str(ad.get("block_position") or "Top").title(),
+                    "Headline": str(ad.get("title") or "").strip(),
+                    "Description / Ad Copy": str(ad.get("description") or ad.get("snippet") or "").strip(),
+                    "Sitelinks / Extensions": " | ".join(sitelinks[:4]) if sitelinks else "—",
+                    "Destination URL": ad_link or disp_link,
+                })
+            return hits
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            futs = {ex.submit(_check_live_serp, kw): kw for kw in live_keywords_tuple}
+            for fut in concurrent.futures.as_completed(futs):
+                credits_used += 1
+                try:
+                    for h_row in fut.result():
+                        live_ads_rows.append(h_row)
+                        if h_row["Domain"] and h_row["Domain"] != "—":
+                            live_kws_by_domain.setdefault(h_row["Domain"].lower(), set()).add(h_row["Triggering Keyword"])
+                except Exception as exc:
+                    errors.append(str(exc))
+
+    # Populate transparent Keywords / Copy Themes column (never invents private Google Ads bid lists!)
+    for rec in creative_rows:
+        live_kws = sorted(live_kws_by_domain.get(rec["Domain"].lower(), set()))
+        themes = _extract_ad_copy_themes(rec["Headline"], rec["Description / Ad Copy"], rec["Destination URL"], rec["Domain"])
+        parts = []
+        if live_kws:
+            parts.append(f"Live Auction KWs: {', '.join(live_kws[:4])}")
+        if themes != "—":
+            parts.append(f"Copy Themes: {themes}")
+        rec["Keywords / Copy Themes"] = " • ".join(parts) if parts else "Open preview (Image/Video creative)"
+        if not rec["Headline"]:
+            rec["Headline"] = "(Visual Creative — see Preview / Transparency Link)" if rec["Format"] in ("Image", "Video") else "(Click Ad Details depth > 0 to fetch text copy)"
+        if not rec["Description / Ad Copy"]:
+            rec["Description / Ad Copy"] = "—"
+        if not rec["Call to Action"]:
+            rec["Call to Action"] = "—"
+
+    summary_df = pd.DataFrame(summary_rows).sort_values("Active Creatives Found", ascending=False).reset_index(drop=True) if summary_rows else pd.DataFrame()
+    creatives_df = (
+        pd.DataFrame(creative_rows)
+        .sort_values(["_has_details", "Competitor", "Days Active"], ascending=[False, True, False])
+        .drop(columns=["_has_details"], errors="ignore")
+        .reset_index(drop=True)
+        if creative_rows else pd.DataFrame()
+    )
+    live_df_out = pd.DataFrame(live_ads_rows).drop_duplicates(subset=["Triggering Keyword", "Competitor", "Headline"]).reset_index(drop=True) if live_ads_rows else pd.DataFrame()
+
+    ts_str = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
+    if errors and summary_df.empty and creatives_df.empty and live_df_out.empty:
+        return summary_df, creatives_df, live_df_out, f"SerpApi Error: {errors[0]}"
+    warn_sfx = f" ({len(errors)} partial item warning(s))" if errors else ""
+    return (
+        summary_df,
+        creatives_df,
+        live_df_out,
+        f"Downloaded {len(creatives_df):,} creatives across {len(summary_df)} competitors + {len(live_df_out):,} live SERP ads ({credits_used} SerpApi credits • cached 7 days • {ts_str}){warn_sfx}",
+    )
+
+
+def _pdf_safe_latin1(text: str) -> str:
+    """Normalizes Unicode punctuation into clean Latin-1/ASCII for pure-Python PDF fallback."""
+    repl = {
+        "\u2014": "-", "\u2013": "-", "\u2018": "'", "\u2019": "'",
+        "\u201c": '"', "\u201d": '"', "\u2022": "*", "\u2192": "->",
+        "\u2026": "...", "\u00a0": " ", "\u2264": "<=", "\u2265": ">=",
+    }
+    s = str(text or "")
+    for k, v in repl.items():
+        s = s.replace(k, v)
+    return s.encode("latin-1", "replace").decode("latin-1")
+
+
+def _build_pure_python_pdf_fallback(title: str, subtitle: str, sections: list[tuple[str, list[str]]]) -> bytes:
+    """Zero-dependency valid PDF 1.4 generator (Helvetica/Helvetica-Bold) used automatically if reportlab is not installed."""
+    import textwrap
+
+    pages_ops: list[list[str]] = []
+    page_w, page_h = 792, 612  # US Letter Landscape
+    margin_x, top_y, bottom_y = 40, 560, 44
+
+    def _esc_pdf(s: str) -> str:
+        return _pdf_safe_latin1(s).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    def _new_page(is_first: bool = False) -> tuple[list[str], int]:
+        ops = []
+        # Connext Midnight header bar
+        ops.append("0.043 0.071 0.129 rg")
+        ops.append(f"0 {page_h - 46} {page_w} 46 re f")
+        ops.append("0.898 0.545 0.145 rg")
+        ops.append(f"0 {page_h - 49} {page_w} 3 re f")
+        ops.append("1 1 1 rg")
+        ops.append(f"BT /F2 13 Tf {margin_x} {page_h - 26} Td ({_esc_pdf(title)}) Tj ET")
+        ops.append("0.79 0.84 0.90 rg")
+        ops.append(f"BT /F1 8.5 Tf {margin_x} {page_h - 39} Td ({_esc_pdf(subtitle)}) Tj ET")
+        ops.append("0.06 0.09 0.16 rg")
+        return ops, (page_h - 68)
+
+    cur_ops, y = _new_page(is_first=True)
+    for sec_title, body_lines in sections:
+        if y < bottom_y + 42:
+            pages_ops.append(cur_ops)
+            cur_ops, y = _new_page()
+        cur_ops.append("0.0 0.353 0.675 rg")
+        cur_ops.append(f"BT /F2 11 Tf {margin_x} {y} Td ({_esc_pdf(sec_title)}) Tj ET")
+        y -= 5
+        cur_ops.append("0.88 0.91 0.94 RG 0.8 w")
+        cur_ops.append(f"{margin_x} {y} m {page_w - margin_x} {y} l S")
+        y -= 13
+        cur_ops.append("0.12 0.16 0.23 rg")
+        for raw_ln in body_lines:
+            wrapped = textwrap.wrap(str(raw_ln or ""), width=124) or [""]
+            for wln in wrapped:
+                if y < bottom_y + 14:
+                    pages_ops.append(cur_ops)
+                    cur_ops, y = _new_page()
+                    cur_ops.append("0.12 0.16 0.23 rg")
+                is_bold = wln.startswith("[") or wln.startswith("COMPETITOR:")
+                font_id = "/F2" if is_bold else "/F1"
+                cur_ops.append(f"BT {font_id} 8.5 Tf {margin_x} {y} Td ({_esc_pdf(wln)}) Tj ET")
+                y -= 11.5
+        y -= 8
+
+    pages_ops.append(cur_ops)
+
+    # Add page footers
+    tot_p = len(pages_ops)
+    for p_idx, ops in enumerate(pages_ops, 1):
+        ops.append("0.39 0.45 0.54 rg")
+        ops.append(f"BT /F1 7.5 Tf {margin_x} 20 Td (Connext Global Solutions | Competitive Google Ads Intelligence Report) Tj ET")
+        ops.append(f"BT /F1 7.5 Tf {page_w - 95} 20 Td (Page {p_idx} of {tot_p}) Tj ET")
+
+    # Assemble PDF 1.4 object stream
+    objs: list[bytes] = []
+    objs.append(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
+    # Placeholder for Pages (obj 2)
+    objs.append(b"")
+    objs.append(b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
+    objs.append(b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj\n")
+
+    page_refs = []
+    next_id = 5
+    for ops in pages_ops:
+        stream_bytes = ("\n".join(ops)).encode("latin-1", "replace")
+        content_id = next_id
+        page_id = next_id + 1
+        next_id += 2
+        objs.append(
+            f"{content_id} 0 obj << /Length {len(stream_bytes)} >> stream\n".encode("ascii")
+            + stream_bytes
+            + b"\nendstream endobj\n"
+        )
+        objs.append(
+            f"{page_id} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w} {page_h}] "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_id} 0 R >> endobj\n".encode("ascii")
+        )
+        page_refs.append(f"{page_id} 0 R")
+
+    objs[1] = f"2 0 obj << /Type /Pages /Kids [{' '.join(page_refs)}] /Count {len(page_refs)} >> endobj\n".encode("ascii")
+
+    buf = io.BytesIO()
+    buf.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(buf.tell())
+        buf.write(obj)
+    xref_pos = buf.tell()
+    buf.write(f"xref\n0 {len(offsets)}\n".encode("ascii"))
+    buf.write(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        buf.write(f"{off:010d} 00000 n \n".encode("ascii"))
+    buf.write(f"trailer << /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF".encode("ascii"))
+    return buf.getvalue()
+
+
+def build_competitor_ads_pdf_bytes(
+    summary_df: pd.DataFrame,
+    creatives_df: pd.DataFrame,
+    live_ads_df: pd.DataFrame,
+    region_label: str = "United States (US)",
+    platform_label: str = "ALL",
+    days_back: int = 90,
+    gemini_counter_md: str = "",
+) -> tuple[bytes, str]:
+    """
+    Generates a Connext-branded Landscape PDF Competitor Google Ads Dossier (formats, headlines, descriptions,
+    CTAs, triggering keywords / copy themes, destination URLs & active dates).
+    Uses ReportLab if installed; falls back cleanly to a zero-dependency pure-Python PDF generator.
+    """
+    gen_date = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
+    win_lbl = f"Last {days_back} Days" if int(days_back) > 0 else "All Available Time"
+    title_str = "Connext Global — Competitor Google Ads Intelligence Report"
+    sub_str = f"Region: {region_label}  |  Platform: {platform_label}  |  Window: {win_lbl}  |  Generated: {gen_date}"
+
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import landscape, letter
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.lib.units import inch
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(
+            buf,
+            pagesize=landscape(letter),
+            leftMargin=0.45 * inch,
+            rightMargin=0.45 * inch,
+            topMargin=0.55 * inch,
+            bottomMargin=0.50 * inch,
+            title=title_str,
+            author="Connext Global SEO & Paid Intelligence Suite",
+        )
+        styles = getSampleStyleSheet()
+        c_midnight = colors.HexColor("#0B1221")
+        c_blue = colors.HexColor("#005AAC")
+        c_sun = colors.HexColor("#E58B25")
+        c_slate = colors.HexColor("#334155")
+        c_ash = colors.HexColor("#64748B")
+        c_line = colors.HexColor("#CBD5E1")
+        c_bg_soft = colors.HexColor("#F8FAFC")
+
+        st_h1 = ParagraphStyle("CnxtH1", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=15, leading=19, textColor=colors.white, spaceAfter=2)
+        st_sub = ParagraphStyle("CnxtSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, leading=11, textColor=colors.HexColor("#CBD5E1"))
+        st_sec = ParagraphStyle("CnxtSec", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.5, leading=15, textColor=c_blue, spaceBefore=10, spaceAfter=5)
+        st_note = ParagraphStyle("CnxtNote", parent=styles["Normal"], fontName="Helvetica", fontSize=8, leading=11, textColor=c_ash, spaceAfter=6)
+        st_cell = ParagraphStyle("CnxtCell", parent=styles["Normal"], fontName="Helvetica", fontSize=7.5, leading=9.8, textColor=colors.HexColor("#0F172A"))
+        st_cell_b = ParagraphStyle("CnxtCellB", parent=st_cell, fontName="Helvetica-Bold")
+        st_hdr = ParagraphStyle("CnxtHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.8, leading=10, textColor=colors.white)
+
+        def _p(txt, bold: bool = False) -> Paragraph:
+            safe = html.escape(str(txt if (txt is not None and pd.notna(txt)) else "—"))
+            return Paragraph(safe, st_cell_b if bold else st_cell)
+
+        def _ph(txt) -> Paragraph:
+            return Paragraph(html.escape(str(txt)), st_hdr)
+
+        story = []
+        # Branded Banner Header Table
+        hdr_tbl = Table([[Paragraph(html.escape(title_str), st_h1)], [Paragraph(html.escape(sub_str), st_sub)]], colWidths=[10.1 * inch])
+        hdr_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), c_midnight),
+            ("LINEBELOW", (0, 1), (-1, 1), 3, c_sun),
+            ("LEFTPADDING", (0, 0), (-1, -1), 14),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 14),
+            ("TOPPADDING", (0, 0), (0, 0), 10),
+            ("BOTTOMPADDING", (0, 1), (0, 1), 9),
+        ]))
+        story.append(hdr_tbl)
+        story.append(Spacer(1, 8))
+
+        # Executive KPI Strip
+        n_rivals = len(summary_df) if summary_df is not None else 0
+        n_active = int((summary_df["Active Creatives Found"] > 0).sum()) if (summary_df is not None and not summary_df.empty and "Active Creatives Found" in summary_df.columns) else 0
+        n_creatives = len(creatives_df) if creatives_df is not None else 0
+        n_live = len(live_ads_df) if live_ads_df is not None else 0
+        kpi_tbl = Table(
+            [[
+                _p(f"Competitors Scanned: {n_rivals} ({n_active} Active)", bold=True),
+                _p(f"Ad Creatives Cataloged: {n_creatives:,}", bold=True),
+                _p(f"Live US SERP Ads Captured: {n_live:,}", bold=True),
+                _p("Source: Google Ads Transparency + Live SERP", bold=False),
+            ]],
+            colWidths=[2.45 * inch, 2.35 * inch, 2.35 * inch, 2.95 * inch],
+        )
+        kpi_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), c_bg_soft),
+            ("BOX", (0, 0), (-1, -1), 0.75, c_line),
+            ("INNERGRID", (0, 0), (-1, -1), 0.5, c_line),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        story.append(kpi_tbl)
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(
+            "Data Integrity Note: Google Ads Transparency Center publicly discloses ad formats, legal advertiser, dates shown, headlines, descriptions, CTAs, and destination URLs—it does not expose private Google Ads keyword bid lists. Real triggering keywords are captured from Live Google SERP auction checks; copy themes are extracted deterministically from verified ad copy.",
+            st_note,
+        ))
+
+        # Section 1: Competitor Scorecard
+        if summary_df is not None and not summary_df.empty:
+            story.append(Paragraph("1. Competitor Google Ads Activity Scorecard", st_sec))
+            s_rows = [[_ph("Competitor"), _ph("Domain"), _ph("Legal Advertiser"), _ph("Active Ads"), _ph("Formats Breakdown"), _ph("Latest Shown")]]
+            for _, r in summary_df.iterrows():
+                s_rows.append([
+                    _p(r.get("Competitor", ""), bold=True),
+                    _p(r.get("Domain", "")),
+                    _p(trunc_text(str(r.get("Verified Legal Advertiser", "—")), 34)),
+                    _p(f"{int(r.get('Active Creatives Found', 0)):,}", bold=True),
+                    _p(r.get("Formats Breakdown", "—")),
+                    _p(r.get("Latest Shown", "—")),
+                ])
+            s_tbl = Table(s_rows, colWidths=[1.2 * inch, 1.45 * inch, 2.15 * inch, 0.85 * inch, 3.35 * inch, 1.1 * inch], repeatRows=1)
+            s_tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), c_blue),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
+                ("GRID", (0, 0), (-1, -1), 0.4, c_line),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]))
+            story.append(s_tbl)
+            story.append(Spacer(1, 8))
+
+        # Section 2: Detailed Ad Creatives Catalog
+        if creatives_df is not None and not creatives_df.empty:
+            story.append(Paragraph(f"2. Competitor Google Ad Creatives Catalog ({min(len(creatives_df), 180)} of {len(creatives_df)} Ads)", st_sec))
+            c_rows = [[_ph("Competitor"), _ph("Format"), _ph("Headline & CTA"), _ph("Description / Ad Copy"), _ph("Keywords / Copy Themes"), _ph("Destination & Active Dates")]]
+            for _, r in creatives_df.head(180).iterrows():
+                hl_txt = str(r.get("Headline") or "—")
+                cta_txt = str(r.get("Call to Action") or "—")
+                hl_cell = f"{hl_txt} [CTA: {cta_txt}]" if cta_txt not in ("", "—") else hl_txt
+                dest_short = trunc_text(str(r.get("Destination URL") or "—"), 48)
+                dt_rng = f"{r.get('First Shown', '—')} to {r.get('Last Shown', '—')} ({int(r.get('Days Active', 0))}d)"
+                c_rows.append([
+                    _p(f"{r.get('Competitor', '')} ({r.get('Domain', '')})", bold=True),
+                    _p(r.get("Format", "—")),
+                    _p(trunc_text(hl_cell, 110)),
+                    _p(trunc_text(str(r.get("Description / Ad Copy") or "—"), 175)),
+                    _p(trunc_text(str(r.get("Keywords / Copy Themes") or "—"), 115)),
+                    _p(f"{dest_short} | {dt_rng}"),
+                ])
+            c_tbl = Table(c_rows, colWidths=[1.25 * inch, 0.72 * inch, 2.05 * inch, 2.45 * inch, 1.85 * inch, 1.78 * inch], repeatRows=1)
+            c_tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), c_midnight),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
+                ("GRID", (0, 0), (-1, -1), 0.35, c_line),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]))
+            story.append(c_tbl)
+            story.append(Spacer(1, 8))
+
+        # Section 3: Live Google SERP Auction Keywords & Ads
+        if live_ads_df is not None and not live_ads_df.empty:
+            story.append(Paragraph(f"3. Live Search Auction Keywords & Ads Detected ({len(live_ads_df)} Hits)", st_sec))
+            l_rows = [[_ph("Triggering Keyword"), _ph("Advertiser"), _ph("Slot"), _ph("Live Ad Headline"), _ph("Live Ad Description"), _ph("Landing Page")]]
+            for _, r in live_ads_df.head(80).iterrows():
+                kw_v = r.get("Triggering Keyword", r.get("Trending Keyword", "—"))
+                adv_v = r.get("Competitor", r.get("Advertiser", "—"))
+                hl_v = r.get("Headline", r.get("Ad Headline", "—"))
+                desc_v = r.get("Description / Ad Copy", r.get("Ad Description", "—"))
+                lp_v = r.get("Destination URL", r.get("Landing Page", "—"))
+                l_rows.append([
+                    _p(kw_v, bold=True),
+                    _p(adv_v),
+                    _p(r.get("Ad Slot", "Top")),
+                    _p(trunc_text(str(hl_v), 95)),
+                    _p(trunc_text(str(desc_v), 155)),
+                    _p(trunc_text(str(lp_v), 55)),
+                ])
+            l_tbl = Table(l_rows, colWidths=[1.65 * inch, 1.15 * inch, 0.65 * inch, 2.15 * inch, 2.85 * inch, 1.65 * inch], repeatRows=1)
+            l_tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), c_blue),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
+                ("GRID", (0, 0), (-1, -1), 0.35, c_line),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]))
+            story.append(l_tbl)
+            story.append(Spacer(1, 8))
+
+        # Section 4: Optional Gemini Counter-Strategy
+        if gemini_counter_md and str(gemini_counter_md).strip():
+            story.append(Paragraph("4. Connext Paid Search Counter-Strategy (Gemini AI)", st_sec))
+            for para_ln in str(gemini_counter_md).splitlines():
+                clean_ln = re.sub(r"\*\*([^*]+)\*\*", r"\1", para_ln).strip()
+                if clean_ln:
+                    story.append(Paragraph(html.escape(clean_ln), st_cell))
+                    story.append(Spacer(1, 2))
+
+        def _draw_footer(canvas_obj, doc_obj):
+            canvas_obj.saveState()
+            canvas_obj.setFont("Helvetica", 7.5)
+            canvas_obj.setFillColor(c_ash)
+            canvas_obj.drawString(0.45 * inch, 0.28 * inch, "Connext Global Solutions | Confidential Competitive Google Ads Report")
+            canvas_obj.drawRightString(landscape(letter)[0] - 0.45 * inch, 0.28 * inch, f"Page {doc_obj.page}")
+            canvas_obj.restoreState()
+
+        doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
+        return buf.getvalue(), "ReportLab Branded PDF"
+    except Exception:
+        # Automatic zero-dependency pure-Python PDF fallback (guaranteed to work even without reportlab in requirements.txt!)
+        fb_sections: list[tuple[str, list[str]]] = []
+        if summary_df is not None and not summary_df.empty:
+            s_lines = []
+            for _, r in summary_df.iterrows():
+                s_lines.append(
+                    f"[{r.get('Competitor', '')}] ({r.get('Domain', '')}) | Active: {int(r.get('Active Creatives Found', 0)):,} "
+                    f"| Formats: {r.get('Formats Breakdown', '—')} | Legal: {r.get('Verified Legal Advertiser', '—')} | Latest: {r.get('Latest Shown', '—')}"
+                )
+            fb_sections.append(("1. Competitor Google Ads Activity Scorecard", s_lines))
+        if creatives_df is not None and not creatives_df.empty:
+            c_lines = []
+            for _, r in creatives_df.head(150).iterrows():
+                c_lines.append(
+                    f"[{r.get('Competitor', '')} | {r.get('Format', '')}] Headline: {trunc_text(str(r.get('Headline', '—')), 90)} | CTA: {r.get('Call to Action', '—')}"
+                )
+                c_lines.append(f"   Desc: {trunc_text(str(r.get('Description / Ad Copy', '—')), 150)}")
+                c_lines.append(
+                    f"   Keywords/Themes: {trunc_text(str(r.get('Keywords / Copy Themes', '—')), 115)} | URL: {trunc_text(str(r.get('Destination URL', '—')), 55)} | {r.get('First Shown', '—')}..{r.get('Last Shown', '—')}"
+                )
+            fb_sections.append((f"2. Competitor Google Ad Creatives Catalog ({len(creatives_df)} Ads)", c_lines))
+        if live_ads_df is not None and not live_ads_df.empty:
+            l_lines = []
+            for _, r in live_ads_df.head(80).iterrows():
+                kw_v = r.get("Triggering Keyword", r.get("Trending Keyword", "—"))
+                adv_v = r.get("Competitor", r.get("Advertiser", "—"))
+                hl_v = r.get("Headline", r.get("Ad Headline", "—"))
+                desc_v = r.get("Description / Ad Copy", r.get("Ad Description", "—"))
+                l_lines.append(f"[KW: {kw_v}] {adv_v} ({r.get('Ad Slot', 'Top')}): {trunc_text(str(hl_v), 85)} — {trunc_text(str(desc_v), 120)}")
+            fb_sections.append((f"3. Live Search Auction Keywords & Ads ({len(live_ads_df)} Hits)", l_lines))
+        if gemini_counter_md and str(gemini_counter_md).strip():
+            fb_sections.append(("4. Connext Paid Search Counter-Strategy", [ln for ln in str(gemini_counter_md).splitlines() if ln.strip()]))
+        if not fb_sections:
+            fb_sections.append(("Report Status", ["No competitor ad creatives were found for the selected filters."]))
+        return _build_pure_python_pdf_fallback(title_str, sub_str, fb_sections), "Built-In PDF Engine"
 
 
 def _is_trends_rising_relevant(rq_clean: str, strict_b2b: bool = True) -> bool:
@@ -6543,8 +7596,9 @@ PPC_COMPETITOR_AND_BRAND_DRIFT = [
     "microsourcing", "cmit solutions", "24-7 intouch", "intouchcx", "foundever",
     "sitel", "sykes", "ttec", "genpact", "wns", "cognizant", "infosys", "wipro",
     "hcl", "emapta", "solvo", "solvo global", "op360", "lean solutions", "toa global",
-    "bairesdev", "outsourced ph", "joingenius", "hirewithnear", "bruntwork",
-    "wing assistant", "belay", "time etc", "upwork", "fiverr", "toptal", "deel",
+    "bairesdev", "outsourced ph", "outsourced co", "joingenius", "hirewithnear", "bruntwork",
+    "wing assistant", "belay", "time etc", "upwork", "fiverr", "toptal", "andela",
+    "kmc teams", "hire horatio", "horatio bpo", "deel",
     "remote.com", "gusto", "adp", "bpo seats", "www",
 ]
 
@@ -6566,7 +7620,7 @@ PPC_UNSAFE_SINGLE_WORD_NGRAMS = {
     "bpo", "solutions", "partner", "partners", "dedicated", "managed", "cost", "pricing",
 }
 
-_CONNEXT_ADS_SCRIPT_TEMPLATE = '/**\n * ============================================================================\n * CONNEXT GLOBAL - AUTOMATED SHARED NEGATIVE KEYWORD LIST SYNC & AUTO-AUDITOR\n * ============================================================================\n * Generated from Connext SEO & Paid Search Intelligence Suite.\n *\n * Operating Modes (set CONFIG.MODE below):\n *   1. "INLINE_APPROVED" -> Immediately uploads the approved negatives embedded below\n *                           from your Streamlit audit session (zero Sheet setup needed!)\n *   2. "SYNC_FROM_SHEET" -> Syncs approved negatives from your Google Sheet ("PendingNegatives" tab)\n *                           Columns: Keyword | MatchType | TargetList | Status\n *   3. "AUTO_AUDIT"      -> Scheduled GAQL search_term_view scanner + optional Gemini API pass\n *   4. "BOTH"            -> Runs SYNC_FROM_SHEET first, then scheduled AUTO_AUDIT\n *\n * SAFETY: Keep DRY_RUN = true on your first run, inspect Logs / AuditLog tab,\n * then set DRY_RUN = false before scheduling daily/weekly.\n */\n\nconst CONFIG = {\n  MODE: "__DEFAULT_MODE__", // "INLINE_APPROVED" | "SYNC_FROM_SHEET" | "AUTO_AUDIT" | "BOTH"\n  DRY_RUN: true,            // Set to false to write changes to Google Ads Shared Lists\n\n  // Master Google Sheet (tabs: "PendingNegatives" & "AuditLog")\n  SPREADSHEET_URL: "__SHEET_URL__",\n  PENDING_TAB: "PendingNegatives",\n  AUDIT_LOG_TAB: "AuditLog",\n  EMAIL_RECIPIENT: "__EMAIL_RECIPIENT__",\n\n  // Account Safety Guardrails\n  MAX_ADDITIONS_PER_RUN: 250,\n  MAX_KEYWORDS_PER_SHARED_LIST: 4950, // Google Ads hard limit is 5,000 per shared list\n  AUTO_ATTACH_TO_SEARCH_CAMPAIGNS: true,\n  CREATE_MISSING_LISTS: true,\n\n  // Scheduled AUTO_AUDIT Settings\n  LOOKBACK_DURING: "LAST_14_DAYS", // LAST_7_DAYS | LAST_14_DAYS | LAST_30_DAYS\n  MIN_CLICKS_FOR_AUDIT: 1,\n  MIN_COST_FOR_GEMINI: 15.0,       // Ambiguous 0-conv spend threshold for Gemini review\n\n  // Optional Gemini API Key (leave "" to run deterministic B2B rules only)\n  GEMINI_API_KEY: "",\n  GEMINI_MODEL: "gemini-3.8-flash",\n};\n\n// Pre-loaded Approved Net-New Negatives from Connext SEO Suite (used when MODE === "INLINE_APPROVED")\nconst INLINE_APPROVED_NEGATIVES = __INLINE_JSON__;\n\n// Protected B2B commercial phrases & delivery geos (never auto-excluded unless Job Seeker intent)\nconst PROTECTED_COMMERCIAL = [\n  "outsourcing", "outsource", "offshore staffing", "nearshore staffing",\n  "dedicated team", "dedicated teams", "staff augmentation", "virtual assistant",\n  "co-management", "employer of record", "accounting outsourcing", "medical billing",\n  "revenue cycle", "rcm", "back office", "bpo partner", "bpo services",\n  "bpo company", "us companies looking for outsourcing partners", "outsourcing partners",\n];\n\nconst PROTECTED_GEOS = [\n  "philippines", "manila", "cebu", "colombia", "medellin", "bogota",\n  "india", "mexico", "latam", "nearshore", "offshore",\n];\n\nconst UNSAFE_SINGLE_WORDS = new Set([\n  "remote", "global", "team", "teams", "staff", "staffing", "support", "service",\n  "services", "company", "companies", "outsourcing", "outsource", "offshore",\n  "nearshore", "virtual", "assistant", "billing", "medical", "accounting",\n  "finance", "software", "developer", "philippines", "colombia", "mexico", "india",\n  "bpo", "solutions", "partner", "partners", "dedicated", "managed", "cost", "pricing",\n]);\n\nconst B2B_SALARY_BENCHMARK_RE = /\\b(?:salary\\s*(?:benchmark|comparison|guide|calculator|savings)|(?:offshore|nearshore|outsourc\\w*|remote\\s*teams?)\\s+.*\\b(?:salary|salaries|compensation|wage|pay\\s*rate)|(?:salary|salaries|compensation|wage|pay\\s*rate)\\s+.*\\b(?:offshore|nearshore|outsourc\\w*|benchmark|comparison|calculator|savings))\\b/i;\nconst CONNEXT_BRAND_RE = /\\b(?:connext|connext\\s*global(?:\\s*solutions)?|connextglobal)\\b/i;\n\nconst DRIFT_RULES = [\n  {\n    targetList: "Job Applicant Exclusion",\n    driftType: "Drift Type 2: Job Seeker",\n    overrideProtection: true,\n    overrideBrand: true,\n    matchType: "Phrase",\n    terms: [\n      "jobs", "job", "careers", "career", "now hiring", "urgent hiring", "hiring now",\n      "we are hiring", "hiring near me", "bpo hiring", "call center hiring",\n      "salary", "salaries", "work from home", "wfh", "remote job", "remote jobs",\n      "apply for a job", "apply now", "apply online", "how to apply", "job application",\n      "resume", "glassdoor", "indeed", "jobstreet", "kalibrr", "internship", "login",\n      "log in", "portal", "sign in", "sign up", "employee portal", "employee login",\n      "employee benefits", "work at", "vacancies", "interview", "philippines jobs", "fresh graduate",\n    ],\n  },\n  {\n    targetList: "Negative KWs - General Terms",\n    driftType: "Drift Type 2: HR / Directory Lookup",\n    overrideProtection: true,\n    overrideBrand: true,\n    matchType: "Phrase",\n    terms: [\n      "contact number", "phone number", "office address", "company address",\n      "office location", "headquarters", "customer service number", "hr email",\n    ],\n  },\n  {\n    targetList: "COMPETITORS - Negative KWs",\n    driftType: "Drift Type 1: Competitor / Brand",\n    overrideProtection: true,\n    overrideBrand: false,\n    matchType: "Phrase",\n    terms: [\n      "accenture", "shepherd", "panorama", "clutch", "cloudstaff", "taskus",\n      "concentrix", "alorica", "teleperformance", "exl", "iqor", "kmc solutions",\n      "microsourcing", "cmit solutions", "24-7 intouch", "foundever", "emapta",\n      "solvo", "op360", "lean solutions", "toa global", "bairesdev", "www",\n    ],\n  },\n  {\n    targetList: "Generic Negative KWs",\n    driftType: "Drift Type 3: Generic / Macro",\n    overrideProtection: false,\n    overrideBrand: false,\n    matchType: "Phrase",\n    terms: [\n      "free", "template", "pdf", "course", "tutorial", "what is",\n      "definition", "wikipedia", "reddit", "youtube", "how to become",\n      "homework", "unpaid", "volunteer", "largest bpo", "list of bpo",\n    ],\n  },\n];\n\nfunction main() {\n  const isPreview = AdsApp.getExecutionInfo().isPreview();\n  const effectiveDryRun = CONFIG.DRY_RUN || isPreview;\n  Logger.log(`Connext Negative Sync | Mode=${CONFIG.MODE} | DryRun=${effectiveDryRun}`);\n\n  // 1. Load ALL existing Shared Negative Keyword Lists in the account to prevent duplicates\n  const registry = loadAllSharedNegativeLists();\n  Logger.log(`Loaded ${Object.keys(registry.listsByName).length} shared lists (${registry.allNegatives.length} existing keywords).`);\n\n  const actionsLog = [];\n  let addedCounter = 0;\n\n  if (CONFIG.MODE === "INLINE_APPROVED") {\n    addedCounter += runInlineSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "SYNC_FROM_SHEET" || CONFIG.MODE === "BOTH") {\n    addedCounter += runSheetSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "AUTO_AUDIT" || CONFIG.MODE === "BOTH") {\n    addedCounter += runAutoAudit(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n\n  if (actionsLog.length > 0) {\n    appendToAuditLog(actionsLog);\n    sendSummaryEmail(actionsLog, effectiveDryRun);\n  } else {\n    Logger.log("CLEAN: Zero new negative keywords needed.");\n  }\n  Logger.log(`Finished. Total queued/added: ${addedCounter}`);\n}\n\nfunction loadAllSharedNegativeLists() {\n  const listsByName = {};\n  const allNegatives = [];\n  const iterator = AdsApp.negativeKeywordLists().get();\n  while (iterator.hasNext()) {\n    const list = iterator.next();\n    const name = list.getName().trim();\n    const key = name.toLowerCase();\n    const kwIt = list.negativeKeywords().get();\n    let count = 0;\n    while (kwIt.hasNext()) {\n      const kw = kwIt.next();\n      const parsed = parseNegativeEntry(kw.getText().trim(), kw.getMatchType(), name);\n      if (parsed) {\n        allNegatives.push(parsed);\n        count++;\n      }\n    }\n    listsByName[key] = { name: name, entity: list, count: count };\n  }\n  return { listsByName, allNegatives };\n}\n\nfunction tokenize(text) {\n  return String(text || "").toLowerCase().replace(/[^\\w\\s]/g, " ").split(/\\s+/).filter(Boolean);\n}\n\nfunction parseNegativeEntry(rawText, apiMatchType, listName) {\n  const core = String(rawText || "").trim().replace(/^-+\\s*/, "");\n  const clean = core.replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim().toLowerCase();\n  const tokens = tokenize(clean);\n  if (!tokens.length) return null;\n  let matchType = String(apiMatchType || "BROAD").toUpperCase();\n  if (core.startsWith("[") && core.endsWith("]")) matchType = "EXACT";\n  else if (core.startsWith(\'"\') && core.endsWith(\'"\')) matchType = "PHRASE";\n  return { listName, raw: rawText, clean: tokens.join(" "), tokens, matchType };\n}\n\nfunction containsContiguous(haystack, needle) {\n  if (!needle.length || needle.length > haystack.length) return false;\n  for (let i = 0; i <= haystack.length - needle.length; i++) {\n    let ok = true;\n    for (let j = 0; j < needle.length; j++) {\n      if (haystack[i + j] !== needle[j]) { ok = false; break; }\n    }\n    if (ok) return true;\n  }\n  return false;\n}\n\nfunction isAlreadyCovered(term, allNegatives) {\n  const stTokens = tokenize(term);\n  if (!stTokens.length) return null;\n  const stNorm = stTokens.join(" ");\n  const stSet = new Set(stTokens);\n  for (let i = 0; i < allNegatives.length; i++) {\n    const neg = allNegatives[i];\n    if (neg.matchType === "EXACT" && neg.clean === stNorm) return neg;\n    if (neg.matchType === "PHRASE" && containsContiguous(stTokens, neg.tokens)) return neg;\n    if (neg.matchType === "BROAD" && neg.tokens.every(t => stSet.has(t))) return neg;\n  }\n  return null;\n}\n\nfunction isNegativeRedundant(keyword, matchType, allNegatives) {\n  const cand = parseNegativeEntry(formatForAdsApi(keyword, matchType), matchType, "");\n  if (!cand) return { listName: "Invalid" };\n  const candSet = new Set(cand.tokens);\n  for (let i = 0; i < allNegatives.length; i++) {\n    const neg = allNegatives[i];\n    if (neg.matchType === "EXACT") {\n      if (cand.matchType === "EXACT" && neg.clean === cand.clean) return neg;\n    } else if (neg.matchType === "PHRASE") {\n      if ((cand.matchType === "EXACT" || cand.matchType === "PHRASE") && containsContiguous(cand.tokens, neg.tokens)) return neg;\n    } else if (neg.matchType === "BROAD") {\n      if (neg.tokens.every(t => candSet.has(t))) return neg;\n    }\n  }\n  return null;\n}\n\nfunction formatForAdsApi(keyword, matchType) {\n  const clean = String(keyword).trim().replace(/^-+\\s*/, "").replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim();\n  const mt = String(matchType || "Phrase").trim().toUpperCase();\n  if (mt === "EXACT") return `[${clean}]`;\n  if (mt === "PHRASE") return `"${clean}"`;\n  return clean;\n}\n\nfunction getOrCreateSharedList(registry, targetListName, effectiveDryRun) {\n  const key = targetListName.trim().toLowerCase();\n  if (registry.listsByName[key]) return registry.listsByName[key];\n  if (!CONFIG.CREATE_MISSING_LISTS) return null;\n  if (effectiveDryRun) {\n    Logger.log(`[DRY RUN] Would create shared list "${targetListName}" and attach to enabled Search campaigns.`);\n    const placeholder = { name: targetListName, entity: null, count: 0 };\n    registry.listsByName[key] = placeholder;\n    return placeholder;\n  }\n  const op = AdsApp.newNegativeKeywordListBuilder().withName(targetListName.trim()).build();\n  if (!op.isSuccessful()) {\n    Logger.log(`ERROR creating "${targetListName}": ${op.getErrors().join("; ")}`);\n    return null;\n  }\n  const newList = op.getResult();\n  if (CONFIG.AUTO_ATTACH_TO_SEARCH_CAMPAIGNS) {\n    const camps = AdsApp.campaigns()\n      .withCondition("campaign.status = ENABLED")\n      .withCondition("campaign.advertising_channel_type = SEARCH")\n      .get();\n    while (camps.hasNext()) {\n      try { camps.next().addNegativeKeywordList(newList); } catch (e) {}\n    }\n  }\n  const rec = { name: targetListName.trim(), entity: newList, count: 0 };\n  registry.listsByName[key] = rec;\n  return rec;\n}\n\nfunction pushNegativesToSharedList(registry, targetListName, formattedBatch, effectiveDryRun) {\n  const listObj = getOrCreateSharedList(registry, targetListName, effectiveDryRun);\n  if (!listObj) return false;\n  if (listObj.count + formattedBatch.length > CONFIG.MAX_KEYWORDS_PER_SHARED_LIST) {\n    Logger.log(`WARN: "${targetListName}" near 5,000 limit (${listObj.count}). Skipping batch.`);\n    return false;\n  }\n  if (effectiveDryRun || !listObj.entity) return true;\n  for (let i = 0; i < formattedBatch.length; i += 200) {\n    listObj.entity.addNegativeKeywords(formattedBatch.slice(i, i + 200));\n  }\n  listObj.count += formattedBatch.length;\n  return true;\n}\n\nfunction runInlineSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  const batchesByList = {};\n  let queued = 0;\n  INLINE_APPROVED_NEGATIVES.forEach(item => {\n    if (currentCount + queued >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n    const kw = String(item.Keyword || "").trim();\n    const mt = String(item.MatchType || "Phrase").trim();\n    const targetList = String(item.TargetList || "Negative KWs - General Terms").trim();\n    if (!kw || isNegativeRedundant(kw, mt, registry.allNegatives)) return;\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) return;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ formatted, logRow: [new Date(), "INLINE_STREAMLIT", kw, formatted, targetList, item.WastedSpend || 0, effectiveDryRun ? "DRY_RUN" : "ADDED", item.Reason || "Approved in Streamlit"] });\n    registry.allNegatives.push(parsed);\n    queued++;\n  });\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction runSheetSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) {\n    Logger.log("Skipping Sheet Sync: SPREADSHEET_URL not configured.");\n    return 0;\n  }\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  const sheet = ss.getSheetByName(CONFIG.PENDING_TAB);\n  if (!sheet) return 0;\n  const values = sheet.getDataRange().getValues();\n  if (values.length < 2) return 0;\n\n  const headers = values[0].map(h => String(h).trim().toLowerCase());\n  const kwIdx = headers.indexOf("keyword");\n  const mtIdx = headers.indexOf("matchtype");\n  const listIdx = headers.indexOf("targetlist");\n  const statusIdx = headers.indexOf("status");\n  if (kwIdx === -1 || listIdx === -1) throw new Error("PendingNegatives tab needs: Keyword, MatchType, TargetList, Status");\n\n  const batchesByList = {};\n  const rowUpdates = [];\n  let added = 0;\n  for (let r = 1; r < values.length; r++) {\n    if (currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) break;\n    const status = statusIdx >= 0 ? String(values[r][statusIdx]).trim().toUpperCase() : "PENDING";\n    if (status && status !== "PENDING" && status !== "DRY_RUN_OK") continue;\n    const kw = String(values[r][kwIdx]).trim();\n    const mt = mtIdx >= 0 && values[r][mtIdx] ? String(values[r][mtIdx]).trim() : "Phrase";\n    const targetList = String(values[r][listIdx]).trim();\n    if (!kw || !targetList) continue;\n\n    const existing = isNegativeRedundant(kw, mt, registry.allNegatives);\n    if (existing) {\n      rowUpdates.push({ row: r + 1, status: `SKIPPED (In ${existing.listName})` });\n      continue;\n    }\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) continue;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ row: r + 1, formatted, logRow: [new Date(), "SHEET_SYNC", kw, formatted, targetList, 0, effectiveDryRun ? "DRY_RUN" : "ADDED", "Streamlit Sheet Sync"] });\n    registry.allNegatives.push(parsed);\n    added++;\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    const ok = pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun);\n    itemsForList.forEach(x => {\n      if (ok) {\n        rowUpdates.push({ row: x.row, status: effectiveDryRun ? "DRY_RUN_OK" : "ADDED" });\n        actionsLog.push(x.logRow);\n      } else {\n        rowUpdates.push({ row: x.row, status: "SKIPPED (List Full/Error)" });\n      }\n    });\n    if (ok) applied += itemsForList.length;\n  });\n  if (statusIdx >= 0 && !effectiveDryRun) {\n    rowUpdates.forEach(u => sheet.getRange(u.row, statusIdx + 1).setValue(u.status));\n  } else if (statusIdx >= 0 && effectiveDryRun && rowUpdates.length > 0) {\n    Logger.log(`[DRY RUN] Preserved PendingNegatives sheet Status column (${rowUpdates.length} rows previewed).`);\n  }\n  return applied;\n}\n\nfunction runAutoAudit(registry, actionsLog, effectiveDryRun, currentCount) {\n  const gaql = `\n    SELECT search_term_view.search_term, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions\n    FROM search_term_view\n    WHERE segments.date DURING ${CONFIG.LOOKBACK_DURING}\n      AND campaign.status = \'ENABLED\'\n      AND campaign.advertising_channel_type = \'SEARCH\'\n      AND metrics.clicks >= ${CONFIG.MIN_CLICKS_FOR_AUDIT}\n      AND metrics.conversions = 0\n    ORDER BY metrics.cost_micros DESC\n    LIMIT 1000\n  `;\n  const rows = AdsApp.search(gaql);\n  const batchesByList = {};\n  const ambiguous = [];\n  let added = 0;\n\n  while (rows.hasNext() && currentCount + added < CONFIG.MAX_ADDITIONS_PER_RUN) {\n    const row = rows.next();\n    const term = row.searchTermView.searchTerm;\n    const cost = (row.metrics.costMicros || 0) / 1000000;\n    if (isAlreadyCovered(term, registry.allNegatives)) continue;\n\n    const tokens = tokenize(term);\n    const isCommercial = PROTECTED_COMMERCIAL.some(p => containsContiguous(tokens, tokenize(p)));\n    const isGeo = tokens.some(t => PROTECTED_GEOS.indexOf(t) !== -1);\n    const isSalaryBenchmark = B2B_SALARY_BENCHMARK_RE.test(term);\n    const isConnextBrand = CONNEXT_BRAND_RE.test(term);\n\n    let hitRule = null, hitTrigger = null;\n    for (const rule of DRIFT_RULES) {\n      const isJobRule = rule.targetList === "Job Applicant Exclusion";\n      if (isJobRule && isSalaryBenchmark) continue;\n      if (!rule.overrideBrand && isConnextBrand) continue;\n      if (!rule.overrideProtection && (isCommercial || isGeo)) continue;\n      const hit = rule.terms.find(t => containsContiguous(tokens, tokenize(t)));\n      if (hit) { hitRule = rule; hitTrigger = hit; break; }\n    }\n\n    if (hitRule) {\n      const formatted = formatForAdsApi(hitTrigger, hitRule.matchType);\n      const parsed = parseNegativeEntry(formatted, hitRule.matchType, hitRule.targetList);\n      if (parsed && !isAlreadyCovered(hitTrigger, registry.allNegatives)) {\n        if (!batchesByList[hitRule.targetList]) batchesByList[hitRule.targetList] = [];\n        batchesByList[hitRule.targetList].push({ formatted, logRow: [new Date(), "AUTO_RULE", term, formatted, hitRule.targetList, cost.toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", hitRule.driftType] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    } else if (CONFIG.GEMINI_API_KEY && !isCommercial && !isConnextBrand && cost >= CONFIG.MIN_COST_FOR_GEMINI) {\n      ambiguous.push({ search_term: term, cost: Number(cost.toFixed(2)) });\n    }\n  }\n\n  if (CONFIG.GEMINI_API_KEY && ambiguous.length > 0) {\n    const costByTerm = {};\n    ambiguous.forEach(a => { costByTerm[String(a.search_term).toLowerCase()] = a.cost; });\n    callGeminiClassifier(ambiguous.slice(0, 40)).forEach(item => {\n      if (!item || !item.exclude || currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n      const kw = String(item.recommended_negative || item.search_term || "").trim();\n      const mt = item.match_type || "Exact";\n      const tl = item.target_list || "Negative KWs - General Terms";\n      const formatted = formatForAdsApi(kw, mt);\n      const parsed = parseNegativeEntry(formatted, mt, tl);\n      if (!parsed) return;\n      const isProtComm = PROTECTED_COMMERCIAL.some(p => p.toLowerCase() === parsed.clean);\n      if (CONNEXT_BRAND_RE.test(parsed.clean) || isProtComm || UNSAFE_SINGLE_WORDS.has(parsed.clean)) return;\n      if (!isNegativeRedundant(parsed.clean, mt, registry.allNegatives)) {\n        const realCost = costByTerm[String(item.search_term || "").toLowerCase()] || item.cost || 0;\n        if (!batchesByList[tl]) batchesByList[tl] = [];\n        batchesByList[tl].push({ formatted, logRow: [new Date(), "AUTO_GEMINI", item.search_term, formatted, tl, Number(realCost).toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", item.reason || "Gemini mismatch"] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    });\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction callGeminiClassifier(items) {\n  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.GEMINI_MODEL}:generateContent?key=${CONFIG.GEMINI_API_KEY}`;\n  const prompt = `Audit these 0-conversion Google Ads search terms for Connext Global (B2B offshore staffing). Never exclude commercial outsourcing/offshore staffing queries or Philippines/Colombia/India/Mexico unless job-seeker intent is present. Return ONLY valid JSON array: [{"search_term":"...","exclude":true,"recommended_negative":"...","match_type":"Exact","target_list":"Job Applicant Exclusion|COMPETITORS - Negative KWs|Generic Negative KWs|Negative KWs - General Terms","reason":"..."}]. Input: ${JSON.stringify(items)}`;\n  try {\n    const resp = UrlFetchApp.fetch(url, {\n      method: "post",\n      contentType: "application/json",\n      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } }),\n      muteHttpExceptions: true,\n    });\n    if (resp.getResponseCode() !== 200) {\n      Logger.log(`Gemini HTTP ${resp.getResponseCode()}: ${resp.getContentText().slice(0, 200)}`);\n      return [];\n    }\n    const text = JSON.parse(resp.getContentText()).candidates[0].content.parts[0].text.replace(/^```(?:json)?\\s*|\\s*```$/gi, "").trim();\n    const parsed = JSON.parse(text);\n    return Array.isArray(parsed) ? parsed : [];\n  } catch (e) {\n    Logger.log(`Gemini call skipped: ${e.message}`);\n    return [];\n  }\n}\n\nfunction appendToAuditLog(rows) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) return;\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  let sheet = ss.getSheetByName(CONFIG.AUDIT_LOG_TAB);\n  if (!sheet) {\n    sheet = ss.insertSheet(CONFIG.AUDIT_LOG_TAB);\n    sheet.appendRow(["Timestamp", "Source", "SearchTerm", "AddedNegative", "TargetSharedList", "WastedSpend", "Status", "Reason"]);\n  }\n  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);\n}\n\nfunction sendSummaryEmail(rows, effectiveDryRun) {\n  if (!CONFIG.EMAIL_RECIPIENT) return;\n  const tag = effectiveDryRun ? "[DRY RUN]" : "[APPLIED]";\n  const body = rows.map(r => `${r[3]} -> ${r[4]} | $${r[5]} | ${r[7]}`).join("\\n");\n  MailApp.sendEmail(CONFIG.EMAIL_RECIPIENT, `${tag} Connext Negative Sync: ${rows.length} terms`, body);\n}\n'
+_CONNEXT_ADS_SCRIPT_TEMPLATE = '/**\n * ============================================================================\n * CONNEXT GLOBAL - AUTOMATED SHARED NEGATIVE KEYWORD LIST SYNC & AUTO-AUDITOR\n * ============================================================================\n * Generated from Connext SEO & Paid Search Intelligence Suite.\n *\n * Operating Modes (set CONFIG.MODE below):\n *   1. "INLINE_APPROVED" -> Immediately uploads the approved negatives embedded below\n *                           from your Streamlit audit session (zero Sheet setup needed!)\n *   2. "SYNC_FROM_SHEET" -> Syncs approved negatives from your Google Sheet ("PendingNegatives" tab)\n *                           Columns: Keyword | MatchType | TargetList | Status\n *   3. "AUTO_AUDIT"      -> Scheduled GAQL search_term_view scanner + optional Gemini API pass\n *   4. "BOTH"            -> Runs SYNC_FROM_SHEET first, then scheduled AUTO_AUDIT\n *\n * SAFETY: Keep DRY_RUN = true on your first run, inspect Logs / AuditLog tab,\n * then set DRY_RUN = false before scheduling daily/weekly.\n */\n\nconst CONFIG = {\n  MODE: "__DEFAULT_MODE__", // "INLINE_APPROVED" | "SYNC_FROM_SHEET" | "AUTO_AUDIT" | "BOTH"\n  DRY_RUN: true,            // Set to false to write changes to Google Ads Shared Lists\n\n  // Master Google Sheet (tabs: "PendingNegatives" & "AuditLog")\n  SPREADSHEET_URL: "__SHEET_URL__",\n  PENDING_TAB: "PendingNegatives",\n  AUDIT_LOG_TAB: "AuditLog",\n  EMAIL_RECIPIENT: "__EMAIL_RECIPIENT__",\n\n  // Account Safety Guardrails\n  MAX_ADDITIONS_PER_RUN: 250,\n  MAX_KEYWORDS_PER_SHARED_LIST: 4950, // Google Ads hard limit is 5,000 per shared list\n  AUTO_ATTACH_TO_SEARCH_CAMPAIGNS: true,\n  CREATE_MISSING_LISTS: true,\n\n  // Scheduled AUTO_AUDIT Settings\n  LOOKBACK_DURING: "LAST_14_DAYS", // LAST_7_DAYS | LAST_14_DAYS | LAST_30_DAYS\n  MIN_CLICKS_FOR_AUDIT: 1,\n  MIN_COST_FOR_GEMINI: 15.0,       // Ambiguous 0-conv spend threshold for Gemini review\n\n  // Optional Gemini API Key (leave "" to run deterministic B2B rules only)\n  GEMINI_API_KEY: "",\n  GEMINI_MODEL: "gemini-3.8-flash",\n};\n\n// Pre-loaded Approved Net-New Negatives from Connext SEO Suite (used when MODE === "INLINE_APPROVED")\nconst INLINE_APPROVED_NEGATIVES = __INLINE_JSON__;\n\n// Protected B2B commercial phrases & delivery geos (never auto-excluded unless Job Seeker intent)\nconst PROTECTED_COMMERCIAL = [\n  "outsourcing", "outsource", "offshore staffing", "nearshore staffing",\n  "dedicated team", "dedicated teams", "staff augmentation", "virtual assistant",\n  "co-management", "employer of record", "accounting outsourcing", "medical billing",\n  "revenue cycle", "rcm", "back office", "bpo partner", "bpo services",\n  "bpo company", "us companies looking for outsourcing partners", "outsourcing partners",\n];\n\nconst PROTECTED_GEOS = [\n  "philippines", "manila", "cebu", "colombia", "medellin", "bogota",\n  "india", "mexico", "latam", "nearshore", "offshore",\n];\n\nconst UNSAFE_SINGLE_WORDS = new Set([\n  "remote", "global", "team", "teams", "staff", "staffing", "support", "service",\n  "services", "company", "companies", "outsourcing", "outsource", "offshore",\n  "nearshore", "virtual", "assistant", "billing", "medical", "accounting",\n  "finance", "software", "developer", "philippines", "colombia", "mexico", "india",\n  "bpo", "solutions", "partner", "partners", "dedicated", "managed", "cost", "pricing",\n]);\n\nconst B2B_SALARY_BENCHMARK_RE = /\\b(?:salary\\s*(?:benchmark|comparison|guide|calculator|savings)|(?:offshore|nearshore|outsourc\\w*|remote\\s*teams?)\\s+.*\\b(?:salary|salaries|compensation|wage|pay\\s*rate)|(?:salary|salaries|compensation|wage|pay\\s*rate)\\s+.*\\b(?:offshore|nearshore|outsourc\\w*|benchmark|comparison|calculator|savings))\\b/i;\nconst CONNEXT_BRAND_RE = /\\b(?:connext|connext\\s*global(?:\\s*solutions)?|connextglobal)\\b/i;\n\nconst DRIFT_RULES = [\n  {\n    targetList: "Job Applicant Exclusion",\n    driftType: "Drift Type 2: Job Seeker",\n    overrideProtection: true,\n    overrideBrand: true,\n    matchType: "Phrase",\n    terms: [\n      "jobs", "job", "careers", "career", "now hiring", "urgent hiring", "hiring now",\n      "we are hiring", "hiring near me", "bpo hiring", "call center hiring",\n      "salary", "salaries", "work from home", "wfh", "remote job", "remote jobs",\n      "apply for a job", "apply now", "apply online", "how to apply", "job application",\n      "resume", "glassdoor", "indeed", "jobstreet", "kalibrr", "internship", "login",\n      "log in", "portal", "sign in", "sign up", "employee portal", "employee login",\n      "employee benefits", "work at", "vacancies", "interview", "philippines jobs", "fresh graduate",\n    ],\n  },\n  {\n    targetList: "Negative KWs - General Terms",\n    driftType: "Drift Type 2: HR / Directory Lookup",\n    overrideProtection: true,\n    overrideBrand: true,\n    matchType: "Phrase",\n    terms: [\n      "contact number", "phone number", "office address", "company address",\n      "office location", "headquarters", "customer service number", "hr email",\n    ],\n  },\n  {\n    targetList: "COMPETITORS - Negative KWs",\n    driftType: "Drift Type 1: Competitor / Brand",\n    overrideProtection: true,\n    overrideBrand: false,\n    matchType: "Phrase",\n    terms: [\n      "accenture", "shepherd", "panorama", "clutch", "cloudstaff", "taskus",\n      "concentrix", "alorica", "teleperformance", "exl", "iqor", "kmc solutions",\n      "microsourcing", "cmit solutions", "24-7 intouch", "foundever", "emapta",\n      "solvo", "op360", "lean solutions", "toa global", "bairesdev", "toptal", "andela", "kmc teams", "hire horatio", "www",\n    ],\n  },\n  {\n    targetList: "Generic Negative KWs",\n    driftType: "Drift Type 3: Generic / Macro",\n    overrideProtection: false,\n    overrideBrand: false,\n    matchType: "Phrase",\n    terms: [\n      "free", "template", "pdf", "course", "tutorial", "what is",\n      "definition", "wikipedia", "reddit", "youtube", "how to become",\n      "homework", "unpaid", "volunteer", "largest bpo", "list of bpo",\n    ],\n  },\n];\n\nfunction main() {\n  const isPreview = AdsApp.getExecutionInfo().isPreview();\n  const effectiveDryRun = CONFIG.DRY_RUN || isPreview;\n  Logger.log(`Connext Negative Sync | Mode=${CONFIG.MODE} | DryRun=${effectiveDryRun}`);\n\n  // 1. Load ALL existing Shared Negative Keyword Lists in the account to prevent duplicates\n  const registry = loadAllSharedNegativeLists();\n  Logger.log(`Loaded ${Object.keys(registry.listsByName).length} shared lists (${registry.allNegatives.length} existing keywords).`);\n\n  const actionsLog = [];\n  let addedCounter = 0;\n\n  if (CONFIG.MODE === "INLINE_APPROVED") {\n    addedCounter += runInlineSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "SYNC_FROM_SHEET" || CONFIG.MODE === "BOTH") {\n    addedCounter += runSheetSync(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n  if (CONFIG.MODE === "AUTO_AUDIT" || CONFIG.MODE === "BOTH") {\n    addedCounter += runAutoAudit(registry, actionsLog, effectiveDryRun, addedCounter);\n  }\n\n  if (actionsLog.length > 0) {\n    appendToAuditLog(actionsLog);\n    sendSummaryEmail(actionsLog, effectiveDryRun);\n  } else {\n    Logger.log("CLEAN: Zero new negative keywords needed.");\n  }\n  Logger.log(`Finished. Total queued/added: ${addedCounter}`);\n}\n\nfunction loadAllSharedNegativeLists() {\n  const listsByName = {};\n  const allNegatives = [];\n  const iterator = AdsApp.negativeKeywordLists().get();\n  while (iterator.hasNext()) {\n    const list = iterator.next();\n    const name = list.getName().trim();\n    const key = name.toLowerCase();\n    const kwIt = list.negativeKeywords().get();\n    let count = 0;\n    while (kwIt.hasNext()) {\n      const kw = kwIt.next();\n      const parsed = parseNegativeEntry(kw.getText().trim(), kw.getMatchType(), name);\n      if (parsed) {\n        allNegatives.push(parsed);\n        count++;\n      }\n    }\n    listsByName[key] = { name: name, entity: list, count: count };\n  }\n  return { listsByName, allNegatives };\n}\n\nfunction tokenize(text) {\n  return String(text || "").toLowerCase().replace(/[^\\w\\s]/g, " ").split(/\\s+/).filter(Boolean);\n}\n\nfunction parseNegativeEntry(rawText, apiMatchType, listName) {\n  const core = String(rawText || "").trim().replace(/^-+\\s*/, "");\n  const clean = core.replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim().toLowerCase();\n  const tokens = tokenize(clean);\n  if (!tokens.length) return null;\n  let matchType = String(apiMatchType || "BROAD").toUpperCase();\n  if (core.startsWith("[") && core.endsWith("]")) matchType = "EXACT";\n  else if (core.startsWith(\'"\') && core.endsWith(\'"\')) matchType = "PHRASE";\n  return { listName, raw: rawText, clean: tokens.join(" "), tokens, matchType };\n}\n\nfunction containsContiguous(haystack, needle) {\n  if (!needle.length || needle.length > haystack.length) return false;\n  for (let i = 0; i <= haystack.length - needle.length; i++) {\n    let ok = true;\n    for (let j = 0; j < needle.length; j++) {\n      if (haystack[i + j] !== needle[j]) { ok = false; break; }\n    }\n    if (ok) return true;\n  }\n  return false;\n}\n\nfunction isAlreadyCovered(term, allNegatives) {\n  const stTokens = tokenize(term);\n  if (!stTokens.length) return null;\n  const stNorm = stTokens.join(" ");\n  const stSet = new Set(stTokens);\n  for (let i = 0; i < allNegatives.length; i++) {\n    const neg = allNegatives[i];\n    if (neg.matchType === "EXACT" && neg.clean === stNorm) return neg;\n    if (neg.matchType === "PHRASE" && containsContiguous(stTokens, neg.tokens)) return neg;\n    if (neg.matchType === "BROAD" && neg.tokens.every(t => stSet.has(t))) return neg;\n  }\n  return null;\n}\n\nfunction isNegativeRedundant(keyword, matchType, allNegatives) {\n  const cand = parseNegativeEntry(formatForAdsApi(keyword, matchType), matchType, "");\n  if (!cand) return { listName: "Invalid" };\n  const candSet = new Set(cand.tokens);\n  for (let i = 0; i < allNegatives.length; i++) {\n    const neg = allNegatives[i];\n    if (neg.matchType === "EXACT") {\n      if (cand.matchType === "EXACT" && neg.clean === cand.clean) return neg;\n    } else if (neg.matchType === "PHRASE") {\n      if ((cand.matchType === "EXACT" || cand.matchType === "PHRASE") && containsContiguous(cand.tokens, neg.tokens)) return neg;\n    } else if (neg.matchType === "BROAD") {\n      if (neg.tokens.every(t => candSet.has(t))) return neg;\n    }\n  }\n  return null;\n}\n\nfunction formatForAdsApi(keyword, matchType) {\n  const clean = String(keyword).trim().replace(/^-+\\s*/, "").replace(/^\\[|\\]$/g, "").replace(/^"|"$/g, "").trim();\n  const mt = String(matchType || "Phrase").trim().toUpperCase();\n  if (mt === "EXACT") return `[${clean}]`;\n  if (mt === "PHRASE") return `"${clean}"`;\n  return clean;\n}\n\nfunction getOrCreateSharedList(registry, targetListName, effectiveDryRun) {\n  const key = targetListName.trim().toLowerCase();\n  if (registry.listsByName[key]) return registry.listsByName[key];\n  if (!CONFIG.CREATE_MISSING_LISTS) return null;\n  if (effectiveDryRun) {\n    Logger.log(`[DRY RUN] Would create shared list "${targetListName}" and attach to enabled Search campaigns.`);\n    const placeholder = { name: targetListName, entity: null, count: 0 };\n    registry.listsByName[key] = placeholder;\n    return placeholder;\n  }\n  const op = AdsApp.newNegativeKeywordListBuilder().withName(targetListName.trim()).build();\n  if (!op.isSuccessful()) {\n    Logger.log(`ERROR creating "${targetListName}": ${op.getErrors().join("; ")}`);\n    return null;\n  }\n  const newList = op.getResult();\n  if (CONFIG.AUTO_ATTACH_TO_SEARCH_CAMPAIGNS) {\n    const camps = AdsApp.campaigns()\n      .withCondition("campaign.status = ENABLED")\n      .withCondition("campaign.advertising_channel_type = SEARCH")\n      .get();\n    while (camps.hasNext()) {\n      try { camps.next().addNegativeKeywordList(newList); } catch (e) {}\n    }\n  }\n  const rec = { name: targetListName.trim(), entity: newList, count: 0 };\n  registry.listsByName[key] = rec;\n  return rec;\n}\n\nfunction pushNegativesToSharedList(registry, targetListName, formattedBatch, effectiveDryRun) {\n  const listObj = getOrCreateSharedList(registry, targetListName, effectiveDryRun);\n  if (!listObj) return false;\n  if (listObj.count + formattedBatch.length > CONFIG.MAX_KEYWORDS_PER_SHARED_LIST) {\n    Logger.log(`WARN: "${targetListName}" near 5,000 limit (${listObj.count}). Skipping batch.`);\n    return false;\n  }\n  if (effectiveDryRun || !listObj.entity) return true;\n  for (let i = 0; i < formattedBatch.length; i += 200) {\n    listObj.entity.addNegativeKeywords(formattedBatch.slice(i, i + 200));\n  }\n  listObj.count += formattedBatch.length;\n  return true;\n}\n\nfunction runInlineSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  const batchesByList = {};\n  let queued = 0;\n  INLINE_APPROVED_NEGATIVES.forEach(item => {\n    if (currentCount + queued >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n    const kw = String(item.Keyword || "").trim();\n    const mt = String(item.MatchType || "Phrase").trim();\n    const targetList = String(item.TargetList || "Negative KWs - General Terms").trim();\n    if (!kw || isNegativeRedundant(kw, mt, registry.allNegatives)) return;\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) return;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ formatted, logRow: [new Date(), "INLINE_STREAMLIT", kw, formatted, targetList, item.WastedSpend || 0, effectiveDryRun ? "DRY_RUN" : "ADDED", item.Reason || "Approved in Streamlit"] });\n    registry.allNegatives.push(parsed);\n    queued++;\n  });\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction runSheetSync(registry, actionsLog, effectiveDryRun, currentCount) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) {\n    Logger.log("Skipping Sheet Sync: SPREADSHEET_URL not configured.");\n    return 0;\n  }\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  const sheet = ss.getSheetByName(CONFIG.PENDING_TAB);\n  if (!sheet) return 0;\n  const values = sheet.getDataRange().getValues();\n  if (values.length < 2) return 0;\n\n  const headers = values[0].map(h => String(h).trim().toLowerCase());\n  const kwIdx = headers.indexOf("keyword");\n  const mtIdx = headers.indexOf("matchtype");\n  const listIdx = headers.indexOf("targetlist");\n  const statusIdx = headers.indexOf("status");\n  if (kwIdx === -1 || listIdx === -1) throw new Error("PendingNegatives tab needs: Keyword, MatchType, TargetList, Status");\n\n  const batchesByList = {};\n  const rowUpdates = [];\n  let added = 0;\n  for (let r = 1; r < values.length; r++) {\n    if (currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) break;\n    const status = statusIdx >= 0 ? String(values[r][statusIdx]).trim().toUpperCase() : "PENDING";\n    if (status && status !== "PENDING" && status !== "DRY_RUN_OK") continue;\n    const kw = String(values[r][kwIdx]).trim();\n    const mt = mtIdx >= 0 && values[r][mtIdx] ? String(values[r][mtIdx]).trim() : "Phrase";\n    const targetList = String(values[r][listIdx]).trim();\n    if (!kw || !targetList) continue;\n\n    const existing = isNegativeRedundant(kw, mt, registry.allNegatives);\n    if (existing) {\n      rowUpdates.push({ row: r + 1, status: `SKIPPED (In ${existing.listName})` });\n      continue;\n    }\n    const formatted = formatForAdsApi(kw, mt);\n    const parsed = parseNegativeEntry(formatted, mt, targetList);\n    if (!parsed) continue;\n    if (!batchesByList[targetList]) batchesByList[targetList] = [];\n    batchesByList[targetList].push({ row: r + 1, formatted, logRow: [new Date(), "SHEET_SYNC", kw, formatted, targetList, 0, effectiveDryRun ? "DRY_RUN" : "ADDED", "Streamlit Sheet Sync"] });\n    registry.allNegatives.push(parsed);\n    added++;\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    const ok = pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun);\n    itemsForList.forEach(x => {\n      if (ok) {\n        rowUpdates.push({ row: x.row, status: effectiveDryRun ? "DRY_RUN_OK" : "ADDED" });\n        actionsLog.push(x.logRow);\n      } else {\n        rowUpdates.push({ row: x.row, status: "SKIPPED (List Full/Error)" });\n      }\n    });\n    if (ok) applied += itemsForList.length;\n  });\n  if (statusIdx >= 0 && !effectiveDryRun) {\n    rowUpdates.forEach(u => sheet.getRange(u.row, statusIdx + 1).setValue(u.status));\n  } else if (statusIdx >= 0 && effectiveDryRun && rowUpdates.length > 0) {\n    Logger.log(`[DRY RUN] Preserved PendingNegatives sheet Status column (${rowUpdates.length} rows previewed).`);\n  }\n  return applied;\n}\n\nfunction runAutoAudit(registry, actionsLog, effectiveDryRun, currentCount) {\n  const gaql = `\n    SELECT search_term_view.search_term, campaign.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions\n    FROM search_term_view\n    WHERE segments.date DURING ${CONFIG.LOOKBACK_DURING}\n      AND campaign.status = \'ENABLED\'\n      AND campaign.advertising_channel_type = \'SEARCH\'\n      AND metrics.clicks >= ${CONFIG.MIN_CLICKS_FOR_AUDIT}\n      AND metrics.conversions = 0\n    ORDER BY metrics.cost_micros DESC\n    LIMIT 1000\n  `;\n  const rows = AdsApp.search(gaql);\n  const batchesByList = {};\n  const ambiguous = [];\n  let added = 0;\n\n  while (rows.hasNext() && currentCount + added < CONFIG.MAX_ADDITIONS_PER_RUN) {\n    const row = rows.next();\n    const term = row.searchTermView.searchTerm;\n    const cost = (row.metrics.costMicros || 0) / 1000000;\n    if (isAlreadyCovered(term, registry.allNegatives)) continue;\n\n    const tokens = tokenize(term);\n    const isCommercial = PROTECTED_COMMERCIAL.some(p => containsContiguous(tokens, tokenize(p)));\n    const isGeo = tokens.some(t => PROTECTED_GEOS.indexOf(t) !== -1);\n    const isSalaryBenchmark = B2B_SALARY_BENCHMARK_RE.test(term);\n    const isConnextBrand = CONNEXT_BRAND_RE.test(term);\n\n    let hitRule = null, hitTrigger = null;\n    for (const rule of DRIFT_RULES) {\n      const isJobRule = rule.targetList === "Job Applicant Exclusion";\n      if (isJobRule && isSalaryBenchmark) continue;\n      if (!rule.overrideBrand && isConnextBrand) continue;\n      if (!rule.overrideProtection && (isCommercial || isGeo)) continue;\n      const hit = rule.terms.find(t => containsContiguous(tokens, tokenize(t)));\n      if (hit) { hitRule = rule; hitTrigger = hit; break; }\n    }\n\n    if (hitRule) {\n      const formatted = formatForAdsApi(hitTrigger, hitRule.matchType);\n      const parsed = parseNegativeEntry(formatted, hitRule.matchType, hitRule.targetList);\n      if (parsed && !isAlreadyCovered(hitTrigger, registry.allNegatives)) {\n        if (!batchesByList[hitRule.targetList]) batchesByList[hitRule.targetList] = [];\n        batchesByList[hitRule.targetList].push({ formatted, logRow: [new Date(), "AUTO_RULE", term, formatted, hitRule.targetList, cost.toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", hitRule.driftType] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    } else if (CONFIG.GEMINI_API_KEY && !isCommercial && !isConnextBrand && cost >= CONFIG.MIN_COST_FOR_GEMINI) {\n      ambiguous.push({ search_term: term, cost: Number(cost.toFixed(2)) });\n    }\n  }\n\n  if (CONFIG.GEMINI_API_KEY && ambiguous.length > 0) {\n    const costByTerm = {};\n    ambiguous.forEach(a => { costByTerm[String(a.search_term).toLowerCase()] = a.cost; });\n    callGeminiClassifier(ambiguous.slice(0, 40)).forEach(item => {\n      if (!item || !item.exclude || currentCount + added >= CONFIG.MAX_ADDITIONS_PER_RUN) return;\n      const kw = String(item.recommended_negative || item.search_term || "").trim();\n      const mt = item.match_type || "Exact";\n      const tl = item.target_list || "Negative KWs - General Terms";\n      const formatted = formatForAdsApi(kw, mt);\n      const parsed = parseNegativeEntry(formatted, mt, tl);\n      if (!parsed) return;\n      const isProtComm = PROTECTED_COMMERCIAL.some(p => p.toLowerCase() === parsed.clean);\n      if (CONNEXT_BRAND_RE.test(parsed.clean) || isProtComm || UNSAFE_SINGLE_WORDS.has(parsed.clean)) return;\n      if (!isNegativeRedundant(parsed.clean, mt, registry.allNegatives)) {\n        const realCost = costByTerm[String(item.search_term || "").toLowerCase()] || item.cost || 0;\n        if (!batchesByList[tl]) batchesByList[tl] = [];\n        batchesByList[tl].push({ formatted, logRow: [new Date(), "AUTO_GEMINI", item.search_term, formatted, tl, Number(realCost).toFixed(2), effectiveDryRun ? "DRY_RUN" : "ADDED", item.reason || "Gemini mismatch"] });\n        registry.allNegatives.push(parsed);\n        added++;\n      }\n    });\n  }\n  let applied = 0;\n  Object.keys(batchesByList).forEach(ln => {\n    const itemsForList = batchesByList[ln];\n    if (pushNegativesToSharedList(registry, ln, itemsForList.map(x => x.formatted), effectiveDryRun)) {\n      itemsForList.forEach(x => actionsLog.push(x.logRow));\n      applied += itemsForList.length;\n    }\n  });\n  return applied;\n}\n\nfunction callGeminiClassifier(items) {\n  const url = `https://generativelanguage.googleapis.com/v1beta/models/${CONFIG.GEMINI_MODEL}:generateContent?key=${CONFIG.GEMINI_API_KEY}`;\n  const prompt = `Audit these 0-conversion Google Ads search terms for Connext Global (B2B offshore staffing). Never exclude commercial outsourcing/offshore staffing queries or Philippines/Colombia/India/Mexico unless job-seeker intent is present. Return ONLY valid JSON array: [{"search_term":"...","exclude":true,"recommended_negative":"...","match_type":"Exact","target_list":"Job Applicant Exclusion|COMPETITORS - Negative KWs|Generic Negative KWs|Negative KWs - General Terms","reason":"..."}]. Input: ${JSON.stringify(items)}`;\n  try {\n    const resp = UrlFetchApp.fetch(url, {\n      method: "post",\n      contentType: "application/json",\n      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } }),\n      muteHttpExceptions: true,\n    });\n    if (resp.getResponseCode() !== 200) {\n      Logger.log(`Gemini HTTP ${resp.getResponseCode()}: ${resp.getContentText().slice(0, 200)}`);\n      return [];\n    }\n    const text = JSON.parse(resp.getContentText()).candidates[0].content.parts[0].text.replace(/^```(?:json)?\\s*|\\s*```$/gi, "").trim();\n    const parsed = JSON.parse(text);\n    return Array.isArray(parsed) ? parsed : [];\n  } catch (e) {\n    Logger.log(`Gemini call skipped: ${e.message}`);\n    return [];\n  }\n}\n\nfunction appendToAuditLog(rows) {\n  if (!CONFIG.SPREADSHEET_URL || CONFIG.SPREADSHEET_URL.includes("YOUR_SHEET_ID")) return;\n  const ss = SpreadsheetApp.openByUrl(CONFIG.SPREADSHEET_URL);\n  let sheet = ss.getSheetByName(CONFIG.AUDIT_LOG_TAB);\n  if (!sheet) {\n    sheet = ss.insertSheet(CONFIG.AUDIT_LOG_TAB);\n    sheet.appendRow(["Timestamp", "Source", "SearchTerm", "AddedNegative", "TargetSharedList", "WastedSpend", "Status", "Reason"]);\n  }\n  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);\n}\n\nfunction sendSummaryEmail(rows, effectiveDryRun) {\n  if (!CONFIG.EMAIL_RECIPIENT) return;\n  const tag = effectiveDryRun ? "[DRY RUN]" : "[APPLIED]";\n  const body = rows.map(r => `${r[3]} -> ${r[4]} | $${r[5]} | ${r[7]}`).join("\\n");\n  MailApp.sendEmail(CONFIG.EMAIL_RECIPIENT, `${tag} Connext Negative Sync: ${rows.length} terms`, body);\n}\n'
 
 
 def _ppc_tokenize(text: str) -> list[str]:
@@ -11589,13 +12643,13 @@ elif active_module == "comp_ads":
     render_workspace_header(
         "COMPETITIVE INTEL / PAID SEARCH",
         "Competitor US Google Ads Transparency",
-        "Direct US Google Ads Transparency Center directory for all 12 tracked BPO rivals plus on-demand US ad auction checks.",
-        "Dedicated view of all 12 Connext BPO competitors in Google Ads Transparency Center (US Region).",
+        f"Direct US Google Ads Transparency Center directory for all {len(COMPETITORS_REGISTRY)} tracked BPO rivals plus on-demand US ad auction checks.",
+        f"Dedicated view of all {len(COMPETITORS_REGISTRY)} Connext BPO competitors in Google Ads Transparency Center (US Region).",
         "Instant 1-click US Ads Transparency links ($0) plus optional button-triggered US Transparency & Live Auction scan via SerpApi (cached 7d).",
         "Inspect rival US Search, Display, and YouTube creatives, compare messaging angles, and spot which competitors bid on Connext's BOFU keywords.",
     )
     render_plain_english_guide(
-        "Direct links to see every active US ad run by Connext's 12 BPO competitors across <strong>Google, LinkedIn, and Meta</strong>—plus an optional automated live auction scan.",
+        f"Direct links to see every active US ad run by Connext's {len(COMPETITORS_REGISTRY)} BPO competitors across <strong>Google, LinkedIn, and Meta</strong>—plus an optional automated live auction scan.",
         "Section 1 links are <strong>100% free ($0)</strong> and open live ad libraries in your browser. Section 2 uses SerpApi credits only when you click Run (results stay cached 7 days).",
         "Click any rival's <strong>Google / LinkedIn / Meta Ads ↗</strong> link to review their offers and headlines, then counter their positioning in Connext's Paid Search campaigns.",
         role_tag="Paid Media, Sales Enablement & Leadership",
@@ -11604,10 +12658,11 @@ elif active_module == "comp_ads":
     _us_t_df = st.session_state.get("us_trans_df", pd.DataFrame())
     _us_p_df = st.session_state.get("us_paid_df", pd.DataFrame())
     _active_us_adv = int((_us_t_df["Active US Creatives"] > 0).sum()) if not _us_t_df.empty else 0
-    _rival_auc_cnt = int((_us_p_df["Tracked 12 Rival?"] == "Yes (Tracked Rival)").sum()) if not _us_p_df.empty else 0
+    _tr_col = "Tracked Rival?" if "Tracked Rival?" in _us_p_df.columns else ("Tracked 12 Rival?" if "Tracked 12 Rival?" in _us_p_df.columns else "")
+    _rival_auc_cnt = int((_us_p_df[_tr_col] == "Yes (Tracked Rival)").sum()) if (_tr_col and not _us_p_df.empty) else 0
     render_kpi_strip([
         {"label": "Tracked BPO Rivals", "icon": "globe", "value": f"{len(COMPETITORS_REGISTRY)}", "pill": "US REGION", "tone": "blue", "sub": "Google, LinkedIn & Meta Ad Libraries"},
-        {"label": "Active US Search Rivals", "icon": "megaphone", "value": f"{_active_us_adv} / 12" if not _us_t_df.empty else "On-Demand", "pill": "TRANSPARENCY", "tone": "warn" if _active_us_adv > 0 else "blue", "sub": "Run scan below to count active creatives"},
+        {"label": "Active US Search Rivals", "icon": "megaphone", "value": f"{_active_us_adv} / {len(COMPETITORS_REGISTRY)}" if not _us_t_df.empty else "On-Demand", "pill": "TRANSPARENCY", "tone": "warn" if _active_us_adv > 0 else "blue", "sub": "Run scan below to count active creatives"},
         {"label": "Live Rival Auction Hits", "icon": "target", "value": f"{_rival_auc_cnt:,}" if not _us_p_df.empty else "On-Demand", "pill": "BOFU SERP", "tone": "red" if _rival_auc_cnt > 0 else "ok", "sub": "Tracked rivals bidding on BOFU keywords"},
         {"label": "SerpApi Connector", "icon": "zap", "value": "Ready" if has_serpapi_secret else "Manual $0", "pill": "7D CACHE", "tone": "ok" if has_serpapi_secret else "blue", "sub": "Never runs automatically on load"},
     ])
@@ -11615,144 +12670,421 @@ elif active_module == "comp_ads":
     ca_findings, ca_ctx = build_comp_ads_insights(_us_t_df, _us_p_df, trends_df, all_queries_df)
     render_ai_insights_panel("comp_ads", "Competitor US Paid Search Findings", ca_findings, ca_ctx, gemini_secret_key, auto_run_gemini_insights)
 
-    with st.container(border=True):
-        st.markdown("#### :material/public: 1. Direct Multi-Channel US Ad Library Directory ($0 Free)")
-        st.caption("All 12 tracked BPO rivals — inspect live US Google Search/Display/YouTube creatives, B2B LinkedIn ads (last 30d), and Meta ads with zero API credits.")
-        _rival_focus_map = {
-            "Solvo": "LATAM Nearshore Staffing",
-            "Genius": "Global Recruiting / Headhunting",
-            "Microsourcing": "Philippines Offshore BPO",
-            "Emapta": "Dedicated Offshore Teams",
-            "Outsourced": "Philippines Remote Staffing",
-            "OP360": "CX, Back Office & Healthcare BPO",
-            "Lean Solutions": "Nearshore Logistics & BPO",
-            "TaskUs": "Enterprise CX & AI Ops",
-            "TOA Global": "Accounting & Finance BPO",
-            "Cloudstaff": "Philippines Managed Staffing",
-            "Near": "LATAM Nearshore Recruiting",
-            "BairesDev": "LATAM Nearshore Software Dev",
-        }
-        dir_df = pd.DataFrame([
-            {
-                "Competitor": cname,
-                "Domain": dom,
-                "Market Focus": _rival_focus_map.get(cname, "B2B Outsourcing & Staffing"),
-                "Google Ads (US)": f"https://adstransparency.google.com/?region=US&domain={dom}",
-                "LinkedIn Ads (US)": f"https://www.linkedin.com/ad-library/search?accountOwner={urllib.parse.quote(cname)}&countries=US&dateOption=last-30-days",
-                "Meta Ads (US)": f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={urllib.parse.quote(dom)}&search_type=keyword_unordered",
-            }
-            for cname, dom, _ in COMPETITORS_REGISTRY
-        ])
-        st.dataframe(
-            dir_df,
-            width="stretch",
-            hide_index=True,
-            height=458,
-            key="tbl_ad_dir_main",
-            column_config={
-                "Google Ads (US)": st.column_config.LinkColumn("Google Ads (US)", display_text="Google Ads ↗"),
-                "LinkedIn Ads (US)": st.column_config.LinkColumn("LinkedIn Ads (US)", display_text="LinkedIn Ads ↗"),
-                "Meta Ads (US)": st.column_config.LinkColumn("Meta Ads (US)", display_text="Meta Ads ↗"),
-            },
-        )
+    ca_tab1, ca_tab2, ca_tab3 = st.tabs([
+        f":material/picture_as_pdf: Ads Downloader & PDF Export (All {len(COMPETITORS_REGISTRY)} Rivals)",
+        ":material/public: Direct Ad Libraries ($0 Free)",
+        ":material/radar: Live US Keyword Auctions & Counter-Strategy",
+    ])
 
-    with st.container(border=True):
-        st.markdown("#### :material/radar: 2. Automated US Ads Transparency & Live Auction Scan")
-        if has_serpapi_secret:
-            st.caption("Button-triggered only (cached 7 days to protect your 1,000 monthly SerpApi credits).")
-            sc1, sc2, sc3 = st.columns([1.15, 1.0, 1.1])
-            num_kw_ads = sc1.slider("Top BOFU Keywords to Check (US Ads):", 0, 10, 5, step=1, key="sl_us_ad_kws")
-            _ca_verts = ["All Verticals"] + (
-                sorted(all_queries_df[all_queries_df["is_commercial"]]["sector"].dropna().unique().tolist())
-                if (not all_queries_df.empty and all_queries_df["is_commercial"].any()) else []
+    # ==========================================================================
+    # SUB-TAB 1: COMPETITOR GOOGLE ADS DOWNLOADER & BRANDED PDF EXPORT
+    # ==========================================================================
+    with ca_tab1:
+        with st.container(border=True):
+            st.markdown("#### :material/cloud_download: Download Competitor Google Ads & Export Branded PDF Report")
+            st.caption(
+                "Extracts active Google Ads creatives (Formats, Verified Legal Advertiser, Dates Shown, Headlines, Descriptions, CTAs & Destination URLs) "
+                f"across all {len(COMPETITORS_REGISTRY)} BPO competitors via SerpApi's Transparency Center + Ad Details APIs, optionally merged with Live Google SERP triggering keywords, "
+                "and exports a clean Connext-branded **PDF**, **Excel (.xlsx)**, and **CSV**."
             )
-            _ca_sel_vert = sc2.selectbox("Scope Auction Keywords by Vertical:", _ca_verts, index=0, key="sel_ca_vert")
-            with sc3:
-                st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-                chk_12_trans = st.checkbox("Check All 12 Rivals Transparency (+12 cr)", value=True, key="chk_12_trans")
-            custom_ad_kws_raw = st.text_input(
-                "Optional: Override With Custom US Auction Keywords (comma-separated, max 10):",
-                placeholder="Leave blank to auto-check your top BOFU GSC keywords above...",
-                key="in_custom_ad_kws",
-            )
-            if custom_ad_kws_raw.strip():
-                bofu_kws = [k.strip().lower() for k in custom_ad_kws_raw.split(",") if k.strip()][:10]
+            if not has_serpapi_secret:
+                st.warning('Add `[serpapi] api_key = "..."` in Streamlit Secrets to run the automated Google Ads Downloader & PDF Exporter. You can still inspect all 17 rivals manually for $0 in the **Direct Ad Libraries** tab.')
             else:
-                _ad_q_src = all_queries_df[all_queries_df["is_commercial"]] if not all_queries_df.empty else pd.DataFrame()
-                if _ca_sel_vert != "All Verticals" and not _ad_q_src.empty:
-                    _ad_q_src = _ad_q_src[_ad_q_src["sector"] == _ca_sel_vert]
-                bofu_kws = _ad_q_src["query"].head(num_kw_ads).tolist() if (num_kw_ads > 0 and not _ad_q_src.empty) else []
+                _rival_names_all = [c[0] for c in COMPETITORS_REGISTRY]
+                _rival_dom_map = {c[0]: c[1] for c in COMPETITORS_REGISTRY}
 
-            if bofu_kws:
-                _kw_chips = " ".join(f'<span class="cnxt-chip cnxt-chip-blue">{html.escape(k)}</span>' for k in bofu_kws)
+                ad_c1, ad_c2, ad_c3, ad_c4 = st.columns([1.8, 1.05, 0.95, 0.95])
+                sel_ad_rivals = ad_c1.multiselect(
+                    "Competitors to Download:",
+                    _rival_names_all,
+                    default=_rival_names_all,
+                    key="ms_ads_pdf_rivals",
+                )
+                sel_ad_region = ad_c2.selectbox(
+                    "Target Region:",
+                    list(_ADS_REGION_CODES.keys()),
+                    index=0,
+                    key="sel_ads_pdf_region",
+                )
+                sel_ad_platform = ad_c3.selectbox(
+                    "Ad Platform / Format:",
+                    ["ALL", "SEARCH", "YOUTUBE", "SHOPPING", "MAPS", "PLAY"],
+                    index=0,
+                    format_func=lambda p: "All Google Platforms" if p == "ALL" else p.title(),
+                    key="sel_ads_pdf_plat",
+                )
+                sel_ad_days = ad_c4.selectbox(
+                    "Active Date Window:",
+                    [30, 90, 365, 0],
+                    index=1,
+                    format_func=lambda d: f"Last {d} Days" if d > 0 else "All Available Time",
+                    key="sel_ads_pdf_days",
+                )
+
+                ad_c5, ad_c6, ad_c7 = st.columns([1.25, 1.15, 1.35])
+                details_depth = ad_c5.slider(
+                    "Detailed Text Copy Extractions / Rival (Headlines & Descriptions):",
+                    0, 8, 3, step=1,
+                    key="sl_ads_pdf_det",
+                    help="Calls SerpApi Ad Details API on top TEXT ads per competitor (1 credit each) to extract exact Headlines, Descriptions, CTAs & Final URLs. Set to 0 for formats/dates/previews only.",
+                )
+                inc_live_kws_pdf = ad_c6.slider(
+                    "Live SERP Auction Keywords to Include:",
+                    0, 10, 5, step=1,
+                    key="sl_ads_pdf_kws",
+                    help="Checks live Google Search results for your top BOFU keywords so the PDF includes real triggering keywords alongside Transparency Center creatives (1 credit/keyword).",
+                )
+                extra_ad_domains_raw = ad_c7.text_input(
+                    "Optional Extra Competitor Domains:",
+                    placeholder="e.g., bruntwork.co, teleperformance.com",
+                    key="in_ads_pdf_extra_doms",
+                )
+
+                _custom_pairs: list[tuple[str, str]] = []
+                for raw_d in extra_ad_domains_raw.split(","):
+                    cd = re.sub(r"^https?://(?:www\.)?", "", raw_d.strip().lower()).split("/")[0].strip()
+                    if cd and "." in cd and cd not in _rival_dom_map.values():
+                        _custom_pairs.append((cd.split(".")[0].title(), cd))
+
+                _target_comp_pairs = [(rn, _rival_dom_map[rn]) for rn in sel_ad_rivals] + _custom_pairs
+                _bofu_pdf_src = all_queries_df[all_queries_df["is_commercial"]] if not all_queries_df.empty else pd.DataFrame()
+                _queued_pdf_kws = _bofu_pdf_src["query"].head(inc_live_kws_pdf).tolist() if (inc_live_kws_pdf > 0 and not _bofu_pdf_src.empty) else []
+
+                _max_est_credits = len(_target_comp_pairs) + (len(_target_comp_pairs) * int(details_depth)) + len(_queued_pdf_kws)
                 st.markdown(
-                    f'<div class="cnxt-callout" style="padding:9px 13px;"><strong>Queued for Live US Auction Check ({len(bofu_kws)}):</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">{_kw_chips}</div></div>',
+                    f"""<div class="cnxt-callout" style="padding:9px 13px;">
+<strong>Credit Transparency &amp; Data Scope:</strong> <strong>{len(_target_comp_pairs)}</strong> Transparency scans + up to <strong>{len(_target_comp_pairs) * int(details_depth)}</strong> Ad Detail text extractions + <strong>{len(_queued_pdf_kws)}</strong> live SERP keyword checks = <strong>max {_max_est_credits} SerpApi credits</strong> (actual cost is lower for rivals with fewer active ads • cached 7 days).<br/>
+<span style="font-size:0.78rem;color:#475569;"><strong>Note on Keywords:</strong> Google Ads Transparency Center publicly exposes Formats, Headlines, Descriptions, CTAs, Final URLs &amp; Active Dates—not private advertiser bid lists. Real triggering keywords come from the Live SERP checks above; Copy Themes are extracted directly from the ad text.</span>
+</div>""",
                     unsafe_allow_html=True,
                 )
-            est_c = (12 if chk_12_trans else 0) + len(bofu_kws)
 
-            b_ad1, b_ad2 = st.columns([2.2, 1.0])
-            with b_ad1:
-                if st.button(f"Run On-Demand US Ads Scan ({est_c} credits, cached 7d)", icon=":material/radar:", type="primary", disabled=(est_c == 0), key="btn_run_us_ads", width="stretch"):
-                    with st.spinner("Scanning Google Ads Transparency Center (US) & live US Google Ads..."):
-                        t_df, p_df, s_msg = run_on_demand_us_ads_transparency_scan(
+                _dl_b1, _dl_b2 = st.columns([2.2, 1.0])
+                if _dl_b1.button(
+                    f"Download Competitor Google Ads (Up to {_max_est_credits} cr • 7d Cache)",
+                    icon=":material/cloud_download:",
+                    type="primary",
+                    disabled=(len(_target_comp_pairs) == 0),
+                    key="btn_run_ads_catalog",
+                    width="stretch",
+                ):
+                    _reg_code, _serp_loc, _serp_gl = _ADS_REGION_CODES[sel_ad_region]
+                    with st.spinner(f"Downloading Google Ads across {len(_target_comp_pairs)} competitors & extracting ad copy details (~15–35s)..."):
+                        _sum_df, _cr_df, _la_df, _cat_msg = fetch_competitor_google_ads_catalog(
                             str(st.secrets["serpapi"]["api_key"]).strip(),
-                            tuple(bofu_kws),
-                            scan_all_12_transparency=chk_12_trans,
+                            tuple(_target_comp_pairs),
+                            region_code=_reg_code,
+                            platform_filter=sel_ad_platform,
+                            days_back=int(sel_ad_days),
+                            details_per_rival=int(details_depth),
+                            live_keywords_tuple=tuple(_queued_pdf_kws),
+                            serp_location=_serp_loc,
+                            serp_gl=_serp_gl,
                         )
-                        st.session_state["us_trans_df"] = t_df
-                        st.session_state["us_paid_df"] = p_df
-                        st.session_state["us_ads_msg"] = s_msg
+                        st.session_state["ads_cat_summary_df"] = _sum_df
+                        st.session_state["ads_cat_creatives_df"] = _cr_df
+                        st.session_state["ads_cat_live_df"] = _la_df
+                        st.session_state["ads_cat_msg"] = _cat_msg
+                        st.session_state["ads_cat_meta"] = (sel_ad_region, sel_ad_platform, int(sel_ad_days))
+                        # Also sync summary/live into top-level KPI state so Overview KPIs reflect live scan!
+                        if not _sum_df.empty:
+                            st.session_state["us_trans_df"] = _sum_df.rename(columns={
+                                "Active Creatives Found": "Active US Creatives",
+                                "Formats Breakdown": "Formats Detected",
+                                "Verified Legal Advertiser": "Verified Legal Payer",
+                                "Latest Shown": "Last Shown",
+                                "Transparency Center": "Google Ads Transparency (US)",
+                            })
+                        if not _la_df.empty:
+                            st.session_state["us_paid_df"] = _la_df.rename(columns={
+                                "Triggering Keyword": "Trending Keyword",
+                                "Competitor": "Advertiser",
+                                "Headline": "Ad Headline",
+                                "Description / Ad Copy": "Ad Description",
+                                "Destination URL": "Landing Page",
+                            }).assign(**{"Tracked Rival?": lambda d: d["Advertiser"].apply(lambda x: "Yes (Tracked Rival)" if x not in ("Other Advertiser", "Connext Global (You)") else x)})
                         st.rerun()
-            with b_ad2:
-                if st.button("Clear 7-Day Ad Cache", icon=":material/delete_sweep:", key="btn_clr_us_ads", width="stretch"):
-                    run_on_demand_us_ads_transparency_scan.clear()
-                    for _kpop in ("us_trans_df", "us_paid_df", "us_ads_msg", "gem_ad_counter"):
+                if _dl_b2.button("Clear 7d Ads Catalog Cache", icon=":material/delete_sweep:", key="btn_clr_ads_cat", width="stretch"):
+                    fetch_competitor_google_ads_catalog.clear()
+                    for _kpop in ("ads_cat_summary_df", "ads_cat_creatives_df", "ads_cat_live_df", "ads_cat_msg", "ads_cat_meta"):
                         st.session_state.pop(_kpop, None)
                     st.rerun()
 
-            if "us_ads_msg" in st.session_state:
-                if str(st.session_state["us_ads_msg"]).startswith("SerpApi Error"):
-                    st.error(st.session_state["us_ads_msg"])
-                else:
-                    st.success(st.session_state["us_ads_msg"])
-            if not _us_t_df.empty:
-                st.markdown("##### :material/bar_chart: Competitor US Google Search Ads Activity (Ads Transparency Center)")
-                _active_plot = _us_t_df[_us_t_df["Active US Creatives"] > 0].sort_values("Active US Creatives", ascending=True)
-                if not _active_plot.empty:
-                    fig_us_ad = px.bar(
-                        _active_plot,
-                        x="Active US Creatives",
-                        y="Competitor",
-                        orientation="h",
-                        text="Active US Creatives",
-                        color_discrete_sequence=[CNXT_COLORS["sun"]],
-                        labels={"Active US Creatives": "Active US Creatives", "Competitor": ""},
-                    )
-                    fig_us_ad.update_traces(texttemplate="%{text:,}+", textposition="outside", cliponaxis=False)
-                    _max_ac = float(_active_plot["Active US Creatives"].max())
-                    fig_us_ad.update_layout(margin=dict(l=5, r=65, t=8, b=24), xaxis=dict(range=[0, max(_max_ac, 1.0) * 1.24]))
-                    st.plotly_chart(style_plotly_light(fig_us_ad, height=max(220, len(_active_plot) * 32 + 60)), width="stretch")
-                st.dataframe(
-                    _us_t_df,
+        _cat_sum_df = st.session_state.get("ads_cat_summary_df", pd.DataFrame())
+        _cat_cr_df = st.session_state.get("ads_cat_creatives_df", pd.DataFrame())
+        _cat_live_df = st.session_state.get("ads_cat_live_df", pd.DataFrame())
+        _cat_msg_s = st.session_state.get("ads_cat_msg", "")
+        _cat_reg_u, _cat_plat_u, _cat_days_u = st.session_state.get("ads_cat_meta", ("United States (US)", "ALL", 90))
+
+        if _cat_msg_s:
+            if str(_cat_msg_s).startswith("SerpApi Error"):
+                st.error(_cat_msg_s)
+            else:
+                st.success(_cat_msg_s)
+
+        if not _cat_sum_df.empty or not _cat_cr_df.empty:
+            _gem_cs_txt = (st.session_state.get("gem_ad_counter") or ("", ""))[0] if isinstance(st.session_state.get("gem_ad_counter"), tuple) else ""
+            _pdf_bytes, _pdf_engine = build_competitor_ads_pdf_bytes(
+                _cat_sum_df,
+                _cat_cr_df,
+                _cat_live_df,
+                region_label=_cat_reg_u,
+                platform_label=_cat_plat_u,
+                days_back=_cat_days_u,
+                gemini_counter_md=_gem_cs_txt or "",
+            )
+            _ads_xlsx_bytes = build_enterprise_excel_bytes({
+                "Competitor Scorecard": _cat_sum_df,
+                "All Ad Creatives": _cat_cr_df,
+                "Live SERP Auction Ads": _cat_live_df,
+            })
+            _dt_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
+
+            with st.container(border=True):
+                st.markdown(f"#### :material/picture_as_pdf: Export Competitor Google Ads Dossier (`{_pdf_engine}`)")
+                ex_c1, ex_c2, ex_c3 = st.columns([1.45, 1.25, 1.05])
+                ex_c1.download_button(
+                    "Download Full Competitor Ads Report (.pdf)",
+                    _pdf_bytes,
+                    file_name=f"connext_competitor_google_ads_report_{_dt_tag}.pdf",
+                    mime="application/pdf",
+                    icon=":material/picture_as_pdf:",
+                    type="primary",
+                    key="dl_comp_ads_pdf",
                     width="stretch",
-                    hide_index=True,
-                    key="tbl_us_trans",
-                    column_config={
-                        "Active US Creatives": st.column_config.NumberColumn("Active Creatives", format="%d"),
-                        "Google Ads Transparency (US)": st.column_config.LinkColumn("View US Ads", display_text="Open US Ads ↗"),
-                    },
                 )
-                st.download_button("Download Competitor Transparency Status CSV", _us_t_df.to_csv(index=False).encode("utf-8"), file_name="connext_competitor_us_ads_transparency.csv", mime="text/csv", key="dl_us_trans", icon=":material/download:")
-            if not _us_p_df.empty:
-                st.markdown("##### :material/ads_click: Live US Google Paid Search Ads Detected on Trending Keywords")
-                st.dataframe(_us_p_df, width="stretch", hide_index=True, key="tbl_us_paid", column_config={"Landing Page": st.column_config.LinkColumn("Ad Landing Page")})
-                _pdl1, _pdl2 = st.columns([1.2, 1.4])
-                _pdl1.download_button("Download Live US Paid Ads CSV", _us_p_df.to_csv(index=False).encode("utf-8"), file_name="connext_live_us_paid_ads.csv", mime="text/csv", key="dl_us_paid", icon=":material/download:")
-                if gemini_secret_key and _pdl2.button("Generate Gemini Paid Ad Counter-Strategy", icon=":material/auto_awesome:", type="primary", key="btn_gem_ad_counter"):
-                    with st.spinner("Analyzing competitor US ad headlines & drafting Connext counter-angles..."):
-                        _ad_snap = _us_p_df.head(18)[["Trending Keyword", "Advertiser", "Ad Headline", "Ad Description"]].to_dict(orient="records")
-                        _ad_prompt = f"""You are Head of Paid Search for Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+                ex_c2.download_button(
+                    "Download Multi-Sheet Workbook (.xlsx)",
+                    _ads_xlsx_bytes,
+                    file_name=f"connext_competitor_google_ads_{_dt_tag}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    icon=":material/table_view:",
+                    key="dl_comp_ads_xlsx",
+                    width="stretch",
+                )
+                ex_c3.download_button(
+                    "Download Creatives (.csv)",
+                    _cat_cr_df.to_csv(index=False).encode("utf-8") if not _cat_cr_df.empty else b"",
+                    file_name=f"connext_competitor_google_ads_{_dt_tag}.csv",
+                    mime="text/csv",
+                    icon=":material/download:",
+                    disabled=_cat_cr_df.empty,
+                    key="dl_comp_ads_csv",
+                    width="stretch",
+                )
+
+            if not _cat_sum_df.empty:
+                with st.container(border=True):
+                    st.markdown("#### :material/bar_chart: Competitor Active Ads & Format Breakdown")
+                    st.dataframe(
+                        _cat_sum_df,
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_ads_cat_sum",
+                        column_config={
+                            "Active Creatives Found": st.column_config.NumberColumn("Active Ads", format="%d"),
+                            "Text Ads": st.column_config.NumberColumn("Text", format="%d"),
+                            "Image Ads": st.column_config.NumberColumn("Image", format="%d"),
+                            "Video Ads": st.column_config.NumberColumn("Video", format="%d"),
+                            "Transparency Center": st.column_config.LinkColumn("Ad Library", display_text="Open Ads ↗"),
+                        },
+                    )
+
+            if not _cat_cr_df.empty:
+                with st.container(border=True):
+                    st.markdown(f"#### :material/ads_click: Downloaded Ad Creatives — Formats, Headlines, Descriptions & Copy Themes ({len(_cat_cr_df):,})")
+                    cf1, cf2, cf3 = st.columns([1.2, 1.0, 1.3])
+                    _cr_comp_opts = ["All Competitors"] + sorted(_cat_cr_df["Competitor"].dropna().unique().tolist())
+                    _cr_fmt_opts = ["All Formats"] + sorted(_cat_cr_df["Format"].dropna().unique().tolist())
+                    _sel_cr_c = cf1.selectbox("Filter Competitor:", _cr_comp_opts, key="sel_cr_comp")
+                    _sel_cr_f = cf2.selectbox("Filter Format:", _cr_fmt_opts, key="sel_cr_fmt")
+                    _cr_q = cf3.text_input("Search Headlines / Copy / URL:", placeholder="e.g., billing, accounting, save", key="in_cr_q")
+
+                    _v_cr = _cat_cr_df.copy()
+                    if _sel_cr_c != "All Competitors":
+                        _v_cr = _v_cr[_v_cr["Competitor"] == _sel_cr_c]
+                    if _sel_cr_f != "All Formats":
+                        _v_cr = _v_cr[_v_cr["Format"] == _sel_cr_f]
+                    if _cr_q.strip():
+                        _ci, _ce = _parse_search_terms(_cr_q)
+                        _v_cr = _v_cr[_v_cr.apply(lambda r: _matches_search_terms(f"{r['Competitor']} {r['Headline']} {r['Description / Ad Copy']} {r['Keywords / Copy Themes']} {r['Destination URL']}", _ci, _ce), axis=1)]
+
+                    st.caption(f"Showing **{len(_v_cr):,}** of **{len(_cat_cr_df):,}** downloaded creatives.")
+                    st.dataframe(
+                        _v_cr[["Competitor", "Format", "Headline", "Description / Ad Copy", "Call to Action", "Keywords / Copy Themes", "Destination URL", "First Shown", "Last Shown", "Days Active", "Transparency Link"]],
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_ads_cat_creatives",
+                        column_config={
+                            "Headline": st.column_config.TextColumn("Headline", width="medium"),
+                            "Description / Ad Copy": st.column_config.TextColumn("Description / Ad Copy", width="large"),
+                            "Destination URL": st.column_config.LinkColumn("Landing URL"),
+                            "Transparency Link": st.column_config.LinkColumn("Preview", display_text="View Ad ↗"),
+                        },
+                    )
+
+            if not _cat_live_df.empty:
+                with st.container(border=True):
+                    st.markdown(f"#### :material/search: Live Google SERP Triggering Keywords & Ads Captured ({len(_cat_live_df):,})")
+                    st.dataframe(
+                        _cat_live_df,
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_ads_cat_live",
+                        column_config={"Destination URL": st.column_config.LinkColumn("Landing Page")},
+                    )
+
+    # ==========================================================================
+    # SUB-TAB 2: DIRECT MULTI-CHANNEL AD LIBRARY DIRECTORY ($0 FREE)
+    # ==========================================================================
+    with ca_tab2:
+        with st.container(border=True):
+            st.markdown("#### :material/public: Direct Multi-Channel US Ad Library Directory ($0 Free)")
+            st.caption(f"All {len(COMPETITORS_REGISTRY)} tracked BPO rivals — inspect live US Google Search/Display/YouTube creatives, B2B LinkedIn ads (last 30d), and Meta ads with zero API credits.")
+            _rival_focus_map = {
+                "Solvo": "LATAM Nearshore Staffing",
+                "Genius": "Global Recruiting / Headhunting",
+                "Microsourcing": "Philippines Offshore BPO",
+                "Emapta": "Dedicated Offshore Teams",
+                "Outsourced": "Philippines Remote Staffing",
+                "OP360": "CX, Back Office & Healthcare BPO",
+                "Lean Solutions": "Nearshore Logistics & BPO",
+                "TaskUs": "Enterprise CX & AI Ops",
+                "TOA Global": "Accounting & Finance BPO",
+                "Cloudstaff": "Philippines Managed Staffing",
+                "Near": "LATAM Nearshore Recruiting",
+                "BairesDev": "LATAM Nearshore Software Dev",
+                "Concentrix": "Enterprise Global CX & Digital BPO",
+                "Toptal": "Elite Freelance Tech, Finance & Design",
+                "Andela": "Global & LATAM Remote Tech Talent",
+                "KMC Solutions": "Philippines & Colombia EOR & Offshore Teams",
+                "Horatio": "Nearshore CX & Customer Support BPO",
+            }
+            dir_df = pd.DataFrame([
+                {
+                    "Competitor": cname,
+                    "Domain": dom,
+                    "Market Focus": _rival_focus_map.get(cname, "B2B Outsourcing & Staffing"),
+                    "Google Ads (US)": f"https://adstransparency.google.com/?region=US&domain={dom}",
+                    "LinkedIn Ads (US)": f"https://www.linkedin.com/ad-library/search?accountOwner={urllib.parse.quote(cname)}&countries=US&dateOption=last-30-days",
+                    "Meta Ads (US)": f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={urllib.parse.quote(dom)}&search_type=keyword_unordered",
+                }
+                for cname, dom, _ in COMPETITORS_REGISTRY
+            ])
+            st.dataframe(
+                dir_df,
+                width="stretch",
+                hide_index=True,
+                height=633,
+                key="tbl_ad_dir_main",
+                column_config={
+                    "Google Ads (US)": st.column_config.LinkColumn("Google Ads (US)", display_text="Google Ads ↗"),
+                    "LinkedIn Ads (US)": st.column_config.LinkColumn("LinkedIn Ads (US)", display_text="LinkedIn Ads ↗"),
+                    "Meta Ads (US)": st.column_config.LinkColumn("Meta Ads (US)", display_text="Meta Ads ↗"),
+                },
+            )
+
+    # ==========================================================================
+    # SUB-TAB 3: QUICK TRANSPARENCY & LIVE US KEYWORD AUCTION SCAN + GEMINI
+    # ==========================================================================
+    with ca_tab3:
+        with st.container(border=True):
+            st.markdown("#### :material/radar: Live US Keyword Auction Scanner & Gemini Counter-Strategy")
+            if has_serpapi_secret:
+                st.caption("Button-triggered only (cached 7 days to protect your 1,000 monthly SerpApi credits).")
+                sc1, sc2, sc3 = st.columns([1.15, 1.0, 1.1])
+                num_kw_ads = sc1.slider("Top BOFU Keywords to Check (US Ads):", 0, 10, 5, step=1, key="sl_us_ad_kws")
+                _ca_verts = ["All Verticals"] + (
+                    sorted(all_queries_df[all_queries_df["is_commercial"]]["sector"].dropna().unique().tolist())
+                    if (not all_queries_df.empty and all_queries_df["is_commercial"].any()) else []
+                )
+                _ca_sel_vert = sc2.selectbox("Scope Auction Keywords by Vertical:", _ca_verts, index=0, key="sel_ca_vert")
+                with sc3:
+                    st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
+                    chk_12_trans = st.checkbox(f"Check All {len(COMPETITORS_REGISTRY)} Rivals Transparency (+{len(COMPETITORS_REGISTRY)} cr)", value=True, key="chk_12_trans")
+                custom_ad_kws_raw = st.text_input(
+                    "Optional: Override With Custom US Auction Keywords (comma-separated, max 10):",
+                    placeholder="Leave blank to auto-check your top BOFU GSC keywords above...",
+                    key="in_custom_ad_kws",
+                )
+                if custom_ad_kws_raw.strip():
+                    bofu_kws = [k.strip().lower() for k in custom_ad_kws_raw.split(",") if k.strip()][:10]
+                else:
+                    _ad_q_src = all_queries_df[all_queries_df["is_commercial"]] if not all_queries_df.empty else pd.DataFrame()
+                    if _ca_sel_vert != "All Verticals" and not _ad_q_src.empty:
+                        _ad_q_src = _ad_q_src[_ad_q_src["sector"] == _ca_sel_vert]
+                    bofu_kws = _ad_q_src["query"].head(num_kw_ads).tolist() if (num_kw_ads > 0 and not _ad_q_src.empty) else []
+
+                if bofu_kws:
+                    _kw_chips = " ".join(f'<span class="cnxt-chip cnxt-chip-blue">{html.escape(k)}</span>' for k in bofu_kws)
+                    st.markdown(
+                        f'<div class="cnxt-callout" style="padding:9px 13px;"><strong>Queued for Live US Auction Check ({len(bofu_kws)}):</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">{_kw_chips}</div></div>',
+                        unsafe_allow_html=True,
+                    )
+                est_c = (len(COMPETITORS_REGISTRY) if chk_12_trans else 0) + len(bofu_kws)
+
+                b_ad1, b_ad2 = st.columns([2.2, 1.0])
+                with b_ad1:
+                    if st.button(f"Run On-Demand US Ads Scan ({est_c} credits, cached 7d)", icon=":material/radar:", type="primary", disabled=(est_c == 0), key="btn_run_us_ads", width="stretch"):
+                        with st.spinner("Scanning Google Ads Transparency Center (US) & live US Google Ads..."):
+                            t_df, p_df, s_msg = run_on_demand_us_ads_transparency_scan(
+                                str(st.secrets["serpapi"]["api_key"]).strip(),
+                                tuple(bofu_kws),
+                                scan_all_12_transparency=chk_12_trans,
+                            )
+                            st.session_state["us_trans_df"] = t_df
+                            st.session_state["us_paid_df"] = p_df
+                            st.session_state["us_ads_msg"] = s_msg
+                            st.rerun()
+                with b_ad2:
+                    if st.button("Clear 7-Day Ad Cache", icon=":material/delete_sweep:", key="btn_clr_us_ads", width="stretch"):
+                        run_on_demand_us_ads_transparency_scan.clear()
+                        for _kpop in ("us_trans_df", "us_paid_df", "us_ads_msg", "gem_ad_counter"):
+                            st.session_state.pop(_kpop, None)
+                        st.rerun()
+
+                if "us_ads_msg" in st.session_state:
+                    if str(st.session_state["us_ads_msg"]).startswith("SerpApi Error"):
+                        st.error(st.session_state["us_ads_msg"])
+                    else:
+                        st.success(st.session_state["us_ads_msg"])
+                if not _us_t_df.empty:
+                    st.markdown("##### :material/bar_chart: Competitor US Google Search Ads Activity (Ads Transparency Center)")
+                    _active_plot = _us_t_df[_us_t_df["Active US Creatives"] > 0].sort_values("Active US Creatives", ascending=True)
+                    if not _active_plot.empty:
+                        fig_us_ad = px.bar(
+                            _active_plot,
+                            x="Active US Creatives",
+                            y="Competitor",
+                            orientation="h",
+                            text="Active US Creatives",
+                            color_discrete_sequence=[CNXT_COLORS["sun"]],
+                            labels={"Active US Creatives": "Active US Creatives", "Competitor": ""},
+                        )
+                        fig_us_ad.update_traces(texttemplate="%{text:,}+", textposition="outside", cliponaxis=False)
+                        _max_ac = float(_active_plot["Active US Creatives"].max())
+                        fig_us_ad.update_layout(margin=dict(l=5, r=65, t=8, b=24), xaxis=dict(range=[0, max(_max_ac, 1.0) * 1.24]))
+                        st.plotly_chart(style_plotly_light(fig_us_ad, height=max(220, len(_active_plot) * 32 + 60)), width="stretch")
+                    st.dataframe(
+                        _us_t_df,
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_us_trans",
+                        column_config={
+                            "Active US Creatives": st.column_config.NumberColumn("Active Creatives", format="%d"),
+                            "Google Ads Transparency (US)": st.column_config.LinkColumn("View US Ads", display_text="Open US Ads ↗"),
+                        },
+                    )
+                    st.download_button("Download Competitor Transparency Status CSV", _us_t_df.to_csv(index=False).encode("utf-8"), file_name="connext_competitor_us_ads_transparency.csv", mime="text/csv", key="dl_us_trans", icon=":material/download:")
+                if not _us_p_df.empty:
+                    st.markdown("##### :material/ads_click: Live US Google Paid Search Ads Detected on Trending Keywords")
+                    st.dataframe(_us_p_df, width="stretch", hide_index=True, key="tbl_us_paid", column_config={"Landing Page": st.column_config.LinkColumn("Ad Landing Page")})
+                    _pdl1, _pdl2 = st.columns([1.2, 1.4])
+                    _pdl1.download_button("Download Live US Paid Ads CSV", _us_p_df.to_csv(index=False).encode("utf-8"), file_name="connext_live_us_paid_ads.csv", mime="text/csv", key="dl_us_paid", icon=":material/download:")
+                    if gemini_secret_key and _pdl2.button("Generate Gemini Paid Ad Counter-Strategy", icon=":material/auto_awesome:", type="primary", key="btn_gem_ad_counter"):
+                        with st.spinner("Analyzing competitor US ad headlines & drafting Connext counter-angles..."):
+                            _ad_snap = _us_p_df.head(18)[["Trending Keyword", "Advertiser", "Ad Headline", "Ad Description"]].to_dict(orient="records")
+                            _ad_prompt = f"""You are Head of Paid Search for Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
 Analyze these LIVE US Google Search ads captured from competitors on Connext's trending BOFU keywords:
 {json.dumps(_ad_snap, indent=2)}
 
@@ -11760,17 +13092,17 @@ Return a sharp competitive counter-strategy:
 1. **Rival Messaging Patterns (2–3 bullets):** What promises/hooks rivals repeat (e.g., speed, price %, talent guarantees).
 2. **Connext Differentiation Angles (3 bullets):** How to beat them using Connext's co-management, high retention, transparent pricing & compliance.
 3. **5 Counter-Headlines (<= 30 chars each, show char count)** & **2 Counter-Descriptions (<= 90 chars each)** ready for Google/Bing RSAs."""
-                        _ac_txt, _ac_mod = query_gemini_deep_ai(_ad_prompt, gemini_secret_key, mode="balanced")
-                        st.session_state["gem_ad_counter"] = (_ac_txt, _ac_mod)
-                if "gem_ad_counter" in st.session_state:
-                    _ac_txt, _ac_mod = st.session_state["gem_ad_counter"]
-                    if _ac_txt:
-                        st.success(f"Paid Ad Counter-Strategy generated via `{_ac_mod}` (cached 24h)")
-                        st.markdown(_ac_txt)
-                    else:
-                        st.error(_ac_mod)
-        else:
-            st.info("Add `[serpapi] api_key` in Streamlit Secrets to run automated US Google Ads Transparency checks here.")
+                            _ac_txt, _ac_mod = query_gemini_deep_ai(_ad_prompt, gemini_secret_key, mode="balanced")
+                            st.session_state["gem_ad_counter"] = (_ac_txt, _ac_mod)
+                    if "gem_ad_counter" in st.session_state:
+                        _ac_txt, _ac_mod = st.session_state["gem_ad_counter"]
+                        if _ac_txt:
+                            st.success(f"Paid Ad Counter-Strategy generated via `{_ac_mod}` (cached 24h)")
+                            st.markdown(_ac_txt)
+                        else:
+                            st.error(_ac_mod)
+            else:
+                st.info("Add `[serpapi] api_key` in Streamlit Secrets to run automated US Google Ads Transparency checks here.")
 
 # ==============================================================================
 # TAB 6: ON-DEMAND COMPETITOR NEW BLOGS & B2B INDUSTRY TRENDS ($0)
@@ -11779,13 +13111,13 @@ elif active_module == "comp_blogs":
     render_workspace_header(
         "COMPETITIVE INTEL / SITEMAPS & CONTENT",
         "Competitor Sitemaps, Blogs & Market Trends",
-        "Audit all 12 rivals' XML sitemaps, blog velocity, AI bot policies, new commercial launches, H2 outlines, and B2B trend signals ($0).",
-        "Audits 12 competitors' robots.txt + XML sitemaps, newly launched commercial pages, and full blog content metadata (H2s, word count, schemas, FAQs).",
+        f"Audit all {len(COMPETITORS_REGISTRY)} rivals' XML sitemaps, blog velocity, AI bot policies, new commercial launches, H2 outlines, and B2B trend signals ($0).",
+        f"Audits {len(COMPETITORS_REGISTRY)} competitors' robots.txt + XML sitemaps, newly launched commercial pages, and full blog content metadata (H2s, word count, schemas, FAQs).",
         "On-demand scans (~15–20s, $0, cached 24h) plus Google Trends, Bing Webmaster queries, Autocomplete, and Reddit B2B buyer discussions.",
         "Benchmark rival sitemap velocity, filter blogs to Content Gaps Only, and generate Gemini Counter-Article AEO Briefs to outrank competitors.",
     )
     render_plain_english_guide(
-        "4 free ($0) market-research labs: (1) what your 12 rivals just published, (2) <strong>Google Trends &amp; B2B News</strong>, (3) <strong>Bing/ChatGPT Search</strong>, and (4) <strong>Autocomplete &amp; Reddit</strong> buyer questions.",
+        f"4 free ($0) market-research labs: (1) what your {len(COMPETITORS_REGISTRY)} rivals just published, (2) <strong>Google Trends &amp; B2B News</strong>, (3) <strong>Bing/ChatGPT Search</strong>, and (4) <strong>Autocomplete &amp; Reddit</strong> buyer questions.",
         "Everything here runs <strong>strictly on-demand</strong> when you click a button (zero credits wasted). In Blogs, <strong>Content Gap</strong> means a rival wrote an article on a B2B topic Connext hasn't covered yet.",
         "Scan rival sitemaps monthly to spot competitor content pushes, or combine up to 5 B2B topics in <strong>Google Trends &amp; News</strong> to see which verticals are rising fastest.",
         role_tag="Content Strategy, Competitive Intel & Marketing",
@@ -11804,13 +13136,13 @@ elif active_module == "comp_blogs":
             blog_days = b_top1.slider("Competitor Blogs & Pages Published / Updated Within (Days):", 14, 90, 45, key="sl_blog_days")
             with b_top2:
                 st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
-                _do_scan_b = st.button("Scan 12 Competitors' Sitemaps & Blogs", icon=":material/travel_explore:", type="primary", key="btn_scan_blogs", width="stretch")
+                _do_scan_b = st.button(f"Scan {len(COMPETITORS_REGISTRY)} Competitors' Sitemaps & Blogs", icon=":material/travel_explore:", type="primary", key="btn_scan_blogs", width="stretch")
             with b_top3:
                 st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
                 _do_clr_b = st.button("Clear Cache", icon=":material/delete_sweep:", key="btn_clr_blogs", width="stretch")
 
             if _do_scan_b:
-                with st.spinner("Auditing 12 competitor robots.txt + XML sitemaps, scraping new B2B blogs, H2 outlines, word counts & schemas (~15–25s)..."):
+                with st.spinner(f"Auditing {len(COMPETITORS_REGISTRY)} competitor robots.txt + XML sitemaps, scraping new B2B blogs, H2 outlines, word counts & schemas (~20–30s)..."):
                     bdf, sm_df, comm_df, bnotes = scan_competitor_new_blogs_auto(lookback_days=blog_days)
                     if not bdf.empty:
                         cov_l, cls_l, svc_l = [], [], []
@@ -11842,20 +13174,20 @@ elif active_module == "comp_blogs":
         comp_comm_df = st.session_state.get("comp_comm_pages_df", pd.DataFrame())
         used_days = st.session_state.get("comp_blog_days_used", blog_days)
         if (not comp_sitemap_df.empty or not comp_blogs_df.empty) and int(blog_days) != int(used_days):
-            st.info(f"Showing cached **{used_days}-day** scan results. Click **Scan 12 Competitors' Sitemaps & Blogs** above to update for **{blog_days} days**.")
+            st.info(f"Showing cached **{used_days}-day** scan results. Click **Scan {len(COMPETITORS_REGISTRY)} Competitors' Sitemaps & Blogs** above to update for **{blog_days} days**.")
 
         if comp_sitemap_df.empty and comp_blogs_df.empty:
-            st.info("Click **Scan 12 Competitors' Sitemaps & Blogs** above to audit all 12 competitors' XML sitemaps, blog archive sizes, publishing velocity, AI bot policies, new commercial pages, and new blog content (cached 24 hours, $0).")
+            st.info(f"Click **Scan {len(COMPETITORS_REGISTRY)} Competitors' Sitemaps & Blogs** above to audit all {len(COMPETITORS_REGISTRY)} competitors' XML sitemaps, blog archive sizes, publishing velocity, AI bot policies, new commercial pages, and new blog content (cached 24 hours, $0).")
         else:
             # --- SECTION 1: COMPETITOR SITEMAP & CRAWL INTELLIGENCE MATRIX ---
             if not comp_sitemap_df.empty:
                 connext_blog_cnt = int(live_df["is_content_page"].sum()) if "is_content_page" in live_df.columns else 0
-                st.markdown("#### :material/account_tree: 1. Competitor XML Sitemap & Publishing Intelligence (12 Rivals)")
+                st.markdown(f"#### :material/account_tree: 1. Competitor XML Sitemap & Publishing Intelligence ({len(COMPETITORS_REGISTRY)} Rivals)")
                 st.caption(
                     f"Connext Live Reference: **{len(live_df):,}** total sitemap URLs (**{connext_blog_cnt:,}** editorial/blog pages) • "
                     f"Rival sitemaps inspected across `robots.txt`, sitemap indexes, child blog sitemaps & AI crawler rules."
                 )
-                active_sm_cnt = int(comp_sitemap_df["Sitemap Status"].str.contains("Active|Sampled|No lastmod", na=False).sum())
+                active_sm_cnt = int(comp_sitemap_df["Sitemap Status"].str.contains("Active|Sampled|No lastmod|Recovered|Bulk CMS|XML \+", na=False).sum())
                 tot_rival_archive = int(comp_sitemap_df["Total Blog Archive"].sum())
                 avg_rival_vel = round(float(comp_sitemap_df["Velocity (Posts/Mo)"].mean()), 1)
                 ai_blocked_cnt = int(comp_sitemap_df["AI Bots (robots.txt)"].str.contains("Blocked", na=False).sum())
@@ -11873,7 +13205,7 @@ elif active_module == "comp_blogs":
                         comp_sitemap_df,
                         width="stretch",
                         hide_index=True,
-                        height=458,
+                        height=633,
                         key="tbl_comp_sitemaps",
                         column_config={
                             "Total Sitemap URLs": st.column_config.NumberColumn("Total URLs", format="%d"),
@@ -15149,7 +16481,7 @@ elif active_module == "guide":
 <li><strong>Initial Login Load (30–60 seconds):</strong> Pulls 30–180 days (default 45d) of live Google Search Console rows, filters out job-seeker and off-topic noise, clusters Connext B2B topics, and indexes <code>connextglobal.com/sitemap.xml</code>.</li>
 <li><strong>Instant In-Memory Filtering:</strong> Every sidebar toggle under <em>B2B Scope &amp; Noise Filters</em> (Strict B2B Relevance, Local PH Noise, Glossary Toggle, Extra Excluded Words) updates instantaneously without re-calling GSC.</li>
 <li><strong>Zero Invented Numbers:</strong> Every impression, click, CTR, and Google rank comes directly from Google Search Console. Keyword Planner search volumes and bid ranges appear only when you upload a real Keyword Planner CSV.</li>
-<li><strong>On-Demand AI &amp; Competitive Scans:</strong> Deep Gemini AI synthesis, Live Google Search Grounding, US Ads Transparency scans, 12-Rival XML Sitemap audits, On-Page HTML audits, Google Trends, Bing WMT, and Reddit run only when clicked (cached 24h–7d).</li>
+<li><strong>On-Demand AI &amp; Competitive Scans:</strong> Deep Gemini AI synthesis, Live Google Search Grounding, US Ads Transparency scans, 17-Rival XML Sitemap audits, On-Page HTML audits, Google Trends, Bing WMT, and Reddit run only when clicked (cached 24h–7d).</li>
 </ul>
 </div>
 <div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
@@ -15160,7 +16492,7 @@ elif active_module == "guide":
 <li><strong>Step 3 — Protect Rankings (Pages, Decay &amp; Audit):</strong> Filter Decay Alerts to Live Webflow pages vs. Archived 301 redirects, run the <em>Live On-Page Audit</em>, and ship Gemini rewrites.</li>
 <li><strong>Step 4 — Mine Fresh Prompts (AI Overview &amp; New Qs):</strong> Keep <em>Brand-New Only</em> and <em>Hide Synthetic Bot Prompts</em> active to isolate human weekly prompts, run Live Google Search Grounding, and close Query Fan-Out gaps.</li>
 <li><strong>Step 5 — Execute Growth (Content Gaps &amp; Paid Search):</strong> Assign sitemap-verified gaps, refreshes, and internal links in <em>Content Gaps &amp; Links</em>; export BOFU Exact/Phrase lists and negatives in <em>Paid Search &amp; PPC</em>.</li>
-<li><strong>Step 6 — Export Reports &amp; Benchmark Rivals:</strong> Open <em>Strategy &amp; Report Studio</em> for date-filtered executive reports, content calendars, and bulk campaign keywords; use <em>Competitor US Ads</em> and <em>Rival Sitemaps &amp; Blogs</em> (with the 80+ topic Google Trends Combiner) to track all 12 BPO rivals.</li>
+<li><strong>Step 6 — Export Reports &amp; Benchmark Rivals:</strong> Open <em>Strategy &amp; Report Studio</em> for date-filtered executive reports, content calendars, and bulk campaign keywords; use <em>Competitor US Ads</em> and <em>Rival Sitemaps &amp; Blogs</em> (with the 80+ topic Google Trends Combiner) to track all 17 BPO rivals.</li>
 </ul>
 </div>
 </div>""",
@@ -15174,7 +16506,7 @@ elif active_module == "guide":
                 {"Data Source": "Connext Live sitemap.xml & On-Page Audit", "Cost": "$0", "Cache TTL": "Fresh on Every Login", "Notes": "Automatically pulls the latest published sitemap.xml with no-cache headers every time you sign in (plus a 2-second manual refresh button)."},
                 {"Data Source": "Google Core Updates Lab (2025–2026 GSC + Status Feed)", "Cost": "$0", "Cache TTL": "6 Hours", "Notes": "4-dimension 16-month GSC sync (Queries, Pages, Countries, Devices) overlaid with official Google Search Status Dashboard Core & Spam Updates."},
                 {"Data Source": "Gemini AI Synthesis, Grounding & Copy Studios", "Cost": "AI Studio Key", "Cache TTL": "24 Hours", "Notes": "Strictly button-triggered (unless Auto-Run is toggled on in AI Analyst Settings)."},
-                {"Data Source": "12-Rival XML Sitemaps, Blogs, Bing WMT & Reddit", "Cost": "$0", "Cache TTL": "24 Hours", "Notes": "Audits robots.txt AI crawler rules, uncapped blog velocity, H2s, word count & schemas."},
+                {"Data Source": "17-Rival XML Sitemaps, Blogs, Bing WMT & Reddit", "Cost": "$0", "Cache TTL": "24 Hours", "Notes": "Audits robots.txt AI crawler rules, uncapped blog velocity, H2s, word count & schemas."},
                 {"Data Source": "SerpApi (US Ads Transparency, Live AIO, Trends Fallback)", "Cost": "SerpApi Credits", "Cache TTL": "7 Days", "Notes": "Never runs on page load; displays exact credit count & queued keywords before scanning."},
             ])
             st.dataframe(gov_df, width="stretch", hide_index=True, key="tbl_data_gov")
@@ -15233,7 +16565,7 @@ elif active_module == "guide":
 <li><strong>Monday (10 min):</strong> Open <strong>Pages, Decay &amp; Audit</strong> → filter Decay Alerts to <em>Live Webflow Pages Only</em> (and verify 301s on Archived URLs), then run the <em>Live On-Page Audit</em> + Gemini Rewrite on slipping Page-1 URLs.</li>
 <li><strong>Tuesday (15 min):</strong> Open <strong>Content Gaps &amp; Links</strong> → assign <em>True Content Gaps</em>, prioritize <em>P1 Quick Win</em> blog refreshes, add <em>Internal Links</em> to target Service Pages in Webflow, and paste <em>FAQPage JSON-LD</em>.</li>
 <li><strong>Wednesday (10 min):</strong> Open <strong>AI Overview &amp; New Qs</strong> → inspect brand-new weekly buyer questions, run <em>Live Google Search Grounding</em> to check citations, and close <em>Query Fan-Out Gaps</em>.</li>
-<li><strong>Thursday (10 min):</strong> Open <strong>Rival Sitemaps &amp; Blogs</strong> → scan all 12 competitors' XML sitemaps, filter to <em>Content Gaps Only</em>, and generate Gemini Counter-Article AEO Briefs.</li>
+<li><strong>Thursday (10 min):</strong> Open <strong>Rival Sitemaps &amp; Blogs</strong> → scan all 17 competitors' XML sitemaps, filter to <em>Content Gaps Only</em>, and generate Gemini Counter-Article AEO Briefs.</li>
 </ul>
 </div>
 <div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
@@ -15242,7 +16574,7 @@ elif active_module == "guide":
 <li><strong>Build High-ROI Ad Groups:</strong> Open <strong>Paid Search &amp; PPC</strong> with <em>BOFU Ready-to-Buy</em> checked. Target <em>P0 / P1</em> topics where Connext ranks below #5 organically and copy validated Exact/Phrase + Gemini RSA packages.</li>
 <li><strong>Verify Real CPC Bids ($0):</strong> In <em>Keywords &amp; Negatives</em>, click <em>Export Clean List for Google Keyword Planner (.txt)</em>, pull real forecasts in Google Ads, and upload the CSV back into Paid Search &amp; PPC.</li>
 <li><strong>Eliminate Wasted Spend:</strong> Upload full Google Ads Search Terms &amp; Shared Negative Lists in <em>Paid Search → Tab 4</em> to isolate net-new exclusions and export the automated Google Ads Script (.js), and check the <em>Day-of-Week Search Rhythm</em> chart for bid adjustments.</li>
-<li><strong>Audit Rival US Creatives:</strong> Open <strong>Competitor US Ads</strong> for $0 Google, LinkedIn, and Meta Ad Libraries across all 12 rivals—plus optional 7-day cached US auction checks and Gemini Counter-Headlines.</li>
+<li><strong>Audit Rival US Creatives:</strong> Open <strong>Competitor US Ads</strong> for $0 Google, LinkedIn, and Meta Ad Libraries across all 17 rivals—plus optional 7-day cached US auction checks and Gemini Counter-Headlines.</li>
 </ul>
 </div>
 <div class="cnxt-info-card" style="height:100%;margin-bottom:0;">
