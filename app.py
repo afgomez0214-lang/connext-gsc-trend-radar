@@ -100,6 +100,27 @@ COMPETITOR_SITEMAP_HINTS = {
     "hirehoratio.com": ["https://www.hirehoratio.com/sitemap.xml", "https://hirehoratio.com/sitemap.xml"],
 }
 
+# Official company names for LinkedIn Ad Library (advertiser) & Meta Ad Library (q fallback)
+COMPETITOR_SOCIAL_BRAND_HINTS = {
+    "Solvo": "Solvo Global",
+    "Genius": "Genius",
+    "Microsourcing": "MicroSourcing",
+    "Emapta": "Emapta",
+    "Outsourced": "Outsourced",
+    "OP360": "OP360",
+    "Lean Solutions": "Lean Solutions Group",
+    "TaskUs": "TaskUs",
+    "TOA Global": "TOA Global",
+    "Cloudstaff": "Cloudstaff",
+    "Near": "Hire with Near",
+    "BairesDev": "BairesDev",
+    "Concentrix": "Concentrix",
+    "Toptal": "Toptal",
+    "Andela": "Andela",
+    "KMC Solutions": "KMC Solutions",
+    "Horatio": "Horatio",
+}
+
 BLOG_INCLUDE_PATH_RE = re.compile(
     r"/(blog|blogs|insights|articles|article|resources|learn/blog|learn|news|guides|learning-center|knowledge-base|knowledge-hub|thought-leadership|posts)/[^/]+",
     re.I,
@@ -4111,6 +4132,7 @@ def run_on_demand_us_ads_transparency_scan(
     api_key: str,
     keywords_tuple: tuple[str, ...],
     scan_all_12_transparency: bool = True,
+    include_bing_ads: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame, str]:
     """Button-triggered only (never runs on load, cached 7 days)."""
     trans_rows, paid_rows, errors = [], [], []
@@ -4164,6 +4186,28 @@ def run_on_demand_us_ads_transparency_scan(
                 disp_link = str(ad.get("displayed_link") or "")
                 matched = _match_ad_advertiser_by_domain(ad_link, disp_link)
                 hits.append({
+                    "Search Engine": "Google Ads",
+                    "Trending Keyword": kw,
+                    "Advertiser": matched,
+                    "Tracked Rival?": "Yes (Tracked Rival)" if matched not in ("Other Advertiser", "Connext Global (You)") else matched,
+                    "Ad Slot": str(ad.get("block_position") or "Top").title(),
+                    "Ad Headline": str(ad.get("title") or "").strip(),
+                    "Ad Description": str(ad.get("description") or ad.get("snippet") or "").strip(),
+                    "Landing Page": ad_link or disp_link,
+                })
+            return hits
+
+        def check_kw_bing_ads(kw: str) -> list[dict]:
+            data = _serpapi_get({"engine": "bing", "q": kw, "cc": "US", "device": "desktop"}, api_key)
+            if "error" in data:
+                raise RuntimeError(f"Bing '{kw}': {data['error']}")
+            hits = []
+            for ad in (data.get("ads") or []):
+                ad_link = str(ad.get("link") or ad.get("tracking_link") or "")
+                disp_link = str(ad.get("displayed_link") or "")
+                matched = _match_ad_advertiser_by_domain(ad_link, disp_link)
+                hits.append({
+                    "Search Engine": "Bing Ads",
                     "Trending Keyword": kw,
                     "Advertiser": matched,
                     "Tracked Rival?": "Yes (Tracked Rival)" if matched not in ("Other Advertiser", "Connext Global (You)") else matched,
@@ -4175,7 +4219,9 @@ def run_on_demand_us_ads_transparency_scan(
             return hits
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-            futs = {ex.submit(check_kw_ads, kw): kw for kw in keywords_tuple}
+            futs = [ex.submit(check_kw_ads, kw) for kw in keywords_tuple]
+            if include_bing_ads:
+                futs.extend(ex.submit(check_kw_bing_ads, kw) for kw in keywords_tuple)
             for fut in concurrent.futures.as_completed(futs):
                 credits_used += 1
                 try:
@@ -4184,19 +4230,20 @@ def run_on_demand_us_ads_transparency_scan(
                     errors.append(str(exc))
 
     t_df = pd.DataFrame(trans_rows).sort_values("Active US Creatives", ascending=False).reset_index(drop=True) if trans_rows else pd.DataFrame()
-    p_df = pd.DataFrame(paid_rows).drop_duplicates(subset=["Trending Keyword", "Advertiser", "Ad Headline"]).reset_index(drop=True) if paid_rows else pd.DataFrame()
+    p_df = pd.DataFrame(paid_rows).drop_duplicates(subset=["Search Engine", "Trending Keyword", "Advertiser", "Ad Headline"]).reset_index(drop=True) if paid_rows else pd.DataFrame()
     ts_str = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     if errors and t_df.empty and p_df.empty:
         return t_df, p_df, f"SerpApi Error: {errors[0]}"
     return t_df, p_df, f"Completed US Google Ads Transparency scan ({credits_used} SerpApi credits used • cached 7 days • {ts_str})"
 
 
+# Region tuple: (Google Transparency ID, SerpApi Location, Google gl, ISO-2 Country for Meta/LinkedIn/Bing)
 _ADS_REGION_CODES = {
-    "United States (US)": ("2840", "United States", "us"),
-    "United Kingdom (UK)": ("2826", "United Kingdom", "uk"),
-    "Canada (CA)": ("2124", "Canada", "ca"),
-    "Australia (AU)": ("2036", "Australia", "au"),
-    "Worldwide (All Regions)": ("", "United States", "us"),
+    "United States (US)": ("2840", "United States", "us", "US"),
+    "United Kingdom (UK)": ("2826", "United Kingdom", "uk", "GB"),
+    "Canada (CA)": ("2124", "Canada", "ca", "CA"),
+    "Australia (AU)": ("2036", "Australia", "au", "AU"),
+    "Worldwide (All Regions)": ("", "United States", "us", "ALL"),
 }
 
 _ADS_STOPWORDS = {
@@ -4231,6 +4278,37 @@ def _extract_ad_copy_themes(headline: str, description: str, landing_url: str, d
         singles = [t for t in re.findall(r"[a-z]{3,}", raw_blob) if t not in _ADS_STOPWORDS and t != dom_root]
         phrases = list(dict.fromkeys(singles))[:5]
     return ", ".join(phrases[:5]) if phrases else "—"
+
+
+def _parse_competitor_id_overrides(raw_text: str, id_kind: str = "google") -> dict[str, str]:
+    """
+    Parses optional per-line overrides like 'Emapta = AR012345...' or 'Emapta = https://adstransparency.google.com/advertiser/AR...'
+    or 'Emapta = https://www.facebook.com/ads/library/?view_all_page_id=123456' into {lowercase_name: clean_id}.
+    """
+    out: dict[str, str] = {}
+    for ln in str(raw_text or "").splitlines():
+        ln = ln.strip()
+        if not ln or ("=" not in ln and ":" not in ln):
+            continue
+        sep = "=" if "=" in ln else ":"
+        k_raw, v_raw = ln.split(sep, 1)
+        k_clean = k_raw.strip().lower()
+        v_raw = v_raw.strip()
+        if not k_clean or not v_raw:
+            continue
+        if id_kind == "google":
+            ids = re.findall(r"AR\d{10,25}", v_raw, re.I)
+            if ids:
+                out[k_clean] = ",".join(dict.fromkeys(x.upper() for x in ids))
+        else:
+            m_url = re.search(r"(?:view_all_page_id|page_id)=(\d{5,22})", v_raw)
+            if m_url:
+                out[k_clean] = m_url.group(1)
+            else:
+                m_num = re.search(r"\b(\d{5,22})\b", v_raw)
+                if m_num:
+                    out[k_clean] = m_num.group(1)
+    return out
 
 
 def _parse_ad_details_payload(detail_json: dict) -> dict:
@@ -4276,189 +4354,502 @@ def _parse_ad_details_payload(detail_json: dict) -> dict:
     }
 
 
+def _brand_matches_advertiser(advertiser_name: str, landing_url: str, cname: str, domain: str) -> bool:
+    """Checks whether a Meta/LinkedIn ad's advertiser name or destination URL genuinely belongs to the target rival."""
+    adv_low = str(advertiser_name or "").lower().strip()
+    url_low = str(landing_url or "").lower().strip()
+    dom_low = str(domain or "").lower().strip()
+    dom_root = dom_low.split(".")[0]
+    if dom_low and dom_low in url_low:
+        return True
+    alias_hits = [ad for ad, ac in COMPETITOR_DOMAIN_ALIASES.items() if ac == cname]
+    if any(ad in url_low for ad in alias_hits):
+        return True
+    if not adv_low:
+        return False
+    # Check exact token match against canonical name, social hint, or domain root
+    brand_variants = {
+        cname.lower().strip(),
+        COMPETITOR_SOCIAL_BRAND_HINTS.get(cname, cname).lower().strip(),
+        dom_root,
+    }
+    for bv in brand_variants:
+        if bv and len(bv) >= 3 and re.search(rf"\b{re.escape(bv)}\b", adv_low):
+            return True
+    return False
+
+
+def _parse_meta_ad_item(ad: dict, cname: str, domain: str) -> dict:
+    """Defensive parser for SerpApi Meta Ad Library JSON (`ads` array — supports both top-level and `snapshot` fields)."""
+    snap = ad.get("snapshot") if isinstance(ad.get("snapshot"), dict) else {}
+    ad_id = str(ad.get("ad_archive_id") or ad.get("id") or "").strip()
+    page_id = str(ad.get("page_id") or snap.get("page_id") or "").strip()
+    page_name = str(ad.get("page_name") or snap.get("page_name") or ad.get("advertiser") or "—").strip()
+    det_link = str(ad.get("details_link") or (f"https://www.facebook.com/ads/library/?id={ad_id}" if ad_id else f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={urllib.parse.quote(domain)}")).strip()
+
+    # Body text may be string or {"text": "..."}
+    raw_body = snap.get("body") if snap.get("body") is not None else ad.get("body")
+    body_txt = str(raw_body.get("text") or "").strip() if isinstance(raw_body, dict) else str(raw_body or "").strip()
+    if not body_txt:
+        body_txt = str(ad.get("ad_creative_body") or ad.get("snippet") or ad.get("description") or "").strip()
+
+    headline = str(snap.get("title") or ad.get("title") or ad.get("headline") or snap.get("caption") or "").strip()
+    cta = str(snap.get("cta_text") or ad.get("cta_text") or ad.get("call_to_action") or "").strip()
+    link_url = str(snap.get("link_url") or ad.get("link_url") or ad.get("link") or "").strip()
+    link_desc = str(snap.get("link_description") or ad.get("link_description") or "").strip()
+
+    # Carousel cards fallback if headline/body empty
+    cards = snap.get("cards") or ad.get("cards") or []
+    if isinstance(cards, list) and cards:
+        if not headline:
+            card_titles = [str(cd.get("title") or "").strip() for cd in cards[:3] if isinstance(cd, dict) and cd.get("title")]
+            headline = " | ".join(dict.fromkeys(card_titles))
+        if not body_txt:
+            card_bodies = [str(cd.get("body") or "").strip() for cd in cards[:2] if isinstance(cd, dict) and cd.get("body")]
+            body_txt = " ".join(dict.fromkeys(card_bodies))
+        if not link_url and isinstance(cards[0], dict):
+            link_url = str(cards[0].get("link_url") or "").strip()
+        if not cta and isinstance(cards[0], dict):
+            cta = str(cards[0].get("cta_text") or "").strip()
+
+    if link_desc and link_desc not in body_txt:
+        body_txt = f"{body_txt} — {link_desc}".strip(" —")
+
+    # Media / Format detection
+    raw_fmt = str(snap.get("display_format") or ad.get("display_format") or ad.get("format") or "").strip()
+    videos = snap.get("videos") or ad.get("videos") or []
+    images = snap.get("images") or ad.get("images") or []
+    if not raw_fmt:
+        if isinstance(cards, list) and len(cards) > 1:
+            raw_fmt = "Carousel"
+        elif isinstance(videos, list) and videos:
+            raw_fmt = "Video"
+        elif isinstance(images, list) and images:
+            raw_fmt = "Image"
+        else:
+            raw_fmt = "Meta Ad"
+    else:
+        raw_fmt = raw_fmt.replace("_", " ").title()
+
+    preview_img = ""
+    if isinstance(images, list) and images:
+        im0 = images[0]
+        preview_img = str(im0.get("resized_image_url") or im0.get("original_image_url") or im0.get("url") or "") if isinstance(im0, dict) else str(im0 or "")
+    elif isinstance(videos, list) and videos and isinstance(videos[0], dict):
+        preview_img = str(videos[0].get("video_preview_image_url") or "")
+
+    pubs = ad.get("publisher_platform") or ad.get("publisher_platforms") or []
+    if isinstance(pubs, list) and pubs:
+        plat_lbl = ", ".join(str(p).replace("_", " ").title() for p in pubs[:4])
+    else:
+        plat_lbl = "Facebook / Instagram"
+
+    first_dt = _format_serpapi_date(ad.get("start_date") or ad.get("ad_delivery_start_time"))
+    last_dt = _format_serpapi_date(ad.get("end_date") or ad.get("ad_delivery_stop_time"))
+    if last_dt == "—" and ad.get("is_active") is True:
+        last_dt = "Active Now"
+
+    days_active = 0
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", first_dt):
+        try:
+            d0 = datetime.strptime(first_dt, "%Y-%m-%d").date()
+            d1 = datetime.strptime(last_dt, "%Y-%m-%d").date() if re.fullmatch(r"\d{4}-\d{2}-\d{2}", last_dt) else datetime.now(timezone.utc).date()
+            days_active = max(1, (d1 - d0).days)
+        except Exception:
+            pass
+
+    return {
+        "Channel": "Meta Ads",
+        "Competitor": cname,
+        "Domain": domain,
+        "Source": "Meta Ad Library",
+        "Verified Advertiser": page_name or "—",
+        "Account / Page ID": page_id or "—",
+        "Creative ID": ad_id or "—",
+        "Format": raw_fmt,
+        "Platform": plat_lbl,
+        "Headline": headline or "(Meta Creative — see Ad Copy / Preview)",
+        "Description / Ad Copy": body_txt or "—",
+        "Call to Action": cta or "—",
+        "Keywords / Copy Themes": "",
+        "Destination URL": link_url or f"https://{domain}",
+        "Preview / Image URL": preview_img,
+        "Ad Library Link": det_link,
+        "First Shown": first_dt,
+        "Last Shown": last_dt,
+        "Days Active": days_active,
+        "_has_details": bool(headline or body_txt),
+    }
+
+
+def _parse_linkedin_ad_item(ad: dict, cname: str, domain: str) -> dict:
+    """Defensive parser for SerpApi LinkedIn Ad Library JSON (`ads` array across all 12 LinkedIn ad formats)."""
+    adv_obj = ad.get("advertiser") if isinstance(ad.get("advertiser"), dict) else {}
+    adv_name = str(adv_obj.get("name") or (ad.get("advertiser") if isinstance(ad.get("advertiser"), str) else "") or "—").strip()
+    ad_id = str(ad.get("ad_id") or "").strip()
+    raw_fmt = str(ad.get("format") or "sponsored").replace("_", " ").title()
+    det_link = str(ad.get("details_link") or (f"https://www.linkedin.com/ad-library/detail/{ad_id}" if ad_id else f"https://www.linkedin.com/ad-library/search?accountOwner={urllib.parse.quote(cname)}")).strip()
+
+    headline = str(ad.get("headline") or ad.get("title") or "").strip()
+    desc = str(ad.get("snippet") or ad.get("description") or ad.get("text") or "").strip()
+    cta = str(ad.get("call_to_action") or ad.get("cta") or "").strip()
+    link_url = str(ad.get("link") or ad.get("destination_url") or "").strip()
+    preview_img = str(ad.get("image") or ad.get("thumbnail") or "").strip()
+
+    cards = ad.get("carousel_cards") or []
+    if isinstance(cards, list) and cards:
+        c_titles = [str(cd.get("title") or "").strip() for cd in cards[:4] if isinstance(cd, dict) and cd.get("title")]
+        if c_titles and not headline:
+            headline = " | ".join(dict.fromkeys(c_titles[:3]))
+        if not preview_img and isinstance(cards[0], dict):
+            preview_img = str(cards[0].get("image") or "")
+
+    if ad.get("restricted") and not headline and not desc:
+        headline = "(Restricted Creative — open LinkedIn Detail Link)"
+
+    return {
+        "Channel": "LinkedIn Ads",
+        "Competitor": cname,
+        "Domain": domain,
+        "Source": "LinkedIn Ad Library",
+        "Verified Advertiser": adv_name or "—",
+        "Account / Page ID": str(adv_obj.get("id") or "—"),
+        "Creative ID": ad_id or "—",
+        "Format": raw_fmt,
+        "Platform": "LinkedIn",
+        "Headline": headline or f"(LinkedIn {raw_fmt} — see Ad Copy / Link)",
+        "Description / Ad Copy": desc or "—",
+        "Call to Action": cta or "—",
+        "Keywords / Copy Themes": "",
+        "Destination URL": link_url or f"https://{domain}",
+        "Preview / Image URL": preview_img,
+        "Ad Library Link": det_link,
+        "First Shown": _format_serpapi_date(ad.get("start_date") or ad.get("date")),
+        "Last Shown": _format_serpapi_date(ad.get("end_date")),
+        "Days Active": 0,
+        "_has_details": bool(headline or desc),
+    }
+
+
 @st.cache_data(ttl=604800, show_spinner=False)
-def fetch_competitor_google_ads_catalog(
+def fetch_competitor_multichannel_ads_catalog(
     api_key: str,
     competitors_tuple: tuple[tuple[str, str], ...],
+    channels_tuple: tuple[str, ...] = ("Google Ads", "Meta Ads", "LinkedIn Ads", "Google SERP", "Bing Ads"),
     region_code: str = "2840",
-    platform_filter: str = "ALL",
+    country_iso: str = "US",
+    google_platform_filter: str = "ALL",
     days_back: int = 90,
-    details_per_rival: int = 3,
+    google_details_per_rival: int = 3,
     live_keywords_tuple: tuple[str, ...] = (),
     serp_location: str = "United States",
     serp_gl: str = "us",
+    google_adv_ids_tuple: tuple[tuple[str, str], ...] = (),
+    meta_page_ids_tuple: tuple[tuple[str, str], ...] = (),
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
     """
-    On-demand Competitor Google Ads Downloader (cached 7 days):
-      1) Pulls Google Ads Transparency Center creatives per competitor (formats, active dates, legal advertiser, preview links)
-      2) Enriches top TEXT (and image/video) creatives via google_ads_transparency_center_ad_details to pull real Headlines, Descriptions, CTAs & Final URLs
-      3) Optionally runs Live Google SERP checks on BOFU keywords to capture real triggering keywords + live search ads
+    Unified On-Demand Multi-Channel Competitor Ads Downloader (cached 7 days):
+      • Google Ads: Transparency Center + optional Ad Details API (Headlines, Descriptions, CTAs, Final URLs)
+      • Meta Ads: Meta Ad Library API (Facebook, Instagram, Messenger, Threads) via page_id or brand search
+      • LinkedIn Ads: LinkedIn Ad Library API (Single Image, Video, Carousel, Document, Text, Spotlight, Event)
+      • Live Search Auctions: Google Search (`google`) + Bing / Microsoft Ads (`bing`) on BOFU keywords
     Returns: (summary_df, creatives_df, live_auction_df, status_msg)
     """
-    summary_rows, creative_rows, live_ads_rows, errors = [], [], [], []
+    ch_set = set(channels_tuple)
+    google_adv_map = {k.lower(): v for k, v in google_adv_ids_tuple}
+    meta_pid_map = {k.lower(): v for k, v in meta_page_ids_tuple}
+
+    creative_rows: list[dict] = []
+    live_ads_rows: list[dict] = []
+    errors: list[str] = []
     credits_used = 0
+
     end_d = datetime.now(timezone.utc).date()
-    start_d_str = (end_d - timedelta(days=int(days_back))).strftime("%Y%m%d") if int(days_back) > 0 else ""
-    end_d_str = (end_d + timedelta(days=1)).strftime("%Y%m%d") if int(days_back) > 0 else ""
+    start_d_google = (end_d - timedelta(days=int(days_back))).strftime("%Y%m%d") if int(days_back) > 0 else ""
+    end_d_google = (end_d + timedelta(days=1)).strftime("%Y%m%d") if int(days_back) > 0 else ""
+    start_d_iso = (end_d - timedelta(days=int(days_back))).strftime("%Y-%m-%d") if int(days_back) > 0 else ""
+    end_d_iso = end_d.strftime("%Y-%m-%d") if int(days_back) > 0 else ""
 
-    def _scan_rival_transparency(pair: tuple[str, str]):
-        cname, domain = pair
-        params = {
-            "engine": "google_ads_transparency_center",
-            "text": domain,
-            "num": 40,
-        }
-        if region_code:
-            params["region"] = region_code
-        if platform_filter and platform_filter != "ALL":
-            params["platform"] = platform_filter
-        if start_d_str and end_d_str:
-            params["start_date"] = start_d_str
-            params["end_date"] = end_d_str
-        tdata = _serpapi_get(params, api_key)
-        if "error" in tdata:
-            raise RuntimeError(f"{cname}: {tdata['error']}")
-        return cname, domain, tdata
-
-    # Step 1: Transparency Center list per competitor (1 credit each)
-    raw_by_rival = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-        futs = {ex.submit(_scan_rival_transparency, pair): pair for pair in competitors_tuple}
-        for fut in concurrent.futures.as_completed(futs):
-            credits_used += 1
-            try:
-                raw_by_rival.append(fut.result())
-            except Exception as exc:
-                errors.append(str(exc))
-
-    # Queue top creatives for Ad Details enrichment (prioritize TEXT ads so we extract real headlines & descriptions!)
-    detail_jobs: list[tuple[str, str, str, str, dict]] = []
-    base_creatives_map: dict[tuple[str, str], dict] = {}
-
-    for cname, domain, tdata in raw_by_rival:
-        creatives = tdata.get("ad_creatives") or []
-        tot_res = int((tdata.get("search_information") or {}).get("total_results") or len(creatives))
-        sample_adv = next((str(c.get("advertiser") or "").strip() for c in creatives if c.get("advertiser")), "—")
-        sample_adv_id = next((str(c.get("advertiser_id") or "").strip() for c in creatives if c.get("advertiser_id")), "")
-        fmts_cnt: dict[str, int] = {}
-        dates_valid = []
-
-        for c in creatives:
-            fmt = str(c.get("format") or "Unknown").strip().title()
-            fmts_cnt[fmt] = fmts_cnt.get(fmt, 0) + 1
-            last_dt = _format_serpapi_date(c.get("last_shown"))
-            first_dt = _format_serpapi_date(c.get("first_shown"))
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", last_dt):
-                dates_valid.append(last_dt)
-            adv_id = str(c.get("advertiser_id") or sample_adv_id or "").strip()
-            cr_id = str(c.get("creative_id") or "").strip()
-            det_link = str(c.get("details_link") or "").strip()
-            if not det_link and adv_id and cr_id:
-                det_link = f"https://adstransparency.google.com/advertiser/{adv_id}/creative/{cr_id}"
-            elif not det_link:
-                det_link = f"https://adstransparency.google.com/?domain={domain}"
-
-            rec = {
-                "Competitor": cname,
-                "Domain": domain,
-                "Source": "Ads Transparency Center",
-                "Verified Advertiser": str(c.get("advertiser") or sample_adv or "—").strip(),
-                "Advertiser ID": adv_id or "—",
-                "Creative ID": cr_id or "—",
-                "Format": fmt,
-                "Platform": platform_filter if platform_filter != "ALL" else "All Google Platforms",
-                "Headline": "",
-                "Description / Ad Copy": "",
-                "Call to Action": "",
-                "Keywords / Copy Themes": "",
-                "Destination URL": f"https://{c.get('target_domain')}" if c.get("target_domain") else f"https://{domain}",
-                "Preview / Image URL": str(c.get("image") or "").strip(),
-                "Transparency Link": det_link,
-                "First Shown": first_dt,
-                "Last Shown": last_dt,
-                "Days Active": int(c.get("total_days_shown") or 0),
-                "_has_details": False,
-            }
-            if cr_id:
-                base_creatives_map[(cname, cr_id)] = rec
-            creative_rows.append(rec)
-
-        # Pick up to details_per_rival creatives for Ad Details API (TEXT first, then IMAGE/VIDEO)
-        if int(details_per_rival) > 0 and creatives:
-            sorted_for_det = sorted(
-                [c for c in creatives if c.get("advertiser_id") and c.get("creative_id")],
-                key=lambda x: (0 if str(x.get("format") or "").lower() == "text" else 1, -int(x.get("total_days_shown") or 0)),
-            )
-            for c_pick in sorted_for_det[: int(details_per_rival)]:
-                detail_jobs.append((
-                    cname,
-                    domain,
-                    str(c_pick["advertiser_id"]).strip(),
-                    str(c_pick["creative_id"]).strip(),
-                    c_pick,
-                ))
-
-        fmt_summary = ", ".join(f"{k} ({v})" for k, v in sorted(fmts_cnt.items(), key=lambda kv: -kv[1])) if fmts_cnt else "None"
-        summary_rows.append({
+    # Initialize per-competitor cross-channel scorecard accumulator
+    scorecard: dict[str, dict] = {}
+    for cname, domain in competitors_tuple:
+        scorecard[cname] = {
             "Competitor": cname,
             "Domain": domain,
-            "Verified Legal Advertiser": sample_adv,
-            "Active Creatives Found": tot_res,
-            "Creatives Fetched": len(creatives),
-            "Text Ads": fmts_cnt.get("Text", 0),
-            "Image Ads": fmts_cnt.get("Image", 0),
-            "Video Ads": fmts_cnt.get("Video", 0),
-            "Formats Breakdown": fmt_summary,
-            "Latest Shown": max(dates_valid) if dates_valid else "—",
+            "Verified Legal Advertiser": "—",
+            "Google Ads": 0,
+            "Meta Ads": 0,
+            "LinkedIn Ads": 0,
+            "Text Ads": 0,
+            "Image Ads": 0,
+            "Video Ads": 0,
+            "Formats Breakdown": "—",
+            "Meta Page ID": meta_pid_map.get(cname.lower(), "—"),
+            "Latest Shown": "—",
             "Transparency Center": f"https://adstransparency.google.com/?domain={domain}" + ("&region=US" if region_code == "2840" else ""),
-        })
+            "_dates": [],
+            "_fmts": {},
+        }
 
-    # Step 2: Enrich selected creatives with exact Headlines, Descriptions, CTAs & Final URLs
-    if detail_jobs:
-        def _pull_detail(job):
-            cname, domain, adv_id, cr_id, _ = job
-            d_params = {
-                "engine": "google_ads_transparency_center_ad_details",
-                "advertiser_id": adv_id,
-                "creative_id": cr_id,
-            }
+    # --------------------------------------------------------------------------
+    # CHANNEL 1: GOOGLE ADS TRANSPARENCY CENTER + AD DETAILS
+    # --------------------------------------------------------------------------
+    if "Google Ads" in ch_set and competitors_tuple:
+        def _scan_google_trans(pair: tuple[str, str]):
+            cname, domain = pair
+            adv_override = google_adv_map.get(cname.lower()) or google_adv_map.get(domain.lower())
+            params: dict = {"engine": "google_ads_transparency_center", "num": 40}
+            if adv_override:
+                params["advertiser_id"] = adv_override
+            else:
+                params["text"] = domain
             if region_code:
-                d_params["region"] = region_code
-            d_json = _serpapi_get(d_params, api_key)
-            if "error" in d_json:
-                raise RuntimeError(f"{cname}/{cr_id}: {d_json['error']}")
-            return cname, cr_id, _parse_ad_details_payload(d_json)
+                params["region"] = region_code
+            if google_platform_filter and google_platform_filter != "ALL":
+                params["platform"] = google_platform_filter
+            if start_d_google and end_d_google:
+                params["start_date"] = start_d_google
+                params["end_date"] = end_d_google
+            tdata = _serpapi_get(params, api_key)
+            if "error" in tdata:
+                raise RuntimeError(f"Google/{cname}: {tdata['error']}")
+            return cname, domain, tdata
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
-            futs = {ex.submit(_pull_detail, jb): jb for jb in detail_jobs}
+        raw_google = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            futs = {ex.submit(_scan_google_trans, pair): pair for pair in competitors_tuple}
             for fut in concurrent.futures.as_completed(futs):
                 credits_used += 1
                 try:
-                    cname_d, cr_id_d, parsed_d = fut.result()
-                    target_rec = base_creatives_map.get((cname_d, cr_id_d))
-                    if target_rec is not None:
-                        target_rec["Headline"] = parsed_d["headline"]
-                        target_rec["Description / Ad Copy"] = parsed_d["description"]
-                        target_rec["Call to Action"] = parsed_d["cta"]
-                        if parsed_d["link"]:
-                            target_rec["Destination URL"] = parsed_d["link"]
-                        if parsed_d["image"] and not target_rec["Preview / Image URL"]:
-                            target_rec["Preview / Image URL"] = parsed_d["image"]
-                        target_rec["_has_details"] = True
+                    raw_google.append(fut.result())
                 except Exception as exc:
                     errors.append(str(exc))
 
-    # Step 3: Optional Live Google SERP Check to capture real triggering Keywords + live Search Ads
+        detail_jobs: list[tuple[str, str, str, str]] = []
+        google_rec_map: dict[tuple[str, str], dict] = {}
+
+        for cname, domain, tdata in raw_google:
+            creatives = tdata.get("ad_creatives") or []
+            tot_res = int((tdata.get("search_information") or {}).get("total_results") or len(creatives))
+            sample_adv = next((str(c.get("advertiser") or "").strip() for c in creatives if c.get("advertiser")), "—")
+            sample_adv_id = next((str(c.get("advertiser_id") or "").strip() for c in creatives if c.get("advertiser_id")), "")
+            sc = scorecard[cname]
+            sc["Google Ads"] = tot_res
+            if sample_adv != "—":
+                sc["Verified Legal Advertiser"] = sample_adv
+            if sample_adv_id:
+                sc["Transparency Center"] = f"https://adstransparency.google.com/advertiser/{sample_adv_id}" + ("?region=US" if region_code == "2840" else "")
+
+            for c in creatives:
+                fmt = str(c.get("format") or "Unknown").strip().title()
+                sc["_fmts"][fmt] = sc["_fmts"].get(fmt, 0) + 1
+                if fmt == "Text":
+                    sc["Text Ads"] += 1
+                elif fmt == "Image":
+                    sc["Image Ads"] += 1
+                elif fmt == "Video":
+                    sc["Video Ads"] += 1
+                last_dt = _format_serpapi_date(c.get("last_shown"))
+                first_dt = _format_serpapi_date(c.get("first_shown"))
+                if re.fullmatch(r"\d{4}-\d{2}-\d{2}", last_dt):
+                    sc["_dates"].append(last_dt)
+                adv_id = str(c.get("advertiser_id") or sample_adv_id or "").strip()
+                cr_id = str(c.get("creative_id") or "").strip()
+                det_link = str(c.get("details_link") or "").strip()
+                if not det_link and adv_id and cr_id:
+                    det_link = f"https://adstransparency.google.com/advertiser/{adv_id}/creative/{cr_id}"
+                elif not det_link:
+                    det_link = f"https://adstransparency.google.com/?domain={domain}"
+
+                rec = {
+                    "Channel": "Google Ads",
+                    "Competitor": cname,
+                    "Domain": domain,
+                    "Source": "Google Ads Transparency",
+                    "Verified Advertiser": str(c.get("advertiser") or sample_adv or "—").strip(),
+                    "Account / Page ID": adv_id or "—",
+                    "Creative ID": cr_id or "—",
+                    "Format": fmt,
+                    "Platform": google_platform_filter if google_platform_filter != "ALL" else "All Google Platforms",
+                    "Headline": "",
+                    "Description / Ad Copy": "",
+                    "Call to Action": "",
+                    "Keywords / Copy Themes": "",
+                    "Destination URL": f"https://{c.get('target_domain')}" if c.get("target_domain") else f"https://{domain}",
+                    "Preview / Image URL": str(c.get("image") or "").strip(),
+                    "Ad Library Link": det_link,
+                    "First Shown": first_dt,
+                    "Last Shown": last_dt,
+                    "Days Active": int(c.get("total_days_shown") or 0),
+                    "_has_details": False,
+                }
+                if cr_id:
+                    google_rec_map[(cname, cr_id)] = rec
+                creative_rows.append(rec)
+
+            if int(google_details_per_rival) > 0 and creatives:
+                sorted_det = sorted(
+                    [c for c in creatives if c.get("advertiser_id") and c.get("creative_id")],
+                    key=lambda x: (0 if str(x.get("format") or "").lower() == "text" else 1, -int(x.get("total_days_shown") or 0)),
+                )
+                for c_pick in sorted_det[: int(google_details_per_rival)]:
+                    detail_jobs.append((cname, domain, str(c_pick["advertiser_id"]).strip(), str(c_pick["creative_id"]).strip()))
+
+        if detail_jobs:
+            def _pull_g_detail(job):
+                cname_j, _, adv_id, cr_id = job
+                d_params = {"engine": "google_ads_transparency_center_ad_details", "advertiser_id": adv_id, "creative_id": cr_id}
+                if region_code:
+                    d_params["region"] = region_code
+                d_json = _serpapi_get(d_params, api_key)
+                if "error" in d_json:
+                    raise RuntimeError(f"GoogleDetail/{cname_j}/{cr_id}: {d_json['error']}")
+                return cname_j, cr_id, _parse_ad_details_payload(d_json)
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+                futs = {ex.submit(_pull_g_detail, jb): jb for jb in detail_jobs}
+                for fut in concurrent.futures.as_completed(futs):
+                    credits_used += 1
+                    try:
+                        cn_d, cr_d, parsed_d = fut.result()
+                        t_rec = google_rec_map.get((cn_d, cr_d))
+                        if t_rec is not None:
+                            t_rec["Headline"] = parsed_d["headline"]
+                            t_rec["Description / Ad Copy"] = parsed_d["description"]
+                            t_rec["Call to Action"] = parsed_d["cta"]
+                            if parsed_d["link"]:
+                                t_rec["Destination URL"] = parsed_d["link"]
+                            if parsed_d["image"] and not t_rec["Preview / Image URL"]:
+                                t_rec["Preview / Image URL"] = parsed_d["image"]
+                            t_rec["_has_details"] = True
+                    except Exception as exc:
+                        errors.append(str(exc))
+
+    # --------------------------------------------------------------------------
+    # CHANNEL 2: META AD LIBRARY (FACEBOOK, INSTAGRAM, MESSENGER, THREADS)
+    # --------------------------------------------------------------------------
+    if "Meta Ads" in ch_set and competitors_tuple:
+        def _scan_meta(pair: tuple[str, str]):
+            cname, domain = pair
+            pid = meta_pid_map.get(cname.lower()) or meta_pid_map.get(domain.lower())
+            params: dict = {
+                "engine": "meta_ad_library",
+                "country": country_iso if country_iso else "ALL",
+                "active_status": "active",
+                "ad_type": "all",
+                "sort_by": "impressions_high_to_low",
+            }
+            if pid:
+                params["page_id"] = pid
+            else:
+                params["q"] = COMPETITOR_SOCIAL_BRAND_HINTS.get(cname, cname)
+            if start_d_iso and end_d_iso:
+                params["start_date"] = start_d_iso
+                params["end_date"] = end_d_iso
+            mdata = _serpapi_get(params, api_key)
+            if "error" in mdata:
+                raise RuntimeError(f"Meta/{cname}: {mdata['error']}")
+            return cname, domain, bool(pid), mdata
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            futs = {ex.submit(_scan_meta, pair): pair for pair in competitors_tuple}
+            for fut in concurrent.futures.as_completed(futs):
+                credits_used += 1
+                try:
+                    cname, domain, used_pid, mdata = fut.result()
+                    raw_ads = mdata.get("ads") or []
+                    parsed_all = [_parse_meta_ad_item(a, cname, domain) for a in raw_ads if isinstance(a, dict)]
+                    # When searching by keyword `q`, keep only brand/domain-matched pages to prevent noisy unrelated ads
+                    if used_pid:
+                        kept = parsed_all
+                    else:
+                        kept = [
+                            r for r in parsed_all
+                            if _brand_matches_advertiser(r["Verified Advertiser"], r["Destination URL"], cname, domain)
+                        ]
+                    sc = scorecard[cname]
+                    tot_meta = int((mdata.get("search_information") or {}).get("total_results") or len(kept)) if used_pid else len(kept)
+                    sc["Meta Ads"] = tot_meta
+                    if kept:
+                        if sc["Meta Page ID"] == "—" and kept[0]["Account / Page ID"] != "—":
+                            sc["Meta Page ID"] = kept[0]["Account / Page ID"]
+                        if sc["Verified Legal Advertiser"] == "—" and kept[0]["Verified Advertiser"] != "—":
+                            sc["Verified Legal Advertiser"] = kept[0]["Verified Advertiser"]
+                    for rec in kept:
+                        sc["_fmts"][rec["Format"]] = sc["_fmts"].get(rec["Format"], 0) + 1
+                        if "Video" in rec["Format"]:
+                            sc["Video Ads"] += 1
+                        elif "Image" in rec["Format"] or "Carousel" in rec["Format"]:
+                            sc["Image Ads"] += 1
+                        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(rec["First Shown"])):
+                            sc["_dates"].append(str(rec["First Shown"]))
+                        creative_rows.append(rec)
+                except Exception as exc:
+                    errors.append(str(exc))
+
+    # --------------------------------------------------------------------------
+    # CHANNEL 3: LINKEDIN AD LIBRARY (B2B SPONSORED CONTENT, VIDEO, CAROUSEL, DOCS)
+    # --------------------------------------------------------------------------
+    if "LinkedIn Ads" in ch_set and competitors_tuple:
+        def _scan_linkedin(pair: tuple[str, str]):
+            cname, domain = pair
+            brand_q = COMPETITOR_SOCIAL_BRAND_HINTS.get(cname, cname)
+            params: dict = {
+                "engine": "linkedin_ad_library",
+                "advertiser": brand_q,
+            }
+            if country_iso and country_iso != "ALL":
+                params["countries"] = country_iso
+            ldata = _serpapi_get(params, api_key)
+            if "error" in ldata:
+                raise RuntimeError(f"LinkedIn/{cname}: {ldata['error']}")
+            return cname, domain, ldata
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            futs = {ex.submit(_scan_linkedin, pair): pair for pair in competitors_tuple}
+            for fut in concurrent.futures.as_completed(futs):
+                credits_used += 1
+                try:
+                    cname, domain, ldata = fut.result()
+                    raw_ads = ldata.get("ads") or []
+                    parsed_all = [_parse_linkedin_ad_item(a, cname, domain) for a in raw_ads if isinstance(a, dict)]
+                    matched = [
+                        r for r in parsed_all
+                        if _brand_matches_advertiser(r["Verified Advertiser"], r["Destination URL"], cname, domain)
+                    ]
+                    kept = matched if matched else parsed_all[:10]
+                    sc = scorecard[cname]
+                    tot_li = int((ldata.get("search_information") or {}).get("total_results") or len(kept)) if matched else len(kept)
+                    sc["LinkedIn Ads"] = tot_li
+                    if kept and sc["Verified Legal Advertiser"] == "—" and kept[0]["Verified Advertiser"] != "—":
+                        sc["Verified Legal Advertiser"] = kept[0]["Verified Advertiser"]
+                    for rec in kept:
+                        sc["_fmts"][rec["Format"]] = sc["_fmts"].get(rec["Format"], 0) + 1
+                        if "Video" in rec["Format"]:
+                            sc["Video Ads"] += 1
+                        elif "Image" in rec["Format"] or "Carousel" in rec["Format"] or "Document" in rec["Format"]:
+                            sc["Image Ads"] += 1
+                        elif "Text" in rec["Format"] or "Message" in rec["Format"]:
+                            sc["Text Ads"] += 1
+                        creative_rows.append(rec)
+                except Exception as exc:
+                    errors.append(str(exc))
+
+    # --------------------------------------------------------------------------
+    # CHANNELS 4 & 5: LIVE SEARCH AUCTIONS — GOOGLE ADS & BING / MICROSOFT ADS
+    # --------------------------------------------------------------------------
     live_kws_by_domain: dict[str, set[str]] = {}
     comp_domain_lookup = {dom.lower(): cname for cname, dom in competitors_tuple}
-    if live_keywords_tuple:
-        def _check_live_serp(kw: str) -> list[dict]:
+    bing_cc = country_iso if (country_iso and country_iso != "ALL") else "US"
+
+    if live_keywords_tuple and ("Google SERP" in ch_set or "Bing Ads" in ch_set):
+        def _check_live_google(kw: str) -> list[dict]:
             sdata = _serpapi_get(
                 {"engine": "google", "q": kw, "location": serp_location, "hl": "en", "gl": serp_gl, "num": 10},
                 api_key,
             )
             if "error" in sdata:
-                raise RuntimeError(f"SERP '{kw}': {sdata['error']}")
+                raise RuntimeError(f"Google SERP '{kw}': {sdata['error']}")
             hits = []
             raw_ads = (sdata.get("ads") or []) + (sdata.get("top_ads") or []) + (sdata.get("bottom_ads") or [])
             for ad in raw_ads:
@@ -4474,10 +4865,11 @@ def fetch_competitor_google_ads_catalog(
                         break
                 sitelinks = [str(sl.get("title") or "").strip() for sl in (ad.get("sitelinks") or []) if isinstance(sl, dict) and sl.get("title")]
                 hits.append({
+                    "Search Engine": "Google Ads",
                     "Triggering Keyword": kw,
                     "Competitor": matched_comp,
                     "Domain": matched_dom or (urlparse(ad_link).netloc.replace("www.", "").lower() if ad_link else "—"),
-                    "Format": "Search Text (Live Auction)",
+                    "Format": "Search Text (Google Live)",
                     "Ad Slot": str(ad.get("block_position") or "Top").title(),
                     "Headline": str(ad.get("title") or "").strip(),
                     "Description / Ad Copy": str(ad.get("description") or ad.get("snippet") or "").strip(),
@@ -4486,19 +4878,61 @@ def fetch_competitor_google_ads_catalog(
                 })
             return hits
 
+        def _check_live_bing(kw: str) -> list[dict]:
+            bdata = _serpapi_get({"engine": "bing", "q": kw, "cc": bing_cc, "device": "desktop"}, api_key)
+            if "error" in bdata:
+                raise RuntimeError(f"Bing SERP '{kw}': {bdata['error']}")
+            hits = []
+            for ad in (bdata.get("ads") or []):
+                ad_link = str(ad.get("link") or ad.get("tracking_link") or "")
+                disp_link = str(ad.get("displayed_link") or "")
+                combined = f"{ad_link} {disp_link}".lower()
+                matched_comp = _match_ad_advertiser_by_domain(ad_link, disp_link)
+                matched_dom = ""
+                for dom_k, cn_k in comp_domain_lookup.items():
+                    if dom_k in combined:
+                        matched_comp = cn_k
+                        matched_dom = dom_k
+                        break
+                sitelinks = []
+                raw_sl = ad.get("sitelinks") or {}
+                if isinstance(raw_sl, list):
+                    sitelinks = [str(sl.get("title") or "").strip() for sl in raw_sl if isinstance(sl, dict) and sl.get("title")]
+                elif isinstance(raw_sl, dict):
+                    for grp_l in raw_sl.values():
+                        if isinstance(grp_l, list):
+                            sitelinks.extend(str(sl.get("title") or "").strip() for sl in grp_l if isinstance(sl, dict) and sl.get("title"))
+                hits.append({
+                    "Search Engine": "Bing Ads",
+                    "Triggering Keyword": kw,
+                    "Competitor": matched_comp,
+                    "Domain": matched_dom or (urlparse(ad_link).netloc.replace("www.", "").lower() if ad_link else "—"),
+                    "Format": "Search Text (Bing Live)",
+                    "Ad Slot": str(ad.get("block_position") or "Top").title(),
+                    "Headline": str(ad.get("title") or "").strip(),
+                    "Description / Ad Copy": str(ad.get("description") or ad.get("snippet") or "").strip(),
+                    "Sitelinks / Extensions": " | ".join(dict.fromkeys(sitelinks[:4])) if sitelinks else "—",
+                    "Destination URL": ad_link or disp_link,
+                })
+            return hits
+
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-            futs = {ex.submit(_check_live_serp, kw): kw for kw in live_keywords_tuple}
+            futs = []
+            if "Google SERP" in ch_set:
+                futs.extend(ex.submit(_check_live_google, kw) for kw in live_keywords_tuple)
+            if "Bing Ads" in ch_set:
+                futs.extend(ex.submit(_check_live_bing, kw) for kw in live_keywords_tuple)
             for fut in concurrent.futures.as_completed(futs):
                 credits_used += 1
                 try:
                     for h_row in fut.result():
                         live_ads_rows.append(h_row)
                         if h_row["Domain"] and h_row["Domain"] != "—":
-                            live_kws_by_domain.setdefault(h_row["Domain"].lower(), set()).add(h_row["Triggering Keyword"])
+                            live_kws_by_domain.setdefault(h_row["Domain"].lower(), set()).add(f"{h_row['Triggering Keyword']} ({h_row['Search Engine'].split()[0]})")
                 except Exception as exc:
                     errors.append(str(exc))
 
-    # Populate transparent Keywords / Copy Themes column (never invents private Google Ads bid lists!)
+    # Populate transparent Keywords / Copy Themes across all creative rows
     for rec in creative_rows:
         live_kws = sorted(live_kws_by_domain.get(rec["Domain"].lower(), set()))
         themes = _extract_ad_copy_themes(rec["Headline"], rec["Description / Ad Copy"], rec["Destination URL"], rec["Domain"])
@@ -4507,33 +4941,102 @@ def fetch_competitor_google_ads_catalog(
             parts.append(f"Live Auction KWs: {', '.join(live_kws[:4])}")
         if themes != "—":
             parts.append(f"Copy Themes: {themes}")
-        rec["Keywords / Copy Themes"] = " • ".join(parts) if parts else "Open preview (Image/Video creative)"
+        rec["Keywords / Copy Themes"] = " • ".join(parts) if parts else "Open preview (Visual creative)"
         if not rec["Headline"]:
-            rec["Headline"] = "(Visual Creative — see Preview / Transparency Link)" if rec["Format"] in ("Image", "Video") else "(Click Ad Details depth > 0 to fetch text copy)"
+            rec["Headline"] = "(Visual Creative — see Preview / Ad Library Link)" if rec["Format"] in ("Image", "Video") else "(Set Google Ad Details depth > 0 to fetch text copy)"
         if not rec["Description / Ad Copy"]:
             rec["Description / Ad Copy"] = "—"
         if not rec["Call to Action"]:
             rec["Call to Action"] = "—"
 
+    # Finalize unified Multi-Channel Scorecard
+    summary_rows = []
+    for cname, _ in competitors_tuple:
+        sc = scorecard[cname]
+        tot_all = int(sc["Google Ads"]) + int(sc["Meta Ads"]) + int(sc["LinkedIn Ads"])
+        fmts_d = sc["_fmts"]
+        fmt_summary = ", ".join(f"{k} ({v})" for k, v in sorted(fmts_d.items(), key=lambda kv: -kv[1])[:5]) if fmts_d else "None"
+        summary_rows.append({
+            "Competitor": sc["Competitor"],
+            "Domain": sc["Domain"],
+            "Active Creatives Found": tot_all,
+            "Google Ads": int(sc["Google Ads"]),
+            "Meta Ads": int(sc["Meta Ads"]),
+            "LinkedIn Ads": int(sc["LinkedIn Ads"]),
+            "Text Ads": int(sc["Text Ads"]),
+            "Image Ads": int(sc["Image Ads"]),
+            "Video Ads": int(sc["Video Ads"]),
+            "Formats Breakdown": fmt_summary,
+            "Meta Page ID": sc["Meta Page ID"],
+            "Verified Legal Advertiser": sc["Verified Legal Advertiser"],
+            "Latest Shown": max(sc["_dates"]) if sc["_dates"] else "—",
+            "Transparency Center": sc["Transparency Center"],
+        })
+
     summary_df = pd.DataFrame(summary_rows).sort_values("Active Creatives Found", ascending=False).reset_index(drop=True) if summary_rows else pd.DataFrame()
     creatives_df = (
         pd.DataFrame(creative_rows)
-        .sort_values(["_has_details", "Competitor", "Days Active"], ascending=[False, True, False])
+        .sort_values(["_has_details", "Channel", "Competitor", "Days Active"], ascending=[False, True, True, False])
         .drop(columns=["_has_details"], errors="ignore")
         .reset_index(drop=True)
         if creative_rows else pd.DataFrame()
     )
-    live_df_out = pd.DataFrame(live_ads_rows).drop_duplicates(subset=["Triggering Keyword", "Competitor", "Headline"]).reset_index(drop=True) if live_ads_rows else pd.DataFrame()
+    live_df_out = (
+        pd.DataFrame(live_ads_rows)
+        .drop_duplicates(subset=["Search Engine", "Triggering Keyword", "Competitor", "Headline"])
+        .reset_index(drop=True)
+        if live_ads_rows else pd.DataFrame()
+    )
 
     ts_str = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     if errors and summary_df.empty and creatives_df.empty and live_df_out.empty:
         return summary_df, creatives_df, live_df_out, f"SerpApi Error: {errors[0]}"
+    ch_counts_txt = []
+    if not creatives_df.empty:
+        for ch_n in ("Google Ads", "Meta Ads", "LinkedIn Ads"):
+            cnt_c = int((creatives_df["Channel"] == ch_n).sum())
+            if cnt_c > 0:
+                ch_counts_txt.append(f"{cnt_c:,} {ch_n}")
+    if not live_df_out.empty:
+        for se_n in ("Google Ads", "Bing Ads"):
+            cnt_s = int((live_df_out["Search Engine"] == se_n).sum())
+            if cnt_s > 0:
+                ch_counts_txt.append(f"{cnt_s:,} Live {se_n.split()[0]} SERP")
+    detail_str = " + ".join(ch_counts_txt) if ch_counts_txt else "0 active ads returned"
     warn_sfx = f" ({len(errors)} partial item warning(s))" if errors else ""
     return (
         summary_df,
         creatives_df,
         live_df_out,
-        f"Downloaded {len(creatives_df):,} creatives across {len(summary_df)} competitors + {len(live_df_out):,} live SERP ads ({credits_used} SerpApi credits • cached 7 days • {ts_str}){warn_sfx}",
+        f"Downloaded {detail_str} across {len(summary_df)} competitors ({credits_used} SerpApi credits • cached 7 days • {ts_str}){warn_sfx}",
+    )
+
+
+def fetch_competitor_google_ads_catalog(
+    api_key: str,
+    competitors_tuple: tuple[tuple[str, str], ...],
+    region_code: str = "2840",
+    platform_filter: str = "ALL",
+    days_back: int = 90,
+    details_per_rival: int = 3,
+    live_keywords_tuple: tuple[str, ...] = (),
+    serp_location: str = "United States",
+    serp_gl: str = "us",
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
+    """Backward-compatible wrapper around fetch_competitor_multichannel_ads_catalog for Google-only calls."""
+    ch_list = ["Google Ads"] + (["Google SERP"] if live_keywords_tuple else [])
+    return fetch_competitor_multichannel_ads_catalog(
+        api_key=api_key,
+        competitors_tuple=competitors_tuple,
+        channels_tuple=tuple(ch_list),
+        region_code=region_code,
+        country_iso="US",
+        google_platform_filter=platform_filter,
+        days_back=days_back,
+        google_details_per_rival=details_per_rival,
+        live_keywords_tuple=live_keywords_tuple,
+        serp_location=serp_location,
+        serp_gl=serp_gl,
     )
 
 
@@ -4563,7 +5066,6 @@ def _build_pure_python_pdf_fallback(title: str, subtitle: str, sections: list[tu
 
     def _new_page(is_first: bool = False) -> tuple[list[str], int]:
         ops = []
-        # Connext Midnight header bar
         ops.append("0.043 0.071 0.129 rg")
         ops.append(f"0 {page_h - 46} {page_w} 46 re f")
         ops.append("0.898 0.545 0.145 rg")
@@ -4602,17 +5104,14 @@ def _build_pure_python_pdf_fallback(title: str, subtitle: str, sections: list[tu
 
     pages_ops.append(cur_ops)
 
-    # Add page footers
     tot_p = len(pages_ops)
     for p_idx, ops in enumerate(pages_ops, 1):
         ops.append("0.39 0.45 0.54 rg")
-        ops.append(f"BT /F1 7.5 Tf {margin_x} 20 Td (Connext Global Solutions | Competitive Google Ads Intelligence Report) Tj ET")
+        ops.append(f"BT /F1 7.5 Tf {margin_x} 20 Td (Connext Global Solutions | Multi-Channel Competitive Ads Intelligence Report) Tj ET")
         ops.append(f"BT /F1 7.5 Tf {page_w - 95} 20 Td (Page {p_idx} of {tot_p}) Tj ET")
 
-    # Assemble PDF 1.4 object stream
     objs: list[bytes] = []
     objs.append(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
-    # Placeholder for Pages (obj 2)
     objs.append(b"")
     objs.append(b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
     objs.append(b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj\n")
@@ -4657,19 +5156,19 @@ def build_competitor_ads_pdf_bytes(
     creatives_df: pd.DataFrame,
     live_ads_df: pd.DataFrame,
     region_label: str = "United States (US)",
-    platform_label: str = "ALL",
+    platform_label: str = "Google, Meta, LinkedIn & Bing",
     days_back: int = 90,
     gemini_counter_md: str = "",
 ) -> tuple[bytes, str]:
     """
-    Generates a Connext-branded Landscape PDF Competitor Google Ads Dossier (formats, headlines, descriptions,
-    CTAs, triggering keywords / copy themes, destination URLs & active dates).
+    Generates a Connext-branded Landscape PDF Multi-Channel Competitor Ads Dossier covering:
+    Google Ads, Meta Ads (FB/IG/Messenger/Threads), LinkedIn Ads & Live Google/Bing Search Auctions.
     Uses ReportLab if installed; falls back cleanly to a zero-dependency pure-Python PDF generator.
     """
     gen_date = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     win_lbl = f"Last {days_back} Days" if int(days_back) > 0 else "All Available Time"
-    title_str = "Connext Global — Competitor Google Ads Intelligence Report"
-    sub_str = f"Region: {region_label}  |  Platform: {platform_label}  |  Window: {win_lbl}  |  Generated: {gen_date}"
+    title_str = "Connext Global — Multi-Channel Competitor Ads Intelligence Report"
+    sub_str = f"Region: {region_label}  |  Channels: {platform_label}  |  Window: {win_lbl}  |  Generated: {gen_date}"
 
     try:
         from reportlab.lib import colors
@@ -4693,18 +5192,17 @@ def build_competitor_ads_pdf_bytes(
         c_midnight = colors.HexColor("#0B1221")
         c_blue = colors.HexColor("#005AAC")
         c_sun = colors.HexColor("#E58B25")
-        c_slate = colors.HexColor("#334155")
         c_ash = colors.HexColor("#64748B")
         c_line = colors.HexColor("#CBD5E1")
         c_bg_soft = colors.HexColor("#F8FAFC")
 
-        st_h1 = ParagraphStyle("CnxtH1", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=15, leading=19, textColor=colors.white, spaceAfter=2)
-        st_sub = ParagraphStyle("CnxtSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.5, leading=11, textColor=colors.HexColor("#CBD5E1"))
-        st_sec = ParagraphStyle("CnxtSec", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.5, leading=15, textColor=c_blue, spaceBefore=10, spaceAfter=5)
-        st_note = ParagraphStyle("CnxtNote", parent=styles["Normal"], fontName="Helvetica", fontSize=8, leading=11, textColor=c_ash, spaceAfter=6)
-        st_cell = ParagraphStyle("CnxtCell", parent=styles["Normal"], fontName="Helvetica", fontSize=7.5, leading=9.8, textColor=colors.HexColor("#0F172A"))
+        st_h1 = ParagraphStyle("CnxtH1", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=14.5, leading=18.5, textColor=colors.white, spaceAfter=2)
+        st_sub = ParagraphStyle("CnxtSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.3, leading=11, textColor=colors.HexColor("#CBD5E1"))
+        st_sec = ParagraphStyle("CnxtSec", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.2, leading=14.5, textColor=c_blue, spaceBefore=10, spaceAfter=5)
+        st_note = ParagraphStyle("CnxtNote", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=10.5, textColor=c_ash, spaceAfter=6)
+        st_cell = ParagraphStyle("CnxtCell", parent=styles["Normal"], fontName="Helvetica", fontSize=7.3, leading=9.6, textColor=colors.HexColor("#0F172A"))
         st_cell_b = ParagraphStyle("CnxtCellB", parent=st_cell, fontName="Helvetica-Bold")
-        st_hdr = ParagraphStyle("CnxtHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.8, leading=10, textColor=colors.white)
+        st_hdr = ParagraphStyle("CnxtHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.6, leading=9.8, textColor=colors.white)
 
         def _p(txt, bold: bool = False) -> Paragraph:
             safe = html.escape(str(txt if (txt is not None and pd.notna(txt)) else "—"))
@@ -4714,7 +5212,6 @@ def build_competitor_ads_pdf_bytes(
             return Paragraph(html.escape(str(txt)), st_hdr)
 
         story = []
-        # Branded Banner Header Table
         hdr_tbl = Table([[Paragraph(html.escape(title_str), st_h1)], [Paragraph(html.escape(sub_str), st_sub)]], colWidths=[10.1 * inch])
         hdr_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), c_midnight),
@@ -4727,19 +5224,21 @@ def build_competitor_ads_pdf_bytes(
         story.append(hdr_tbl)
         story.append(Spacer(1, 8))
 
-        # Executive KPI Strip
         n_rivals = len(summary_df) if summary_df is not None else 0
         n_active = int((summary_df["Active Creatives Found"] > 0).sum()) if (summary_df is not None and not summary_df.empty and "Active Creatives Found" in summary_df.columns) else 0
         n_creatives = len(creatives_df) if creatives_df is not None else 0
+        n_g_cr = int((creatives_df["Channel"] == "Google Ads").sum()) if (creatives_df is not None and not creatives_df.empty and "Channel" in creatives_df.columns) else n_creatives
+        n_m_cr = int((creatives_df["Channel"] == "Meta Ads").sum()) if (creatives_df is not None and not creatives_df.empty and "Channel" in creatives_df.columns) else 0
+        n_l_cr = int((creatives_df["Channel"] == "LinkedIn Ads").sum()) if (creatives_df is not None and not creatives_df.empty and "Channel" in creatives_df.columns) else 0
         n_live = len(live_ads_df) if live_ads_df is not None else 0
         kpi_tbl = Table(
             [[
                 _p(f"Competitors Scanned: {n_rivals} ({n_active} Active)", bold=True),
-                _p(f"Ad Creatives Cataloged: {n_creatives:,}", bold=True),
-                _p(f"Live US SERP Ads Captured: {n_live:,}", bold=True),
-                _p("Source: Google Ads Transparency + Live SERP", bold=False),
+                _p(f"Ad Library Creatives: {n_creatives:,} (G:{n_g_cr} | M:{n_m_cr} | LI:{n_l_cr})", bold=True),
+                _p(f"Live Search Ads (Google+Bing): {n_live:,}", bold=True),
+                _p("Sources: Google, Meta, LinkedIn & Bing", bold=False),
             ]],
-            colWidths=[2.45 * inch, 2.35 * inch, 2.35 * inch, 2.95 * inch],
+            colWidths=[2.35 * inch, 3.05 * inch, 2.35 * inch, 2.35 * inch],
         )
         kpi_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), c_bg_soft),
@@ -4753,56 +5252,72 @@ def build_competitor_ads_pdf_bytes(
         story.append(kpi_tbl)
         story.append(Spacer(1, 6))
         story.append(Paragraph(
-            "Data Integrity Note: Google Ads Transparency Center publicly discloses ad formats, legal advertiser, dates shown, headlines, descriptions, CTAs, and destination URLs—it does not expose private Google Ads keyword bid lists. Real triggering keywords are captured from Live Google SERP auction checks; copy themes are extracted deterministically from verified ad copy.",
+            "Data Integrity Note: Public Ad Libraries (Google, Meta, LinkedIn) disclose creative formats, headlines, ad copy, CTAs, platforms, and dates shown—not private advertiser keyword bid lists. Real triggering keywords come from Live Google & Bing SERP auction checks; Copy Themes are extracted directly from verified ad copy.",
             st_note,
         ))
 
-        # Section 1: Competitor Scorecard
         if summary_df is not None and not summary_df.empty:
-            story.append(Paragraph("1. Competitor Google Ads Activity Scorecard", st_sec))
-            s_rows = [[_ph("Competitor"), _ph("Domain"), _ph("Legal Advertiser"), _ph("Active Ads"), _ph("Formats Breakdown"), _ph("Latest Shown")]]
-            for _, r in summary_df.iterrows():
-                s_rows.append([
-                    _p(r.get("Competitor", ""), bold=True),
-                    _p(r.get("Domain", "")),
-                    _p(trunc_text(str(r.get("Verified Legal Advertiser", "—")), 34)),
-                    _p(f"{int(r.get('Active Creatives Found', 0)):,}", bold=True),
-                    _p(r.get("Formats Breakdown", "—")),
-                    _p(r.get("Latest Shown", "—")),
-                ])
-            s_tbl = Table(s_rows, colWidths=[1.2 * inch, 1.45 * inch, 2.15 * inch, 0.85 * inch, 3.35 * inch, 1.1 * inch], repeatRows=1)
+            story.append(Paragraph("1. Multi-Channel Competitor Ad Activity Scorecard", st_sec))
+            has_mc = "Meta Ads" in summary_df.columns and "LinkedIn Ads" in summary_df.columns
+            if has_mc:
+                s_rows = [[_ph("Competitor"), _ph("Domain"), _ph("Google"), _ph("Meta"), _ph("LinkedIn"), _ph("Formats Breakdown"), _ph("Meta Page ID"), _ph("Latest")]]
+                for _, r in summary_df.iterrows():
+                    s_rows.append([
+                        _p(r.get("Competitor", ""), bold=True),
+                        _p(r.get("Domain", "")),
+                        _p(f"{int(r.get('Google Ads', 0)):,}", bold=True),
+                        _p(f"{int(r.get('Meta Ads', 0)):,}", bold=True),
+                        _p(f"{int(r.get('LinkedIn Ads', 0)):,}", bold=True),
+                        _p(trunc_text(str(r.get("Formats Breakdown", "—")), 55)),
+                        _p(str(r.get("Meta Page ID", "—"))),
+                        _p(str(r.get("Latest Shown", "—"))),
+                    ])
+                col_w = [1.15 * inch, 1.35 * inch, 0.65 * inch, 0.60 * inch, 0.68 * inch, 3.22 * inch, 1.45 * inch, 1.0 * inch]
+            else:
+                s_rows = [[_ph("Competitor"), _ph("Domain"), _ph("Legal Advertiser"), _ph("Active Ads"), _ph("Formats Breakdown"), _ph("Latest Shown")]]
+                for _, r in summary_df.iterrows():
+                    s_rows.append([
+                        _p(r.get("Competitor", ""), bold=True),
+                        _p(r.get("Domain", "")),
+                        _p(trunc_text(str(r.get("Verified Legal Advertiser", "—")), 34)),
+                        _p(f"{int(r.get('Active Creatives Found', 0)):,}", bold=True),
+                        _p(r.get("Formats Breakdown", "—")),
+                        _p(r.get("Latest Shown", "—")),
+                    ])
+                col_w = [1.2 * inch, 1.45 * inch, 2.15 * inch, 0.85 * inch, 3.35 * inch, 1.1 * inch]
+            s_tbl = Table(s_rows, colWidths=col_w, repeatRows=1)
             s_tbl.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), c_blue),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
                 ("GRID", (0, 0), (-1, -1), 0.4, c_line),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4.5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4.5),
                 ("TOPPADDING", (0, 0), (-1, -1), 4),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
             ]))
             story.append(s_tbl)
             story.append(Spacer(1, 8))
 
-        # Section 2: Detailed Ad Creatives Catalog
         if creatives_df is not None and not creatives_df.empty:
-            story.append(Paragraph(f"2. Competitor Google Ad Creatives Catalog ({min(len(creatives_df), 180)} of {len(creatives_df)} Ads)", st_sec))
-            c_rows = [[_ph("Competitor"), _ph("Format"), _ph("Headline & CTA"), _ph("Description / Ad Copy"), _ph("Keywords / Copy Themes"), _ph("Destination & Active Dates")]]
-            for _, r in creatives_df.head(180).iterrows():
+            story.append(Paragraph(f"2. Multi-Channel Ad Creatives Catalog ({min(len(creatives_df), 200)} of {len(creatives_df)} Ads)", st_sec))
+            c_rows = [[_ph("Channel & Rival"), _ph("Format"), _ph("Headline & CTA"), _ph("Description / Ad Copy"), _ph("Keywords / Copy Themes"), _ph("Destination & Dates")]]
+            for _, r in creatives_df.head(200).iterrows():
+                ch_tag = str(r.get("Channel") or "Google Ads")
                 hl_txt = str(r.get("Headline") or "—")
                 cta_txt = str(r.get("Call to Action") or "—")
                 hl_cell = f"{hl_txt} [CTA: {cta_txt}]" if cta_txt not in ("", "—") else hl_txt
-                dest_short = trunc_text(str(r.get("Destination URL") or "—"), 48)
-                dt_rng = f"{r.get('First Shown', '—')} to {r.get('Last Shown', '—')} ({int(r.get('Days Active', 0))}d)"
+                dest_short = trunc_text(str(r.get("Destination URL") or "—"), 45)
+                dt_rng = f"{r.get('First Shown', '—')} to {r.get('Last Shown', '—')}"
                 c_rows.append([
-                    _p(f"{r.get('Competitor', '')} ({r.get('Domain', '')})", bold=True),
-                    _p(r.get("Format", "—")),
-                    _p(trunc_text(hl_cell, 110)),
-                    _p(trunc_text(str(r.get("Description / Ad Copy") or "—"), 175)),
-                    _p(trunc_text(str(r.get("Keywords / Copy Themes") or "—"), 115)),
+                    _p(f"[{ch_tag}] {r.get('Competitor', '')}", bold=True),
+                    _p(f"{r.get('Format', '—')} ({r.get('Platform', '')})"),
+                    _p(trunc_text(hl_cell, 105)),
+                    _p(trunc_text(str(r.get("Description / Ad Copy") or "—"), 170)),
+                    _p(trunc_text(str(r.get("Keywords / Copy Themes") or "—"), 110)),
                     _p(f"{dest_short} | {dt_rng}"),
                 ])
-            c_tbl = Table(c_rows, colWidths=[1.25 * inch, 0.72 * inch, 2.05 * inch, 2.45 * inch, 1.85 * inch, 1.78 * inch], repeatRows=1)
+            c_tbl = Table(c_rows, colWidths=[1.32 * inch, 0.92 * inch, 1.98 * inch, 2.38 * inch, 1.78 * inch, 1.72 * inch], repeatRows=1)
             c_tbl.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), c_midnight),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
@@ -4816,25 +5331,25 @@ def build_competitor_ads_pdf_bytes(
             story.append(c_tbl)
             story.append(Spacer(1, 8))
 
-        # Section 3: Live Google SERP Auction Keywords & Ads
         if live_ads_df is not None and not live_ads_df.empty:
-            story.append(Paragraph(f"3. Live Search Auction Keywords & Ads Detected ({len(live_ads_df)} Hits)", st_sec))
-            l_rows = [[_ph("Triggering Keyword"), _ph("Advertiser"), _ph("Slot"), _ph("Live Ad Headline"), _ph("Live Ad Description"), _ph("Landing Page")]]
-            for _, r in live_ads_df.head(80).iterrows():
+            story.append(Paragraph(f"3. Live Search Auction Keywords & Ads — Google & Bing ({len(live_ads_df)} Hits)", st_sec))
+            l_rows = [[_ph("Engine & Keyword"), _ph("Advertiser"), _ph("Slot"), _ph("Live Ad Headline"), _ph("Live Ad Description"), _ph("Landing Page")]]
+            for _, r in live_ads_df.head(90).iterrows():
+                se_v = str(r.get("Search Engine") or "Google Ads")
                 kw_v = r.get("Triggering Keyword", r.get("Trending Keyword", "—"))
                 adv_v = r.get("Competitor", r.get("Advertiser", "—"))
                 hl_v = r.get("Headline", r.get("Ad Headline", "—"))
                 desc_v = r.get("Description / Ad Copy", r.get("Ad Description", "—"))
                 lp_v = r.get("Destination URL", r.get("Landing Page", "—"))
                 l_rows.append([
-                    _p(kw_v, bold=True),
+                    _p(f"[{se_v}] {kw_v}", bold=True),
                     _p(adv_v),
                     _p(r.get("Ad Slot", "Top")),
                     _p(trunc_text(str(hl_v), 95)),
-                    _p(trunc_text(str(desc_v), 155)),
-                    _p(trunc_text(str(lp_v), 55)),
+                    _p(trunc_text(str(desc_v), 150)),
+                    _p(trunc_text(str(lp_v), 52)),
                 ])
-            l_tbl = Table(l_rows, colWidths=[1.65 * inch, 1.15 * inch, 0.65 * inch, 2.15 * inch, 2.85 * inch, 1.65 * inch], repeatRows=1)
+            l_tbl = Table(l_rows, colWidths=[1.85 * inch, 1.1 * inch, 0.60 * inch, 2.1 * inch, 2.8 * inch, 1.65 * inch], repeatRows=1)
             l_tbl.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), c_blue),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
@@ -4848,9 +5363,8 @@ def build_competitor_ads_pdf_bytes(
             story.append(l_tbl)
             story.append(Spacer(1, 8))
 
-        # Section 4: Optional Gemini Counter-Strategy
         if gemini_counter_md and str(gemini_counter_md).strip():
-            story.append(Paragraph("4. Connext Paid Search Counter-Strategy (Gemini AI)", st_sec))
+            story.append(Paragraph("4. Connext Multi-Channel Paid Counter-Strategy (Gemini AI)", st_sec))
             for para_ln in str(gemini_counter_md).splitlines():
                 clean_ln = re.sub(r"\*\*([^*]+)\*\*", r"\1", para_ln).strip()
                 if clean_ln:
@@ -4861,45 +5375,46 @@ def build_competitor_ads_pdf_bytes(
             canvas_obj.saveState()
             canvas_obj.setFont("Helvetica", 7.5)
             canvas_obj.setFillColor(c_ash)
-            canvas_obj.drawString(0.45 * inch, 0.28 * inch, "Connext Global Solutions | Confidential Competitive Google Ads Report")
+            canvas_obj.drawString(0.45 * inch, 0.28 * inch, "Connext Global Solutions | Confidential Multi-Channel Competitive Ads Report")
             canvas_obj.drawRightString(landscape(letter)[0] - 0.45 * inch, 0.28 * inch, f"Page {doc_obj.page}")
             canvas_obj.restoreState()
 
         doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
         return buf.getvalue(), "ReportLab Branded PDF"
     except Exception:
-        # Automatic zero-dependency pure-Python PDF fallback (guaranteed to work even without reportlab in requirements.txt!)
         fb_sections: list[tuple[str, list[str]]] = []
         if summary_df is not None and not summary_df.empty:
             s_lines = []
             for _, r in summary_df.iterrows():
                 s_lines.append(
-                    f"[{r.get('Competitor', '')}] ({r.get('Domain', '')}) | Active: {int(r.get('Active Creatives Found', 0)):,} "
-                    f"| Formats: {r.get('Formats Breakdown', '—')} | Legal: {r.get('Verified Legal Advertiser', '—')} | Latest: {r.get('Latest Shown', '—')}"
+                    f"[{r.get('Competitor', '')}] ({r.get('Domain', '')}) | Google: {int(r.get('Google Ads', r.get('Active Creatives Found', 0))):,} "
+                    f"| Meta: {int(r.get('Meta Ads', 0)):,} | LinkedIn: {int(r.get('LinkedIn Ads', 0)):,} | Formats: {r.get('Formats Breakdown', '—')}"
                 )
-            fb_sections.append(("1. Competitor Google Ads Activity Scorecard", s_lines))
+            fb_sections.append(("1. Multi-Channel Competitor Ad Activity Scorecard", s_lines))
         if creatives_df is not None and not creatives_df.empty:
             c_lines = []
-            for _, r in creatives_df.head(150).iterrows():
+            for _, r in creatives_df.head(160).iterrows():
+                ch_tag = r.get("Channel", "Google Ads")
                 c_lines.append(
-                    f"[{r.get('Competitor', '')} | {r.get('Format', '')}] Headline: {trunc_text(str(r.get('Headline', '—')), 90)} | CTA: {r.get('Call to Action', '—')}"
+                    f"[{ch_tag} | {r.get('Competitor', '')} | {r.get('Format', '')}] Headline: {trunc_text(str(r.get('Headline', '—')), 88)} | CTA: {r.get('Call to Action', '—')}"
                 )
                 c_lines.append(f"   Desc: {trunc_text(str(r.get('Description / Ad Copy', '—')), 150)}")
                 c_lines.append(
-                    f"   Keywords/Themes: {trunc_text(str(r.get('Keywords / Copy Themes', '—')), 115)} | URL: {trunc_text(str(r.get('Destination URL', '—')), 55)} | {r.get('First Shown', '—')}..{r.get('Last Shown', '—')}"
+                    f"   Keywords/Themes: {trunc_text(str(r.get('Keywords / Copy Themes', '—')), 110)} | URL: {trunc_text(str(r.get('Destination URL', '—')), 52)} | {r.get('First Shown', '—')}..{r.get('Last Shown', '—')}"
                 )
-            fb_sections.append((f"2. Competitor Google Ad Creatives Catalog ({len(creatives_df)} Ads)", c_lines))
+            fb_sections.append((f"2. Multi-Channel Ad Creatives Catalog ({len(creatives_df)} Ads)", c_lines))
         if live_ads_df is not None and not live_ads_df.empty:
             l_lines = []
             for _, r in live_ads_df.head(80).iterrows():
+                se_v = r.get("Search Engine", "Google Ads")
                 kw_v = r.get("Triggering Keyword", r.get("Trending Keyword", "—"))
                 adv_v = r.get("Competitor", r.get("Advertiser", "—"))
                 hl_v = r.get("Headline", r.get("Ad Headline", "—"))
                 desc_v = r.get("Description / Ad Copy", r.get("Ad Description", "—"))
-                l_lines.append(f"[KW: {kw_v}] {adv_v} ({r.get('Ad Slot', 'Top')}): {trunc_text(str(hl_v), 85)} — {trunc_text(str(desc_v), 120)}")
+                l_lines.append(f"[{se_v} | KW: {kw_v}] {adv_v} ({r.get('Ad Slot', 'Top')}): {trunc_text(str(hl_v), 82)} — {trunc_text(str(desc_v), 115)}")
             fb_sections.append((f"3. Live Search Auction Keywords & Ads ({len(live_ads_df)} Hits)", l_lines))
         if gemini_counter_md and str(gemini_counter_md).strip():
-            fb_sections.append(("4. Connext Paid Search Counter-Strategy", [ln for ln in str(gemini_counter_md).splitlines() if ln.strip()]))
+            fb_sections.append(("4. Connext Multi-Channel Paid Counter-Strategy", [ln for ln in str(gemini_counter_md).splitlines() if ln.strip()]))
         if not fb_sections:
             fb_sections.append(("Report Status", ["No competitor ad creatives were found for the selected filters."]))
         return _build_pure_python_pdf_fallback(title_str, sub_str, fb_sections), "Built-In PDF Engine"
@@ -12641,57 +13156,78 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
 # ==============================================================================
 elif active_module == "comp_ads":
     render_workspace_header(
-        "COMPETITIVE INTEL / PAID SEARCH",
-        "Competitor US Google Ads Transparency",
-        f"Direct US Google Ads Transparency Center directory for all {len(COMPETITORS_REGISTRY)} tracked BPO rivals plus on-demand US ad auction checks.",
-        f"Dedicated view of all {len(COMPETITORS_REGISTRY)} Connext BPO competitors in Google Ads Transparency Center (US Region).",
-        "Instant 1-click US Ads Transparency links ($0) plus optional button-triggered US Transparency & Live Auction scan via SerpApi (cached 7d).",
-        "Inspect rival US Search, Display, and YouTube creatives, compare messaging angles, and spot which competitors bid on Connext's BOFU keywords.",
+        "COMPETITIVE INTEL / PAID MEDIA",
+        "Competitor Multi-Channel Ads (Google, Meta, LinkedIn & Bing)",
+        f"Download rival ads across Google, Meta, LinkedIn & Live Google/Bing Search Auctions for all {len(COMPETITORS_REGISTRY)} BPO rivals and export branded PDF/Excel dossiers.",
+        f"Multi-channel ad intelligence covering all {len(COMPETITORS_REGISTRY)} tracked Connext BPO competitors across Google Ads Transparency Center, Meta Ad Library, LinkedIn Ad Library, and Live Google + Bing Search Auctions.",
+        "Instant 1-click free ad library links ($0) plus an on-demand SerpApi Multi-Channel Downloader (cached 7 days) that exports unified PDF, Excel, and CSV reports.",
+        "Select your channels & competitors in Tab 1, check the exact credit estimate before running, inspect ad copy/CTAs/formats, and export a leadership-ready PDF dossier.",
     )
     render_plain_english_guide(
-        f"Direct links to see every active US ad run by Connext's {len(COMPETITORS_REGISTRY)} BPO competitors across <strong>Google, LinkedIn, and Meta</strong>—plus an optional automated live auction scan.",
-        "Section 1 links are <strong>100% free ($0)</strong> and open live ad libraries in your browser. Section 2 uses SerpApi credits only when you click Run (results stay cached 7 days).",
-        "Click any rival's <strong>Google / LinkedIn / Meta Ads ↗</strong> link to review their offers and headlines, then counter their positioning in Connext's Paid Search campaigns.",
+        f"See and download active ads run by Connext's {len(COMPETITORS_REGISTRY)} BPO competitors across <strong>Google Ads, Meta (Facebook/Instagram), LinkedIn Ads, and Live Bing/Google Search Auctions</strong>.",
+        "Tab 1 downloads ads via your existing SerpApi key (only when clicked, cached 7 days) and exports a formatted <strong>PDF &amp; Excel dossier</strong>. Tab 2 gives <strong>100% free ($0)</strong> direct links to every rival's ad library.",
+        "Pick the channels and rivals you care about in Tab 1, review the exact credit count, download the creatives, and click <strong>Download Full Multi-Channel Ads Report (.pdf)</strong>.",
         role_tag="Paid Media, Sales Enablement & Leadership",
     )
 
     _us_t_df = st.session_state.get("us_trans_df", pd.DataFrame())
     _us_p_df = st.session_state.get("us_paid_df", pd.DataFrame())
-    _active_us_adv = int((_us_t_df["Active US Creatives"] > 0).sum()) if not _us_t_df.empty else 0
+    _cat_cr_kpi = st.session_state.get("ads_cat_creatives_df", pd.DataFrame())
+    _active_us_adv = int((_us_t_df["Active US Creatives"] > 0).sum()) if (not _us_t_df.empty and "Active US Creatives" in _us_t_df.columns) else 0
     _tr_col = "Tracked Rival?" if "Tracked Rival?" in _us_p_df.columns else ("Tracked 12 Rival?" if "Tracked 12 Rival?" in _us_p_df.columns else "")
     _rival_auc_cnt = int((_us_p_df[_tr_col] == "Yes (Tracked Rival)").sum()) if (_tr_col and not _us_p_df.empty) else 0
+    _cr_total_kpi = len(_cat_cr_kpi) if not _cat_cr_kpi.empty else 0
     render_kpi_strip([
-        {"label": "Tracked BPO Rivals", "icon": "globe", "value": f"{len(COMPETITORS_REGISTRY)}", "pill": "US REGION", "tone": "blue", "sub": "Google, LinkedIn & Meta Ad Libraries"},
-        {"label": "Active US Search Rivals", "icon": "megaphone", "value": f"{_active_us_adv} / {len(COMPETITORS_REGISTRY)}" if not _us_t_df.empty else "On-Demand", "pill": "TRANSPARENCY", "tone": "warn" if _active_us_adv > 0 else "blue", "sub": "Run scan below to count active creatives"},
-        {"label": "Live Rival Auction Hits", "icon": "target", "value": f"{_rival_auc_cnt:,}" if not _us_p_df.empty else "On-Demand", "pill": "BOFU SERP", "tone": "red" if _rival_auc_cnt > 0 else "ok", "sub": "Tracked rivals bidding on BOFU keywords"},
+        {"label": "Tracked BPO Rivals", "icon": "globe", "value": f"{len(COMPETITORS_REGISTRY)}", "pill": "4 CHANNELS", "tone": "blue", "sub": "Google, Meta, LinkedIn & Bing Ads"},
+        {"label": "Active Ad Rivals", "icon": "megaphone", "value": f"{_active_us_adv} / {len(COMPETITORS_REGISTRY)}" if not _us_t_df.empty else "On-Demand", "pill": "AD LIBRARIES", "tone": "warn" if _active_us_adv > 0 else "blue", "sub": f"{_cr_total_kpi:,} creatives cached" if _cr_total_kpi > 0 else "Run downloader below to scan"},
+        {"label": "Live Search Auction Hits", "icon": "target", "value": f"{_rival_auc_cnt:,}" if not _us_p_df.empty else "On-Demand", "pill": "GOOGLE + BING", "tone": "red" if _rival_auc_cnt > 0 else "ok", "sub": "Tracked rivals bidding on BOFU keywords"},
         {"label": "SerpApi Connector", "icon": "zap", "value": "Ready" if has_serpapi_secret else "Manual $0", "pill": "7D CACHE", "tone": "ok" if has_serpapi_secret else "blue", "sub": "Never runs automatically on load"},
     ])
 
     ca_findings, ca_ctx = build_comp_ads_insights(_us_t_df, _us_p_df, trends_df, all_queries_df)
-    render_ai_insights_panel("comp_ads", "Competitor US Paid Search Findings", ca_findings, ca_ctx, gemini_secret_key, auto_run_gemini_insights)
+    render_ai_insights_panel("comp_ads", "Competitor Multi-Channel Paid Media Findings", ca_findings, ca_ctx, gemini_secret_key, auto_run_gemini_insights)
 
     ca_tab1, ca_tab2, ca_tab3 = st.tabs([
-        f":material/picture_as_pdf: Ads Downloader & PDF Export (All {len(COMPETITORS_REGISTRY)} Rivals)",
+        f":material/picture_as_pdf: Multi-Channel Ads Downloader & PDF (All {len(COMPETITORS_REGISTRY)} Rivals)",
         ":material/public: Direct Ad Libraries ($0 Free)",
-        ":material/radar: Live US Keyword Auctions & Counter-Strategy",
+        ":material/radar: Live US Keyword Auctions (Google + Bing)",
     ])
 
     # ==========================================================================
-    # SUB-TAB 1: COMPETITOR GOOGLE ADS DOWNLOADER & BRANDED PDF EXPORT
+    # SUB-TAB 1: MULTI-CHANNEL COMPETITOR ADS DOWNLOADER & BRANDED PDF EXPORT
     # ==========================================================================
     with ca_tab1:
         with st.container(border=True):
-            st.markdown("#### :material/cloud_download: Download Competitor Google Ads & Export Branded PDF Report")
+            st.markdown("#### :material/cloud_download: Download Competitor Ads (Google, Meta, LinkedIn & Bing) & Export PDF")
             st.caption(
-                "Extracts active Google Ads creatives (Formats, Verified Legal Advertiser, Dates Shown, Headlines, Descriptions, CTAs & Destination URLs) "
-                f"across all {len(COMPETITORS_REGISTRY)} BPO competitors via SerpApi's Transparency Center + Ad Details APIs, optionally merged with Live Google SERP triggering keywords, "
-                "and exports a clean Connext-branded **PDF**, **Excel (.xlsx)**, and **CSV**."
+                "Uses your existing SerpApi key to pull rival ads across **Google Ads Transparency Center (+ Ad Details)**, **Meta Ad Library (FB/IG/Messenger/Threads)**, "
+                "**LinkedIn Ad Library**, and **Live Google + Bing Search Auctions**—then exports a unified Connext-branded **PDF**, multi-sheet **Excel (.xlsx)**, and **CSV**."
             )
             if not has_serpapi_secret:
-                st.warning('Add `[serpapi] api_key = "..."` in Streamlit Secrets to run the automated Google Ads Downloader & PDF Exporter. You can still inspect all 17 rivals manually for $0 in the **Direct Ad Libraries** tab.')
+                st.warning('Add `[serpapi] api_key = "..."` in Streamlit Secrets to run the automated Multi-Channel Ads Downloader & PDF Exporter. You can still inspect all 17 rivals manually for $0 in the **Direct Ad Libraries** tab.')
             else:
                 _rival_names_all = [c[0] for c in COMPETITORS_REGISTRY]
                 _rival_dom_map = {c[0]: c[1] for c in COMPETITORS_REGISTRY}
+
+                st.markdown("**1. Select Paid Ad Channels to Download:**")
+                ch_c1, ch_c2, ch_c3, ch_c4, ch_c5 = st.columns(5)
+                chk_ch_google = ch_c1.checkbox("Google Ads", value=True, key="chk_mc_google", help="Google Ads Transparency Center + Ad Details text copy")
+                chk_ch_meta = ch_c2.checkbox("Meta Ads", value=True, key="chk_mc_meta", help="Meta Ad Library (Facebook, Instagram, Messenger, Threads)")
+                chk_ch_linkedin = ch_c3.checkbox("LinkedIn Ads", value=True, key="chk_mc_linkedin", help="LinkedIn Ad Library (Single Image, Video, Carousel, Document, Text)")
+                chk_ch_gserp = ch_c4.checkbox("Google SERP Ads", value=True, key="chk_mc_gserp", help="Live Google Search ads on BOFU keywords (captures real triggering keywords)")
+                chk_ch_bing = ch_c5.checkbox("Bing / MS Ads", value=True, key="chk_mc_bing", help="Live Bing Search ads on BOFU keywords (Microsoft Advertising)")
+
+                _sel_channels: list[str] = []
+                if chk_ch_google:
+                    _sel_channels.append("Google Ads")
+                if chk_ch_meta:
+                    _sel_channels.append("Meta Ads")
+                if chk_ch_linkedin:
+                    _sel_channels.append("LinkedIn Ads")
+                if chk_ch_gserp:
+                    _sel_channels.append("Google SERP")
+                if chk_ch_bing:
+                    _sel_channels.append("Bing Ads")
 
                 ad_c1, ad_c2, ad_c3, ad_c4 = st.columns([1.8, 1.05, 0.95, 0.95])
                 sel_ad_rivals = ad_c1.multiselect(
@@ -12707,10 +13243,11 @@ elif active_module == "comp_ads":
                     key="sel_ads_pdf_region",
                 )
                 sel_ad_platform = ad_c3.selectbox(
-                    "Ad Platform / Format:",
+                    "Google Platform Filter:",
                     ["ALL", "SEARCH", "YOUTUBE", "SHOPPING", "MAPS", "PLAY"],
                     index=0,
                     format_func=lambda p: "All Google Platforms" if p == "ALL" else p.title(),
+                    disabled=(not chk_ch_google),
                     key="sel_ads_pdf_plat",
                 )
                 sel_ad_days = ad_c4.selectbox(
@@ -12723,22 +13260,40 @@ elif active_module == "comp_ads":
 
                 ad_c5, ad_c6, ad_c7 = st.columns([1.25, 1.15, 1.35])
                 details_depth = ad_c5.slider(
-                    "Detailed Text Copy Extractions / Rival (Headlines & Descriptions):",
-                    0, 8, 3, step=1,
+                    "Google Text Copy Extractions / Rival (Ad Details):",
+                    0, 8, 2, step=1,
+                    disabled=(not chk_ch_google),
                     key="sl_ads_pdf_det",
-                    help="Calls SerpApi Ad Details API on top TEXT ads per competitor (1 credit each) to extract exact Headlines, Descriptions, CTAs & Final URLs. Set to 0 for formats/dates/previews only.",
+                    help="Calls SerpApi Google Ad Details API on top TEXT ads per competitor (1 credit each) to extract exact Headlines, Descriptions, CTAs & Final URLs. Meta & LinkedIn return ad copy directly with 0 extra detail calls!",
                 )
                 inc_live_kws_pdf = ad_c6.slider(
-                    "Live SERP Auction Keywords to Include:",
+                    "Live Search Auction Keywords (Google & Bing):",
                     0, 10, 5, step=1,
+                    disabled=(not (chk_ch_gserp or chk_ch_bing)),
                     key="sl_ads_pdf_kws",
-                    help="Checks live Google Search results for your top BOFU keywords so the PDF includes real triggering keywords alongside Transparency Center creatives (1 credit/keyword).",
+                    help="Checks live Google and/or Bing Search results for your top BOFU keywords (1 credit/keyword per enabled search engine).",
                 )
                 extra_ad_domains_raw = ad_c7.text_input(
                     "Optional Extra Competitor Domains:",
                     placeholder="e.g., bruntwork.co, teleperformance.com",
                     key="in_ads_pdf_extra_doms",
                 )
+
+                with st.expander("Optional: Pin Exact Google Advertiser IDs (AR...) or Meta Facebook Page IDs", icon=":material/tune:", expanded=False):
+                    st.caption("Leave blank for automatic domain/brand matching. Paste one per line as `Competitor = ID or full Ad Library URL` to lock onto an exact account (zero false positives).")
+                    ov_c1, ov_c2 = st.columns(2)
+                    raw_google_adv_ov = ov_c1.text_area(
+                        "Google Ads Transparency IDs / URLs:",
+                        placeholder="Emapta = https://adstransparency.google.com/advertiser/AR0123456789\nTaskUs = AR0987654321",
+                        height=90,
+                        key="ta_google_adv_ov",
+                    )
+                    raw_meta_pid_ov = ov_c2.text_area(
+                        "Meta Facebook Page IDs / Library URLs:",
+                        placeholder="Emapta = 123456789012345\nConcentrix = https://www.facebook.com/ads/library/?view_all_page_id=987654321",
+                        height=90,
+                        key="ta_meta_pid_ov",
+                    )
 
                 _custom_pairs: list[tuple[str, str]] = []
                 for raw_d in extra_ad_domains_raw.split(","):
@@ -12750,43 +13305,70 @@ elif active_module == "comp_ads":
                 _bofu_pdf_src = all_queries_df[all_queries_df["is_commercial"]] if not all_queries_df.empty else pd.DataFrame()
                 _queued_pdf_kws = _bofu_pdf_src["query"].head(inc_live_kws_pdf).tolist() if (inc_live_kws_pdf > 0 and not _bofu_pdf_src.empty) else []
 
-                _max_est_credits = len(_target_comp_pairs) + (len(_target_comp_pairs) * int(details_depth)) + len(_queued_pdf_kws)
+                _n_c = len(_target_comp_pairs)
+                _n_k = len(_queued_pdf_kws)
+                _cr_bits = []
+                _max_est_credits = 0
+                if chk_ch_google and _n_c > 0:
+                    _g_cr = _n_c + (_n_c * int(details_depth))
+                    _max_est_credits += _g_cr
+                    _cr_bits.append(f"Google ({_n_c} + up to {_n_c * int(details_depth)} details)")
+                if chk_ch_meta and _n_c > 0:
+                    _max_est_credits += _n_c
+                    _cr_bits.append(f"Meta ({_n_c})")
+                if chk_ch_linkedin and _n_c > 0:
+                    _max_est_credits += _n_c
+                    _cr_bits.append(f"LinkedIn ({_n_c})")
+                if chk_ch_gserp and _n_k > 0:
+                    _max_est_credits += _n_k
+                    _cr_bits.append(f"Google SERP ({_n_k})")
+                if chk_ch_bing and _n_k > 0:
+                    _max_est_credits += _n_k
+                    _cr_bits.append(f"Bing Ads ({_n_k})")
+
+                _breakdown_str = " + ".join(_cr_bits) if _cr_bits else "Select at least 1 channel & competitor/keyword"
                 st.markdown(
                     f"""<div class="cnxt-callout" style="padding:9px 13px;">
-<strong>Credit Transparency &amp; Data Scope:</strong> <strong>{len(_target_comp_pairs)}</strong> Transparency scans + up to <strong>{len(_target_comp_pairs) * int(details_depth)}</strong> Ad Detail text extractions + <strong>{len(_queued_pdf_kws)}</strong> live SERP keyword checks = <strong>max {_max_est_credits} SerpApi credits</strong> (actual cost is lower for rivals with fewer active ads • cached 7 days).<br/>
-<span style="font-size:0.78rem;color:#475569;"><strong>Note on Keywords:</strong> Google Ads Transparency Center publicly exposes Formats, Headlines, Descriptions, CTAs, Final URLs &amp; Active Dates—not private advertiser bid lists. Real triggering keywords come from the Live SERP checks above; Copy Themes are extracted directly from the ad text.</span>
+<strong>Credit Breakdown:</strong> {_breakdown_str} = <strong>max {_max_est_credits} SerpApi credits</strong> (cached 7 days; Meta &amp; LinkedIn return ad copy in 1 credit/rival without extra detail calls).<br/>
+<span style="font-size:0.78rem;color:#475569;"><strong>Platform Notes:</strong> Google, Meta &amp; LinkedIn Ad Libraries expose creatives, copy, formats &amp; CTAs (not private keyword bids). Bing / Microsoft Ads has no public ad library API, so Bing ads are captured live from BOFU keyword auctions alongside Google SERP.</span>
 </div>""",
                     unsafe_allow_html=True,
                 )
 
                 _dl_b1, _dl_b2 = st.columns([2.2, 1.0])
                 if _dl_b1.button(
-                    f"Download Competitor Google Ads (Up to {_max_est_credits} cr • 7d Cache)",
+                    f"Download Multi-Channel Competitor Ads (Up to {_max_est_credits} cr • 7d Cache)",
                     icon=":material/cloud_download:",
                     type="primary",
-                    disabled=(len(_target_comp_pairs) == 0),
+                    disabled=(_max_est_credits == 0),
                     key="btn_run_ads_catalog",
                     width="stretch",
                 ):
-                    _reg_code, _serp_loc, _serp_gl = _ADS_REGION_CODES[sel_ad_region]
-                    with st.spinner(f"Downloading Google Ads across {len(_target_comp_pairs)} competitors & extracting ad copy details (~15–35s)..."):
-                        _sum_df, _cr_df, _la_df, _cat_msg = fetch_competitor_google_ads_catalog(
+                    _reg_code, _serp_loc, _serp_gl, _iso_cc = _ADS_REGION_CODES[sel_ad_region]
+                    _g_ov_tuple = tuple(sorted(_parse_competitor_id_overrides(raw_google_adv_ov, "google").items()))
+                    _m_ov_tuple = tuple(sorted(_parse_competitor_id_overrides(raw_meta_pid_ov, "meta").items()))
+                    _ch_lbl = ", ".join(_sel_channels)
+                    with st.spinner(f"Downloading {_ch_lbl} across {len(_target_comp_pairs)} competitors (~15–45s)..."):
+                        _sum_df, _cr_df, _la_df, _cat_msg = fetch_competitor_multichannel_ads_catalog(
                             str(st.secrets["serpapi"]["api_key"]).strip(),
                             tuple(_target_comp_pairs),
+                            channels_tuple=tuple(_sel_channels),
                             region_code=_reg_code,
-                            platform_filter=sel_ad_platform,
+                            country_iso=_iso_cc,
+                            google_platform_filter=sel_ad_platform,
                             days_back=int(sel_ad_days),
-                            details_per_rival=int(details_depth),
+                            google_details_per_rival=int(details_depth),
                             live_keywords_tuple=tuple(_queued_pdf_kws),
                             serp_location=_serp_loc,
                             serp_gl=_serp_gl,
+                            google_adv_ids_tuple=_g_ov_tuple,
+                            meta_page_ids_tuple=_m_ov_tuple,
                         )
                         st.session_state["ads_cat_summary_df"] = _sum_df
                         st.session_state["ads_cat_creatives_df"] = _cr_df
                         st.session_state["ads_cat_live_df"] = _la_df
                         st.session_state["ads_cat_msg"] = _cat_msg
-                        st.session_state["ads_cat_meta"] = (sel_ad_region, sel_ad_platform, int(sel_ad_days))
-                        # Also sync summary/live into top-level KPI state so Overview KPIs reflect live scan!
+                        st.session_state["ads_cat_meta"] = (sel_ad_region, _ch_lbl, int(sel_ad_days))
                         if not _sum_df.empty:
                             st.session_state["us_trans_df"] = _sum_df.rename(columns={
                                 "Active Creatives Found": "Active US Creatives",
@@ -12805,8 +13387,8 @@ elif active_module == "comp_ads":
                             }).assign(**{"Tracked Rival?": lambda d: d["Advertiser"].apply(lambda x: "Yes (Tracked Rival)" if x not in ("Other Advertiser", "Connext Global (You)") else x)})
                         st.rerun()
                 if _dl_b2.button("Clear 7d Ads Catalog Cache", icon=":material/delete_sweep:", key="btn_clr_ads_cat", width="stretch"):
-                    fetch_competitor_google_ads_catalog.clear()
-                    for _kpop in ("ads_cat_summary_df", "ads_cat_creatives_df", "ads_cat_live_df", "ads_cat_msg", "ads_cat_meta"):
+                    fetch_competitor_multichannel_ads_catalog.clear()
+                    for _kpop in ("ads_cat_summary_df", "ads_cat_creatives_df", "ads_cat_live_df", "ads_cat_msg", "ads_cat_meta", "gem_mc_ad_counter"):
                         st.session_state.pop(_kpop, None)
                     st.rerun()
 
@@ -12814,7 +13396,7 @@ elif active_module == "comp_ads":
         _cat_cr_df = st.session_state.get("ads_cat_creatives_df", pd.DataFrame())
         _cat_live_df = st.session_state.get("ads_cat_live_df", pd.DataFrame())
         _cat_msg_s = st.session_state.get("ads_cat_msg", "")
-        _cat_reg_u, _cat_plat_u, _cat_days_u = st.session_state.get("ads_cat_meta", ("United States (US)", "ALL", 90))
+        _cat_reg_u, _cat_plat_u, _cat_days_u = st.session_state.get("ads_cat_meta", ("United States (US)", "Google, Meta, LinkedIn & Bing", 90))
 
         if _cat_msg_s:
             if str(_cat_msg_s).startswith("SerpApi Error"):
@@ -12822,8 +13404,9 @@ elif active_module == "comp_ads":
             else:
                 st.success(_cat_msg_s)
 
-        if not _cat_sum_df.empty or not _cat_cr_df.empty:
-            _gem_cs_txt = (st.session_state.get("gem_ad_counter") or ("", ""))[0] if isinstance(st.session_state.get("gem_ad_counter"), tuple) else ""
+        if not _cat_sum_df.empty or not _cat_cr_df.empty or not _cat_live_df.empty:
+            _gem_cs_pair = st.session_state.get("gem_mc_ad_counter") or st.session_state.get("gem_ad_counter")
+            _gem_cs_txt = _gem_cs_pair[0] if isinstance(_gem_cs_pair, tuple) else ""
             _pdf_bytes, _pdf_engine = build_competitor_ads_pdf_bytes(
                 _cat_sum_df,
                 _cat_cr_df,
@@ -12833,20 +13416,24 @@ elif active_module == "comp_ads":
                 days_back=_cat_days_u,
                 gemini_counter_md=_gem_cs_txt or "",
             )
-            _ads_xlsx_bytes = build_enterprise_excel_bytes({
-                "Competitor Scorecard": _cat_sum_df,
-                "All Ad Creatives": _cat_cr_df,
-                "Live SERP Auction Ads": _cat_live_df,
-            })
+            _xlsx_sheets = {"Multi-Channel Scorecard": _cat_sum_df, "All Creatives": _cat_cr_df}
+            if not _cat_cr_df.empty and "Channel" in _cat_cr_df.columns:
+                for _ch_s in ("Google Ads", "Meta Ads", "LinkedIn Ads"):
+                    _sub_ch = _cat_cr_df[_cat_cr_df["Channel"] == _ch_s]
+                    if not _sub_ch.empty:
+                        _xlsx_sheets[_ch_s] = _sub_ch
+            if not _cat_live_df.empty:
+                _xlsx_sheets["Live Google & Bing SERP"] = _cat_live_df
+            _ads_xlsx_bytes = build_enterprise_excel_bytes(_xlsx_sheets)
             _dt_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
 
             with st.container(border=True):
-                st.markdown(f"#### :material/picture_as_pdf: Export Competitor Google Ads Dossier (`{_pdf_engine}`)")
-                ex_c1, ex_c2, ex_c3 = st.columns([1.45, 1.25, 1.05])
+                st.markdown(f"#### :material/picture_as_pdf: Export Multi-Channel Competitor Ads Dossier (`{_pdf_engine}`)")
+                ex_c1, ex_c2, ex_c3, ex_c4 = st.columns([1.45, 1.25, 0.95, 1.25])
                 ex_c1.download_button(
-                    "Download Full Competitor Ads Report (.pdf)",
+                    "Download Full Ads Report (.pdf)",
                     _pdf_bytes,
-                    file_name=f"connext_competitor_google_ads_report_{_dt_tag}.pdf",
+                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.pdf",
                     mime="application/pdf",
                     icon=":material/picture_as_pdf:",
                     type="primary",
@@ -12854,64 +13441,104 @@ elif active_module == "comp_ads":
                     width="stretch",
                 )
                 ex_c2.download_button(
-                    "Download Multi-Sheet Workbook (.xlsx)",
+                    "Download Workbook (.xlsx)",
                     _ads_xlsx_bytes,
-                    file_name=f"connext_competitor_google_ads_{_dt_tag}.xlsx",
+                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.xlsx",
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     icon=":material/table_view:",
                     key="dl_comp_ads_xlsx",
                     width="stretch",
                 )
                 ex_c3.download_button(
-                    "Download Creatives (.csv)",
+                    "Creatives (.csv)",
                     _cat_cr_df.to_csv(index=False).encode("utf-8") if not _cat_cr_df.empty else b"",
-                    file_name=f"connext_competitor_google_ads_{_dt_tag}.csv",
+                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.csv",
                     mime="text/csv",
                     icon=":material/download:",
                     disabled=_cat_cr_df.empty,
                     key="dl_comp_ads_csv",
                     width="stretch",
                 )
+                if gemini_secret_key and ex_c4.button(
+                    "Add Gemini Counter-Strategy to PDF",
+                    icon=":material/auto_awesome:",
+                    key="btn_gem_mc_counter",
+                    width="stretch",
+                ):
+                    with st.spinner("Synthesizing multi-channel rival messaging & Connext counter-angles..."):
+                        _mc_snap = {
+                            "creatives_sample": _cat_cr_df.head(20)[["Channel", "Competitor", "Format", "Headline", "Description / Ad Copy", "Call to Action"]].to_dict(orient="records") if not _cat_cr_df.empty else [],
+                            "live_serp_sample": _cat_live_df.head(15)[["Search Engine", "Triggering Keyword", "Competitor", "Headline", "Description / Ad Copy"]].to_dict(orient="records") if not _cat_live_df.empty else [],
+                        }
+                        _mc_prompt = f"""You are Head of Paid Media for Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Analyze these LIVE competitor ads captured across Google, Meta, LinkedIn, and Bing:
+{json.dumps(_mc_snap, indent=2)}
+
+Return a sharp multi-channel counter-strategy (concise, executive-ready):
+1. **Cross-Channel Rival Patterns (3 bullets):** What hooks/offers rivals repeat on Google/Bing Search vs. LinkedIn & Meta social creatives.
+2. **Connext Differentiation Angles (3 bullets):** How to win using Connext's co-management, high retention, transparent pricing & SOC 2/HIPAA compliance.
+3. **5 Search Counter-Headlines (<=30 chars each)** + **2 Social Ad Hooks (LinkedIn & Meta)** ready to launch."""
+                        _mc_txt, _mc_mod = query_gemini_deep_ai(_mc_prompt, gemini_secret_key, mode="balanced")
+                        st.session_state["gem_mc_ad_counter"] = (_mc_txt, _mc_mod)
+                        st.rerun()
+
+                if "gem_mc_ad_counter" in st.session_state:
+                    _mc_t, _mc_m = st.session_state["gem_mc_ad_counter"]
+                    if _mc_t:
+                        st.success(f"Gemini Multi-Channel Counter-Strategy embedded in Section 4 of the PDF above (`{_mc_m}`).")
+                        with st.expander("Preview Embedded Counter-Strategy", expanded=False):
+                            st.markdown(_mc_t)
+                    else:
+                        st.error(_mc_m)
 
             if not _cat_sum_df.empty:
                 with st.container(border=True):
-                    st.markdown("#### :material/bar_chart: Competitor Active Ads & Format Breakdown")
+                    st.markdown("#### :material/bar_chart: Multi-Channel Competitor Scorecard (Google, Meta & LinkedIn)")
                     st.dataframe(
                         _cat_sum_df,
                         width="stretch",
                         hide_index=True,
                         key="tbl_ads_cat_sum",
                         column_config={
-                            "Active Creatives Found": st.column_config.NumberColumn("Active Ads", format="%d"),
+                            "Active Creatives Found": st.column_config.NumberColumn("Total Ads", format="%d"),
+                            "Google Ads": st.column_config.NumberColumn("Google", format="%d"),
+                            "Meta Ads": st.column_config.NumberColumn("Meta", format="%d"),
+                            "LinkedIn Ads": st.column_config.NumberColumn("LinkedIn", format="%d"),
                             "Text Ads": st.column_config.NumberColumn("Text", format="%d"),
                             "Image Ads": st.column_config.NumberColumn("Image", format="%d"),
                             "Video Ads": st.column_config.NumberColumn("Video", format="%d"),
-                            "Transparency Center": st.column_config.LinkColumn("Ad Library", display_text="Open Ads ↗"),
+                            "Transparency Center": st.column_config.LinkColumn("Google Library", display_text="Open ↗"),
                         },
                     )
 
             if not _cat_cr_df.empty:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/ads_click: Downloaded Ad Creatives — Formats, Headlines, Descriptions & Copy Themes ({len(_cat_cr_df):,})")
-                    cf1, cf2, cf3 = st.columns([1.2, 1.0, 1.3])
+                    st.markdown(f"#### :material/ads_click: Downloaded Multi-Channel Ad Creatives ({len(_cat_cr_df):,})")
+                    cf0, cf1, cf2, cf3 = st.columns([0.95, 1.1, 0.95, 1.25])
+                    _cr_ch_opts = ["All Channels"] + (sorted(_cat_cr_df["Channel"].dropna().unique().tolist()) if "Channel" in _cat_cr_df.columns else [])
                     _cr_comp_opts = ["All Competitors"] + sorted(_cat_cr_df["Competitor"].dropna().unique().tolist())
                     _cr_fmt_opts = ["All Formats"] + sorted(_cat_cr_df["Format"].dropna().unique().tolist())
-                    _sel_cr_c = cf1.selectbox("Filter Competitor:", _cr_comp_opts, key="sel_cr_comp")
-                    _sel_cr_f = cf2.selectbox("Filter Format:", _cr_fmt_opts, key="sel_cr_fmt")
+                    _sel_cr_ch = cf0.selectbox("Channel:", _cr_ch_opts, key="sel_cr_ch")
+                    _sel_cr_c = cf1.selectbox("Competitor:", _cr_comp_opts, key="sel_cr_comp")
+                    _sel_cr_f = cf2.selectbox("Format:", _cr_fmt_opts, key="sel_cr_fmt")
                     _cr_q = cf3.text_input("Search Headlines / Copy / URL:", placeholder="e.g., billing, accounting, save", key="in_cr_q")
 
                     _v_cr = _cat_cr_df.copy()
+                    if _sel_cr_ch != "All Channels" and "Channel" in _v_cr.columns:
+                        _v_cr = _v_cr[_v_cr["Channel"] == _sel_cr_ch]
                     if _sel_cr_c != "All Competitors":
                         _v_cr = _v_cr[_v_cr["Competitor"] == _sel_cr_c]
                     if _sel_cr_f != "All Formats":
                         _v_cr = _v_cr[_v_cr["Format"] == _sel_cr_f]
                     if _cr_q.strip():
                         _ci, _ce = _parse_search_terms(_cr_q)
-                        _v_cr = _v_cr[_v_cr.apply(lambda r: _matches_search_terms(f"{r['Competitor']} {r['Headline']} {r['Description / Ad Copy']} {r['Keywords / Copy Themes']} {r['Destination URL']}", _ci, _ce), axis=1)]
+                        _v_cr = _v_cr[_v_cr.apply(lambda r: _matches_search_terms(f"{r.get('Channel', '')} {r['Competitor']} {r['Headline']} {r['Description / Ad Copy']} {r['Keywords / Copy Themes']} {r['Destination URL']}", _ci, _ce), axis=1)]
 
                     st.caption(f"Showing **{len(_v_cr):,}** of **{len(_cat_cr_df):,}** downloaded creatives.")
+                    _link_col = "Ad Library Link" if "Ad Library Link" in _v_cr.columns else "Transparency Link"
+                    _disp_cols = [c for c in ["Channel", "Competitor", "Format", "Platform", "Headline", "Description / Ad Copy", "Call to Action", "Keywords / Copy Themes", "Destination URL", "First Shown", "Last Shown", _link_col] if c in _v_cr.columns]
                     st.dataframe(
-                        _v_cr[["Competitor", "Format", "Headline", "Description / Ad Copy", "Call to Action", "Keywords / Copy Themes", "Destination URL", "First Shown", "Last Shown", "Days Active", "Transparency Link"]],
+                        _v_cr[_disp_cols],
                         width="stretch",
                         hide_index=True,
                         key="tbl_ads_cat_creatives",
@@ -12919,13 +13546,13 @@ elif active_module == "comp_ads":
                             "Headline": st.column_config.TextColumn("Headline", width="medium"),
                             "Description / Ad Copy": st.column_config.TextColumn("Description / Ad Copy", width="large"),
                             "Destination URL": st.column_config.LinkColumn("Landing URL"),
-                            "Transparency Link": st.column_config.LinkColumn("Preview", display_text="View Ad ↗"),
+                            _link_col: st.column_config.LinkColumn("Preview", display_text="View Ad ↗"),
                         },
                     )
 
             if not _cat_live_df.empty:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/search: Live Google SERP Triggering Keywords & Ads Captured ({len(_cat_live_df):,})")
+                    st.markdown(f"#### :material/search: Live Search Auction Keywords & Ads — Google & Bing ({len(_cat_live_df):,})")
                     st.dataframe(
                         _cat_live_df,
                         width="stretch",
@@ -12940,7 +13567,7 @@ elif active_module == "comp_ads":
     with ca_tab2:
         with st.container(border=True):
             st.markdown("#### :material/public: Direct Multi-Channel US Ad Library Directory ($0 Free)")
-            st.caption(f"All {len(COMPETITORS_REGISTRY)} tracked BPO rivals — inspect live US Google Search/Display/YouTube creatives, B2B LinkedIn ads (last 30d), and Meta ads with zero API credits.")
+            st.caption(f"All {len(COMPETITORS_REGISTRY)} tracked BPO rivals — inspect live US Google Ads, LinkedIn Ads (last 30d), Meta Ads, and live Bing Search results with zero API credits.")
             _rival_focus_map = {
                 "Solvo": "LATAM Nearshore Staffing",
                 "Genius": "Global Recruiting / Headhunting",
@@ -12966,8 +13593,9 @@ elif active_module == "comp_ads":
                     "Domain": dom,
                     "Market Focus": _rival_focus_map.get(cname, "B2B Outsourcing & Staffing"),
                     "Google Ads (US)": f"https://adstransparency.google.com/?region=US&domain={dom}",
-                    "LinkedIn Ads (US)": f"https://www.linkedin.com/ad-library/search?accountOwner={urllib.parse.quote(cname)}&countries=US&dateOption=last-30-days",
-                    "Meta Ads (US)": f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={urllib.parse.quote(dom)}&search_type=keyword_unordered",
+                    "LinkedIn Ads (US)": f"https://www.linkedin.com/ad-library/search?accountOwner={urllib.parse.quote(COMPETITOR_SOCIAL_BRAND_HINTS.get(cname, cname))}&countries=US&dateOption=last-30-days",
+                    "Meta Ads (US)": f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={urllib.parse.quote(COMPETITOR_SOCIAL_BRAND_HINTS.get(cname, cname))}&search_type=keyword_unordered",
+                    "Bing Live Search": f"https://www.bing.com/search?q={urllib.parse.quote(COMPETITOR_SOCIAL_BRAND_HINTS.get(cname, cname) + ' outsourcing')}&cc=US",
                 }
                 for cname, dom, _ in COMPETITORS_REGISTRY
             ])
@@ -12981,18 +13609,19 @@ elif active_module == "comp_ads":
                     "Google Ads (US)": st.column_config.LinkColumn("Google Ads (US)", display_text="Google Ads ↗"),
                     "LinkedIn Ads (US)": st.column_config.LinkColumn("LinkedIn Ads (US)", display_text="LinkedIn Ads ↗"),
                     "Meta Ads (US)": st.column_config.LinkColumn("Meta Ads (US)", display_text="Meta Ads ↗"),
+                    "Bing Live Search": st.column_config.LinkColumn("Bing Search", display_text="Bing Ads ↗"),
                 },
             )
 
     # ==========================================================================
-    # SUB-TAB 3: QUICK TRANSPARENCY & LIVE US KEYWORD AUCTION SCAN + GEMINI
+    # SUB-TAB 3: QUICK TRANSPARENCY & LIVE US KEYWORD AUCTION SCAN (GOOGLE + BING)
     # ==========================================================================
     with ca_tab3:
         with st.container(border=True):
-            st.markdown("#### :material/radar: Live US Keyword Auction Scanner & Gemini Counter-Strategy")
+            st.markdown("#### :material/radar: Live US Keyword Auction Scanner (Google + Bing) & Gemini Counter-Strategy")
             if has_serpapi_secret:
-                st.caption("Button-triggered only (cached 7 days to protect your 1,000 monthly SerpApi credits).")
-                sc1, sc2, sc3 = st.columns([1.15, 1.0, 1.1])
+                st.caption("Button-triggered only (cached 7 days to protect your monthly SerpApi credits).")
+                sc1, sc2, sc3 = st.columns([1.15, 1.0, 1.25])
                 num_kw_ads = sc1.slider("Top BOFU Keywords to Check (US Ads):", 0, 10, 5, step=1, key="sl_us_ad_kws")
                 _ca_verts = ["All Verticals"] + (
                     sorted(all_queries_df[all_queries_df["is_commercial"]]["sector"].dropna().unique().tolist())
@@ -13000,8 +13629,8 @@ elif active_module == "comp_ads":
                 )
                 _ca_sel_vert = sc2.selectbox("Scope Auction Keywords by Vertical:", _ca_verts, index=0, key="sel_ca_vert")
                 with sc3:
-                    st.markdown("<div style='height:26px'></div>", unsafe_allow_html=True)
-                    chk_12_trans = st.checkbox(f"Check All {len(COMPETITORS_REGISTRY)} Rivals Transparency (+{len(COMPETITORS_REGISTRY)} cr)", value=True, key="chk_12_trans")
+                    chk_12_trans = st.checkbox(f"Check All {len(COMPETITORS_REGISTRY)} Rivals Google Transparency (+{len(COMPETITORS_REGISTRY)} cr)", value=True, key="chk_12_trans")
+                    chk_bing_auc = st.checkbox("Also Check Live Bing / Microsoft Ads (+1 cr/kw)", value=True, key="chk_bing_auc")
                 custom_ad_kws_raw = st.text_input(
                     "Optional: Override With Custom US Auction Keywords (comma-separated, max 10):",
                     placeholder="Leave blank to auto-check your top BOFU GSC keywords above...",
@@ -13021,16 +13650,17 @@ elif active_module == "comp_ads":
                         f'<div class="cnxt-callout" style="padding:9px 13px;"><strong>Queued for Live US Auction Check ({len(bofu_kws)}):</strong><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">{_kw_chips}</div></div>',
                         unsafe_allow_html=True,
                     )
-                est_c = (len(COMPETITORS_REGISTRY) if chk_12_trans else 0) + len(bofu_kws)
+                est_c = (len(COMPETITORS_REGISTRY) if chk_12_trans else 0) + (len(bofu_kws) * (2 if chk_bing_auc else 1))
 
                 b_ad1, b_ad2 = st.columns([2.2, 1.0])
                 with b_ad1:
                     if st.button(f"Run On-Demand US Ads Scan ({est_c} credits, cached 7d)", icon=":material/radar:", type="primary", disabled=(est_c == 0), key="btn_run_us_ads", width="stretch"):
-                        with st.spinner("Scanning Google Ads Transparency Center (US) & live US Google Ads..."):
+                        with st.spinner("Scanning Google Ads Transparency Center & live US Google + Bing Search Ads..."):
                             t_df, p_df, s_msg = run_on_demand_us_ads_transparency_scan(
                                 str(st.secrets["serpapi"]["api_key"]).strip(),
                                 tuple(bofu_kws),
                                 scan_all_12_transparency=chk_12_trans,
+                                include_bing_ads=chk_bing_auc,
                             )
                             st.session_state["us_trans_df"] = t_df
                             st.session_state["us_paid_df"] = p_df
@@ -13077,15 +13707,16 @@ elif active_module == "comp_ads":
                     )
                     st.download_button("Download Competitor Transparency Status CSV", _us_t_df.to_csv(index=False).encode("utf-8"), file_name="connext_competitor_us_ads_transparency.csv", mime="text/csv", key="dl_us_trans", icon=":material/download:")
                 if not _us_p_df.empty:
-                    st.markdown("##### :material/ads_click: Live US Google Paid Search Ads Detected on Trending Keywords")
+                    st.markdown("##### :material/ads_click: Live US Paid Search Ads Detected (Google & Bing)")
                     st.dataframe(_us_p_df, width="stretch", hide_index=True, key="tbl_us_paid", column_config={"Landing Page": st.column_config.LinkColumn("Ad Landing Page")})
                     _pdl1, _pdl2 = st.columns([1.2, 1.4])
                     _pdl1.download_button("Download Live US Paid Ads CSV", _us_p_df.to_csv(index=False).encode("utf-8"), file_name="connext_live_us_paid_ads.csv", mime="text/csv", key="dl_us_paid", icon=":material/download:")
                     if gemini_secret_key and _pdl2.button("Generate Gemini Paid Ad Counter-Strategy", icon=":material/auto_awesome:", type="primary", key="btn_gem_ad_counter"):
                         with st.spinner("Analyzing competitor US ad headlines & drafting Connext counter-angles..."):
-                            _ad_snap = _us_p_df.head(18)[["Trending Keyword", "Advertiser", "Ad Headline", "Ad Description"]].to_dict(orient="records")
+                            _snap_cols = [c for c in ["Search Engine", "Trending Keyword", "Advertiser", "Ad Headline", "Ad Description"] if c in _us_p_df.columns]
+                            _ad_snap = _us_p_df.head(18)[_snap_cols].to_dict(orient="records")
                             _ad_prompt = f"""You are Head of Paid Search for Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
-Analyze these LIVE US Google Search ads captured from competitors on Connext's trending BOFU keywords:
+Analyze these LIVE US Google & Bing Search ads captured from competitors on Connext's trending BOFU keywords:
 {json.dumps(_ad_snap, indent=2)}
 
 Return a sharp competitive counter-strategy:
@@ -13102,7 +13733,7 @@ Return a sharp competitive counter-strategy:
                         else:
                             st.error(_ac_mod)
             else:
-                st.info("Add `[serpapi] api_key` in Streamlit Secrets to run automated US Google Ads Transparency checks here.")
+                st.info("Add `[serpapi] api_key` in Streamlit Secrets to run automated US Google & Bing Ads checks here.")
 
 # ==============================================================================
 # TAB 6: ON-DEMAND COMPETITOR NEW BLOGS & B2B INDUSTRY TRENDS ($0)
