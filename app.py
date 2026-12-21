@@ -4253,15 +4253,43 @@ _ADS_STOPWORDS = {
 }
 
 
+_AD_PLACEHOLDER_RE = re.compile(
+    r"\((?:linkedin|meta|google|visual|restricted|set google|no separate)[^)]*\)",
+    re.I,
+)
+
+_RECRUITING_AD_RE = re.compile(
+    r"(?:\b(?:we['’]re\s+hiring|we\s+are\s+hiring|now\s+hiring|join\s+our\s+team|apply\s+now|apply\s+today|"
+    r"aplica\s+ya|aplica\s+hoy|buscas\s+un\s+trabajo|trabajo\s+estable|vacantes|oportunidad\s+laboral|"
+    r"estamos\s+contratando|únete\s+a\s+nuestro\s+equipo|unete\s+a\s+nuestro\s+equipo|"
+    r"job\s+opening|career\s+opportunity|open\s+positions?|submit\s+your\s+resume|send\s+your\s+cv|"
+    r"hiring\s+customer\s+service|customer\s+service\s+representatives?\s+at|looking\s+for\s+(?:a|an)\s+(?:senior|experienced|bilingual))\b)",
+    re.I,
+)
+
+
+def _classify_ad_intent(headline: str, description: str, cta: str, dest_url: str) -> str:
+    """Separates B2B client-acquisition ads from rival HR/recruiting job ads (English & Spanish)."""
+    blob = f"{headline} {description} {cta} {dest_url}"
+    if _RECRUITING_AD_RE.search(blob) or re.search(r"/(careers?|jobs?|apply|vacantes|work-with-us)", str(dest_url or ""), re.I):
+        return "Recruiting / Hiring"
+    return "B2B Acquisition"
+
+
 def _extract_ad_copy_themes(headline: str, description: str, landing_url: str, domain: str) -> str:
-    """Deterministically extracts real topical keywords/themes present in the ad headline, description & URL slug."""
+    """Deterministically extracts real topical keywords/themes from real ad copy (strips placeholder labels first)."""
+    clean_h = _AD_PLACEHOLDER_RE.sub(" ", str(headline or ""))
+    clean_d = _AD_PLACEHOLDER_RE.sub(" ", str(description or ""))
+    if clean_d.strip() in ("—", "-"):
+        clean_d = ""
     slug = urlparse(str(landing_url or "")).path.replace("/", " ").replace("-", " ").replace("_", " ")
-    raw_blob = f"{headline} {description} {slug}".lower()
+    raw_blob = f"{clean_h} {clean_d} {slug}".lower()
     dom_root = str(domain or "").split(".")[0].lower()
+    extra_skip = _ADS_STOPWORDS | {"see", "link", "preview", "copy", "creative", "single", "image", "video", "linkedin", "meta", "google", "instagram", "facebook", "profile"}
     phrases: list[str] = []
     seen_p: set[str] = set()
     for chunk in re.split(r"[|•·–—,:;.!?()\[\]]+", raw_blob):
-        toks = [t for t in re.findall(r"[a-z0-9]+", chunk) if (len(t) > 2 or t in {"ai", "it", "hr", "qa", "va"}) and t not in _ADS_STOPWORDS and t != dom_root]
+        toks = [t for t in re.findall(r"[a-z0-9]+", chunk) if (len(t) > 2 or t in {"ai", "it", "hr", "qa", "va"}) and t not in extra_skip and t != dom_root]
         for n in (3, 2):
             for i in range(len(toks) - n + 1):
                 ph = " ".join(toks[i:i + n])
@@ -4275,7 +4303,7 @@ def _extract_ad_copy_themes(headline: str, description: str, landing_url: str, d
         if len(phrases) >= 5:
             break
     if not phrases:
-        singles = [t for t in re.findall(r"[a-z]{3,}", raw_blob) if t not in _ADS_STOPWORDS and t != dom_root]
+        singles = [t for t in re.findall(r"[a-z]{3,}", raw_blob) if t not in extra_skip and t != dom_root]
         phrases = list(dict.fromkeys(singles))[:5]
     return ", ".join(phrases[:5]) if phrases else "—"
 
@@ -4312,38 +4340,44 @@ def _parse_competitor_id_overrides(raw_text: str, id_kind: str = "google") -> di
 
 
 def _parse_ad_details_payload(detail_json: dict) -> dict:
-    """Extracts headline, long_headline, description/snippet, CTA, destination URL & preview image from SerpApi Ad Details JSON."""
+    """Extracts headline, description/snippet, CTA, destination URL, preview image & video/YouTube link from SerpApi Ad Details JSON."""
     creatives = detail_json.get("ad_creatives") or []
     if not creatives and isinstance(detail_json.get("ad_creative"), dict):
         creatives = [detail_json["ad_creative"]]
 
-    headlines, descriptions, ctas, links, images = [], [], [], [], []
+    headlines, descriptions, ctas, links, images, videos = [], [], [], [], [], []
 
     def _add_uniq(lst: list[str], val):
         s = str(val or "").strip()
         if s and s.lower() not in {"none", "null"} and s not in lst:
             lst.append(s)
 
+    def _scan_dict(d: dict):
+        _add_uniq(headlines, d.get("headline"))
+        _add_uniq(headlines, d.get("long_headline"))
+        _add_uniq(headlines, d.get("title"))
+        _add_uniq(descriptions, d.get("snippet"))
+        _add_uniq(descriptions, d.get("description"))
+        _add_uniq(descriptions, d.get("body"))
+        _add_uniq(ctas, d.get("call_to_action"))
+        _add_uniq(links, d.get("link"))
+        _add_uniq(links, d.get("destination_url"))
+        _add_uniq(images, d.get("image"))
+        _add_uniq(images, d.get("thumbnail"))
+        _add_uniq(videos, d.get("video"))
+        _add_uniq(videos, d.get("video_url"))
+        _add_uniq(videos, d.get("youtube_link"))
+        for lk_cand in (d.get("link"), d.get("destination_url")):
+            if lk_cand and re.search(r"(?:youtube\.com/watch|youtu\.be/)", str(lk_cand), re.I):
+                _add_uniq(videos, lk_cand)
+
     for c in creatives:
         if not isinstance(c, dict):
             continue
-        _add_uniq(headlines, c.get("headline"))
-        _add_uniq(headlines, c.get("long_headline"))
-        _add_uniq(headlines, c.get("title"))
-        _add_uniq(descriptions, c.get("snippet"))
-        _add_uniq(descriptions, c.get("description"))
-        _add_uniq(descriptions, c.get("body"))
-        _add_uniq(ctas, c.get("call_to_action"))
-        _add_uniq(links, c.get("link"))
-        _add_uniq(links, c.get("destination_url"))
-        _add_uniq(images, c.get("image"))
+        _scan_dict(c)
         for v in (c.get("variations") or []):
             if isinstance(v, dict):
-                _add_uniq(headlines, v.get("headline"))
-                _add_uniq(descriptions, v.get("snippet") or v.get("description"))
-                _add_uniq(ctas, v.get("call_to_action"))
-                _add_uniq(links, v.get("link"))
-                _add_uniq(images, v.get("image"))
+                _scan_dict(v)
 
     return {
         "headline": " | ".join(headlines[:3]) if headlines else "",
@@ -4351,6 +4385,7 @@ def _parse_ad_details_payload(detail_json: dict) -> dict:
         "cta": ", ".join(ctas[:2]) if ctas else "",
         "link": links[0] if links else "",
         "image": images[0] if images else "",
+        "video": videos[0] if videos else "",
     }
 
 
@@ -4367,7 +4402,6 @@ def _brand_matches_advertiser(advertiser_name: str, landing_url: str, cname: str
         return True
     if not adv_low:
         return False
-    # Check exact token match against canonical name, social hint, or domain root
     brand_variants = {
         cname.lower().strip(),
         COMPETITOR_SOCIAL_BRAND_HINTS.get(cname, cname).lower().strip(),
@@ -4380,14 +4414,13 @@ def _brand_matches_advertiser(advertiser_name: str, landing_url: str, cname: str
 
 
 def _parse_meta_ad_item(ad: dict, cname: str, domain: str) -> dict:
-    """Defensive parser for SerpApi Meta Ad Library JSON (`ads` array — supports both top-level and `snapshot` fields)."""
+    """Defensive parser for SerpApi Meta Ad Library JSON — extracts images, HD/SD videos, carousels, copy, CTA & links."""
     snap = ad.get("snapshot") if isinstance(ad.get("snapshot"), dict) else {}
     ad_id = str(ad.get("ad_archive_id") or ad.get("id") or "").strip()
     page_id = str(ad.get("page_id") or snap.get("page_id") or "").strip()
     page_name = str(ad.get("page_name") or snap.get("page_name") or ad.get("advertiser") or "—").strip()
     det_link = str(ad.get("details_link") or (f"https://www.facebook.com/ads/library/?id={ad_id}" if ad_id else f"https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&q={urllib.parse.quote(domain)}")).strip()
 
-    # Body text may be string or {"text": "..."}
     raw_body = snap.get("body") if snap.get("body") is not None else ad.get("body")
     body_txt = str(raw_body.get("text") or "").strip() if isinstance(raw_body, dict) else str(raw_body or "").strip()
     if not body_txt:
@@ -4398,8 +4431,27 @@ def _parse_meta_ad_item(ad: dict, cname: str, domain: str) -> dict:
     link_url = str(snap.get("link_url") or ad.get("link_url") or ad.get("link") or "").strip()
     link_desc = str(snap.get("link_description") or ad.get("link_description") or "").strip()
 
-    # Carousel cards fallback if headline/body empty
     cards = snap.get("cards") or ad.get("cards") or []
+    videos = snap.get("videos") or ad.get("videos") or []
+    images = snap.get("images") or ad.get("images") or []
+
+    preview_img = ""
+    video_url = str(ad.get("video_hd_url") or ad.get("video_sd_url") or ad.get("video_url") or "").strip()
+
+    if isinstance(videos, list) and videos:
+        v0 = videos[0]
+        if isinstance(v0, dict):
+            video_url = video_url or str(v0.get("video_hd_url") or v0.get("video_sd_url") or v0.get("url") or "").strip()
+            preview_img = str(v0.get("video_preview_image_url") or v0.get("thumbnail") or "").strip()
+        elif isinstance(v0, str) and v0.startswith("http"):
+            video_url = video_url or v0.strip()
+
+    if not preview_img and isinstance(images, list) and images:
+        im0 = images[0]
+        preview_img = str(im0.get("resized_image_url") or im0.get("original_image_url") or im0.get("url") or "").strip() if isinstance(im0, dict) else str(im0 or "").strip()
+    if not preview_img:
+        preview_img = str(snap.get("resized_image_url") or snap.get("original_image_url") or ad.get("image") or ad.get("thumbnail") or "").strip()
+
     if isinstance(cards, list) and cards:
         if not headline:
             card_titles = [str(cd.get("title") or "").strip() for cd in cards[:3] if isinstance(cd, dict) and cd.get("title")]
@@ -4411,38 +4463,39 @@ def _parse_meta_ad_item(ad: dict, cname: str, domain: str) -> dict:
             link_url = str(cards[0].get("link_url") or "").strip()
         if not cta and isinstance(cards[0], dict):
             cta = str(cards[0].get("cta_text") or "").strip()
+        if not preview_img:
+            for cd in cards:
+                if isinstance(cd, dict):
+                    cand_im = str(cd.get("resized_image_url") or cd.get("original_image_url") or cd.get("video_preview_image_url") or "").strip()
+                    if cand_im:
+                        preview_img = cand_im
+                        break
+        if not video_url:
+            for cd in cards:
+                if isinstance(cd, dict):
+                    cand_v = str(cd.get("video_hd_url") or cd.get("video_sd_url") or "").strip()
+                    if cand_v:
+                        video_url = cand_v
+                        break
 
     if link_desc and link_desc not in body_txt:
         body_txt = f"{body_txt} — {link_desc}".strip(" —")
 
-    # Media / Format detection
     raw_fmt = str(snap.get("display_format") or ad.get("display_format") or ad.get("format") or "").strip()
-    videos = snap.get("videos") or ad.get("videos") or []
-    images = snap.get("images") or ad.get("images") or []
     if not raw_fmt:
         if isinstance(cards, list) and len(cards) > 1:
             raw_fmt = "Carousel"
-        elif isinstance(videos, list) and videos:
+        elif video_url or (isinstance(videos, list) and videos):
             raw_fmt = "Video"
-        elif isinstance(images, list) and images:
+        elif preview_img or (isinstance(images, list) and images):
             raw_fmt = "Image"
         else:
             raw_fmt = "Meta Ad"
     else:
         raw_fmt = raw_fmt.replace("_", " ").title()
 
-    preview_img = ""
-    if isinstance(images, list) and images:
-        im0 = images[0]
-        preview_img = str(im0.get("resized_image_url") or im0.get("original_image_url") or im0.get("url") or "") if isinstance(im0, dict) else str(im0 or "")
-    elif isinstance(videos, list) and videos and isinstance(videos[0], dict):
-        preview_img = str(videos[0].get("video_preview_image_url") or "")
-
     pubs = ad.get("publisher_platform") or ad.get("publisher_platforms") or []
-    if isinstance(pubs, list) and pubs:
-        plat_lbl = ", ".join(str(p).replace("_", " ").title() for p in pubs[:4])
-    else:
-        plat_lbl = "Facebook / Instagram"
+    plat_lbl = ", ".join(str(p).replace("_", " ").title() for p in pubs[:4]) if (isinstance(pubs, list) and pubs) else "Facebook / Instagram"
 
     first_dt = _format_serpapi_date(ad.get("start_date") or ad.get("ad_delivery_start_time"))
     last_dt = _format_serpapi_date(ad.get("end_date") or ad.get("ad_delivery_stop_time"))
@@ -4458,6 +4511,9 @@ def _parse_meta_ad_item(ad: dict, cname: str, domain: str) -> dict:
         except Exception:
             pass
 
+    if "Video" in raw_fmt and not video_url:
+        video_url = det_link
+
     return {
         "Channel": "Meta Ads",
         "Competitor": cname,
@@ -4468,22 +4524,23 @@ def _parse_meta_ad_item(ad: dict, cname: str, domain: str) -> dict:
         "Creative ID": ad_id or "—",
         "Format": raw_fmt,
         "Platform": plat_lbl,
-        "Headline": headline or "(Meta Creative — see Ad Copy / Preview)",
-        "Description / Ad Copy": body_txt or "—",
+        "Headline": headline,
+        "Description / Ad Copy": body_txt,
         "Call to Action": cta or "—",
         "Keywords / Copy Themes": "",
         "Destination URL": link_url or f"https://{domain}",
         "Preview / Image URL": preview_img,
+        "Video URL": video_url,
         "Ad Library Link": det_link,
         "First Shown": first_dt,
         "Last Shown": last_dt,
         "Days Active": days_active,
-        "_has_details": bool(headline or body_txt),
+        "_has_details": bool(headline or body_txt or preview_img),
     }
 
 
 def _parse_linkedin_ad_item(ad: dict, cname: str, domain: str) -> dict:
-    """Defensive parser for SerpApi LinkedIn Ad Library JSON (`ads` array across all 12 LinkedIn ad formats)."""
+    """Defensive parser for SerpApi LinkedIn Ad Library JSON — captures images, document pages, carousels, videos & copy."""
     adv_obj = ad.get("advertiser") if isinstance(ad.get("advertiser"), dict) else {}
     adv_name = str(adv_obj.get("name") or (ad.get("advertiser") if isinstance(ad.get("advertiser"), str) else "") or "—").strip()
     ad_id = str(ad.get("ad_id") or "").strip()
@@ -4495,17 +4552,31 @@ def _parse_linkedin_ad_item(ad: dict, cname: str, domain: str) -> dict:
     cta = str(ad.get("call_to_action") or ad.get("cta") or "").strip()
     link_url = str(ad.get("link") or ad.get("destination_url") or "").strip()
     preview_img = str(ad.get("image") or ad.get("thumbnail") or "").strip()
+    video_url = str(ad.get("video") or ad.get("video_url") or "").strip()
 
+    # Document ads expose `images` array (up to 3 preview pages)
+    doc_imgs = ad.get("images") or []
+    if not preview_img and isinstance(doc_imgs, list) and doc_imgs:
+        im0 = doc_imgs[0]
+        preview_img = str(im0.get("url") or im0.get("image") or "").strip() if isinstance(im0, dict) else str(im0 or "").strip()
+
+    # Carousel & multi-image ads expose `carousel_cards`
     cards = ad.get("carousel_cards") or []
     if isinstance(cards, list) and cards:
         c_titles = [str(cd.get("title") or "").strip() for cd in cards[:4] if isinstance(cd, dict) and cd.get("title")]
         if c_titles and not headline:
             headline = " | ".join(dict.fromkeys(c_titles[:3]))
-        if not preview_img and isinstance(cards[0], dict):
-            preview_img = str(cards[0].get("image") or "")
+        if not preview_img:
+            for cd in cards:
+                if isinstance(cd, dict) and cd.get("image"):
+                    preview_img = str(cd["image"]).strip()
+                    break
+
+    if "Video" in raw_fmt and not video_url:
+        video_url = det_link
 
     if ad.get("restricted") and not headline and not desc:
-        headline = "(Restricted Creative — open LinkedIn Detail Link)"
+        desc = "Restricted creative in LinkedIn Ad Library — open Ad Library link."
 
     return {
         "Channel": "LinkedIn Ads",
@@ -4517,17 +4588,18 @@ def _parse_linkedin_ad_item(ad: dict, cname: str, domain: str) -> dict:
         "Creative ID": ad_id or "—",
         "Format": raw_fmt,
         "Platform": "LinkedIn",
-        "Headline": headline or f"(LinkedIn {raw_fmt} — see Ad Copy / Link)",
-        "Description / Ad Copy": desc or "—",
+        "Headline": headline,
+        "Description / Ad Copy": desc,
         "Call to Action": cta or "—",
         "Keywords / Copy Themes": "",
         "Destination URL": link_url or f"https://{domain}",
         "Preview / Image URL": preview_img,
+        "Video URL": video_url,
         "Ad Library Link": det_link,
         "First Shown": _format_serpapi_date(ad.get("start_date") or ad.get("date")),
         "Last Shown": _format_serpapi_date(ad.get("end_date")),
         "Days Active": 0,
-        "_has_details": bool(headline or desc),
+        "_has_details": bool(headline or desc or preview_img),
     }
 
 
@@ -4549,9 +4621,9 @@ def fetch_competitor_multichannel_ads_catalog(
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
     """
     Unified On-Demand Multi-Channel Competitor Ads Downloader (cached 7 days):
-      • Google Ads: Transparency Center + optional Ad Details API (Headlines, Descriptions, CTAs, Final URLs)
-      • Meta Ads: Meta Ad Library API (Facebook, Instagram, Messenger, Threads) via page_id or brand search
-      • LinkedIn Ads: LinkedIn Ad Library API (Single Image, Video, Carousel, Document, Text, Spotlight, Event)
+      • Google Ads: Transparency Center + optional Ad Details API (Headlines, Descriptions, CTAs, Final URLs, Images & Videos)
+      • Meta Ads: Meta Ad Library API (Facebook, Instagram, Messenger, Threads) — Images, HD/SD Videos, Copy & CTAs
+      • LinkedIn Ads: LinkedIn Ad Library API — Images, Carousels, Documents, Videos, Copy & Links
       • Live Search Auctions: Google Search (`google`) + Bing / Microsoft Ads (`bing`) on BOFU keywords
     Returns: (summary_df, creatives_df, live_auction_df, status_msg)
     """
@@ -4570,7 +4642,6 @@ def fetch_competitor_multichannel_ads_catalog(
     start_d_iso = (end_d - timedelta(days=int(days_back))).strftime("%Y-%m-%d") if int(days_back) > 0 else ""
     end_d_iso = end_d.strftime("%Y-%m-%d") if int(days_back) > 0 else ""
 
-    # Initialize per-competitor cross-channel scorecard accumulator
     scorecard: dict[str, dict] = {}
     for cname, domain in competitors_tuple:
         scorecard[cname] = {
@@ -4661,6 +4732,10 @@ def fetch_competitor_multichannel_ads_catalog(
                 elif not det_link:
                     det_link = f"https://adstransparency.google.com/?domain={domain}"
 
+                g_vid = str(c.get("video") or c.get("video_url") or c.get("youtube_link") or "").strip()
+                if fmt == "Video" and not g_vid:
+                    g_vid = det_link
+
                 rec = {
                     "Channel": "Google Ads",
                     "Competitor": cname,
@@ -4676,12 +4751,13 @@ def fetch_competitor_multichannel_ads_catalog(
                     "Call to Action": "",
                     "Keywords / Copy Themes": "",
                     "Destination URL": f"https://{c.get('target_domain')}" if c.get("target_domain") else f"https://{domain}",
-                    "Preview / Image URL": str(c.get("image") or "").strip(),
+                    "Preview / Image URL": str(c.get("image") or c.get("thumbnail") or "").strip(),
+                    "Video URL": g_vid,
                     "Ad Library Link": det_link,
                     "First Shown": first_dt,
                     "Last Shown": last_dt,
                     "Days Active": int(c.get("total_days_shown") or 0),
-                    "_has_details": False,
+                    "_has_details": bool(c.get("image")),
                 }
                 if cr_id:
                     google_rec_map[(cname, cr_id)] = rec
@@ -4721,6 +4797,8 @@ def fetch_competitor_multichannel_ads_catalog(
                                 t_rec["Destination URL"] = parsed_d["link"]
                             if parsed_d["image"] and not t_rec["Preview / Image URL"]:
                                 t_rec["Preview / Image URL"] = parsed_d["image"]
+                            if parsed_d.get("video"):
+                                t_rec["Video URL"] = parsed_d["video"]
                             t_rec["_has_details"] = True
                     except Exception as exc:
                         errors.append(str(exc))
@@ -4759,14 +4837,10 @@ def fetch_competitor_multichannel_ads_catalog(
                     cname, domain, used_pid, mdata = fut.result()
                     raw_ads = mdata.get("ads") or []
                     parsed_all = [_parse_meta_ad_item(a, cname, domain) for a in raw_ads if isinstance(a, dict)]
-                    # When searching by keyword `q`, keep only brand/domain-matched pages to prevent noisy unrelated ads
-                    if used_pid:
-                        kept = parsed_all
-                    else:
-                        kept = [
-                            r for r in parsed_all
-                            if _brand_matches_advertiser(r["Verified Advertiser"], r["Destination URL"], cname, domain)
-                        ]
+                    kept = parsed_all if used_pid else [
+                        r for r in parsed_all
+                        if _brand_matches_advertiser(r["Verified Advertiser"], r["Destination URL"], cname, domain)
+                    ]
                     sc = scorecard[cname]
                     tot_meta = int((mdata.get("search_information") or {}).get("total_results") or len(kept)) if used_pid else len(kept)
                     sc["Meta Ads"] = tot_meta
@@ -4932,24 +5006,31 @@ def fetch_competitor_multichannel_ads_catalog(
                 except Exception as exc:
                     errors.append(str(exc))
 
-    # Populate transparent Keywords / Copy Themes across all creative rows
+    # Extract clean themes & intent BEFORE adding display fallback text (zero placeholder pollution!)
     for rec in creative_rows:
         live_kws = sorted(live_kws_by_domain.get(rec["Domain"].lower(), set()))
         themes = _extract_ad_copy_themes(rec["Headline"], rec["Description / Ad Copy"], rec["Destination URL"], rec["Domain"])
         parts = []
         if live_kws:
-            parts.append(f"Live Auction KWs: {', '.join(live_kws[:4])}")
+            parts.append(f"Live Auction: {', '.join(live_kws[:4])}")
         if themes != "—":
-            parts.append(f"Copy Themes: {themes}")
-        rec["Keywords / Copy Themes"] = " • ".join(parts) if parts else "Open preview (Visual creative)"
+            parts.append(themes)
+        rec["Keywords / Copy Themes"] = " • ".join(parts) if parts else "—"
+        rec["Ad Intent"] = _classify_ad_intent(rec["Headline"], rec["Description / Ad Copy"], rec["Call to Action"], rec["Destination URL"])
         if not rec["Headline"]:
-            rec["Headline"] = "(Visual Creative — see Preview / Ad Library Link)" if rec["Format"] in ("Image", "Video") else "(Set Google Ad Details depth > 0 to fetch text copy)"
+            if rec["Description / Ad Copy"]:
+                # Use crisp first sentence / 65-char hook from ad copy instead of generic placeholder text
+                first_line = re.split(r"[\n.!?]+", rec["Description / Ad Copy"])[0].strip()
+                rec["Headline"] = trunc_text(first_line, 68) if len(first_line) >= 8 else "—"
+            elif rec["Preview / Image URL"]:
+                rec["Headline"] = f"{rec['Format']} Creative"
+            else:
+                rec["Headline"] = "—"
         if not rec["Description / Ad Copy"]:
             rec["Description / Ad Copy"] = "—"
         if not rec["Call to Action"]:
             rec["Call to Action"] = "—"
 
-    # Finalize unified Multi-Channel Scorecard
     summary_rows = []
     for cname, _ in competitors_tuple:
         sc = scorecard[cname]
@@ -5040,97 +5121,539 @@ def fetch_competitor_google_ads_catalog(
     )
 
 
-def _pdf_safe_latin1(text: str) -> str:
-    """Normalizes Unicode punctuation into clean Latin-1/ASCII for pure-Python PDF fallback."""
+def _pdf_safe_winansi(text: str) -> str:
+    """Normalizes Unicode typography & strips unrenderable emojis while preserving Spanish/Latin accents under WinAnsiEncoding."""
     repl = {
         "\u2014": "-", "\u2013": "-", "\u2018": "'", "\u2019": "'",
         "\u201c": '"', "\u201d": '"', "\u2022": "*", "\u2192": "->",
-        "\u2026": "...", "\u00a0": " ", "\u2264": "<=", "\u2265": ">=",
+        "\u2197": "", "\u2026": "...", "\u00a0": " ", "\u2264": "<=", "\u2265": ">=",
     }
-    s = str(text or "")
+    s = str(text if (text is not None and pd.notna(text)) else "")
     for k, v in repl.items():
         s = s.replace(k, v)
-    return s.encode("latin-1", "replace").decode("latin-1")
+    # Strip emojis & non-BMP symbols cleanly (avoid ugly '?' placeholders)
+    s = re.sub(r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s.encode("cp1252", "ignore").decode("cp1252")
+
+
+def _pdf_safe_latin1(text: str) -> str:
+    """Backward-compatible alias for _pdf_safe_winansi."""
+    return _pdf_safe_winansi(text)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _fetch_pdf_thumbnails_batch(urls_tuple: tuple[str, ...], max_images: int = 60) -> dict[str, tuple[bytes, int, int]]:
+    """
+    Concurrently fetches ad creative preview images (Google/Meta/LinkedIn) and converts them into
+    crisp RGB baseline JPEG thumbnails via Pillow for direct embedding in PDF reports.
+    """
+    try:
+        from PIL import Image as PILImage
+    except Exception:
+        return {}
+
+    unique_urls = [u for u in dict.fromkeys(str(x or "").strip() for x in urls_tuple) if u.startswith("http")][: int(max_images)]
+    if not unique_urls:
+        return {}
+
+    img_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "image/jpeg,image/png,image/webp,image/*,*/*;q=0.8",
+    }
+
+    def _get_one(u: str):
+        try:
+            req = urllib.request.Request(u, headers=img_headers)
+            with urllib.request.urlopen(req, timeout=4.5) as resp:
+                raw_b = resp.read(2_500_000)
+            if not raw_b:
+                return u, None
+            im = PILImage.open(io.BytesIO(raw_b))
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                bg = PILImage.new("RGB", im.size, (255, 255, 255))
+                im_rgba = im.convert("RGBA")
+                bg.paste(im_rgba, mask=im_rgba.split()[-1])
+                im = bg
+            else:
+                im = im.convert("RGB")
+            im.thumbnail((220, 140), PILImage.LANCZOS)
+            out_buf = io.BytesIO()
+            im.save(out_buf, format="JPEG", quality=82, optimize=True)
+            return u, (out_buf.getvalue(), im.width, im.height)
+        except Exception:
+            return u, None
+
+    out: dict[str, tuple[bytes, int, int]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        for u_res, val_res in ex.map(_get_one, unique_urls):
+            if val_res is not None:
+                out[u_res] = val_res
+    return out
 
 
 def _build_pure_python_pdf_fallback(title: str, subtitle: str, sections: list[tuple[str, list[str]]]) -> bytes:
-    """Zero-dependency valid PDF 1.4 generator (Helvetica/Helvetica-Bold) used automatically if reportlab is not installed."""
+    """Legacy simple fallback kept for backward compatibility; visual reports use _build_rich_visual_pdf_builtin."""
+    return _build_rich_visual_pdf_builtin(
+        title=title,
+        subtitle=subtitle,
+        summary_df=pd.DataFrame(),
+        creatives_df=pd.DataFrame(),
+        live_ads_df=pd.DataFrame(),
+        thumbs_map={},
+        gemini_counter_md="\n".join(ln for _, lns in sections for ln in lns),
+    )
+
+
+def _build_rich_visual_pdf_builtin(
+    title: str,
+    subtitle: str,
+    summary_df: pd.DataFrame,
+    creatives_df: pd.DataFrame,
+    live_ads_df: pd.DataFrame,
+    thumbs_map: dict[str, tuple[bytes, int, int]],
+    gemini_counter_md: str = "",
+) -> bytes:
+    """
+    Zero-dependency Executive Multi-Column Visual PDF 1.4 Engine (works identically even without ReportLab!):
+      • True bordered multi-column tables with colored headers & alternating zebra striping
+      • Real embedded JPEG ad creative thumbnails (/XObject /Image /DCTDecode) inside the Visual column
+      • Real clickable PDF URI hyperlink annotations (/Annots /Subtype /Link) for Landing, Video, Image & Library URLs
+      • WinAnsiEncoding on Helvetica fonts so Spanish/European accents (¿, í, ü, ñ, á, é, ó, ú) render cleanly.
+    """
     import textwrap
 
-    pages_ops: list[list[str]] = []
-    page_w, page_h = 792, 612  # US Letter Landscape
-    margin_x, top_y, bottom_y = 40, 560, 44
+    page_w, page_h = 792.0, 612.0  # US Letter Landscape (11" x 8.5")
+    ml, mr = 32.0, 32.0
+    content_w = page_w - ml - mr  # 728 pt
+    bottom_y = 38.0
 
-    def _esc_pdf(s: str) -> str:
-        return _pdf_safe_latin1(s).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    def _pdf_str(s: str) -> bytes:
+        cleaned = _pdf_safe_winansi(s).replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        return cleaned.encode("cp1252", "ignore")
 
-    def _new_page(is_first: bool = False) -> tuple[list[str], int]:
-        ops = []
-        ops.append("0.043 0.071 0.129 rg")
-        ops.append(f"0 {page_h - 46} {page_w} 46 re f")
-        ops.append("0.898 0.545 0.145 rg")
-        ops.append(f"0 {page_h - 49} {page_w} 3 re f")
-        ops.append("1 1 1 rg")
-        ops.append(f"BT /F2 13 Tf {margin_x} {page_h - 26} Td ({_esc_pdf(title)}) Tj ET")
-        ops.append("0.79 0.84 0.90 rg")
-        ops.append(f"BT /F1 8.5 Tf {margin_x} {page_h - 39} Td ({_esc_pdf(subtitle)}) Tj ET")
-        ops.append("0.06 0.09 0.16 rg")
-        return ops, (page_h - 68)
+    def _rgb_f(hex_c: str) -> str:
+        h = hex_c.lstrip("#")
+        return f"{int(h[0:2], 16)/255:.3f} {int(h[2:4], 16)/255:.3f} {int(h[4:6], 16)/255:.3f} rg"
 
-    cur_ops, y = _new_page(is_first=True)
-    for sec_title, body_lines in sections:
-        if y < bottom_y + 42:
-            pages_ops.append(cur_ops)
-            cur_ops, y = _new_page()
-        cur_ops.append("0.0 0.353 0.675 rg")
-        cur_ops.append(f"BT /F2 11 Tf {margin_x} {y} Td ({_esc_pdf(sec_title)}) Tj ET")
-        y -= 5
-        cur_ops.append("0.88 0.91 0.94 RG 0.8 w")
-        cur_ops.append(f"{margin_x} {y} m {page_w - margin_x} {y} l S")
-        y -= 13
-        cur_ops.append("0.12 0.16 0.23 rg")
-        for raw_ln in body_lines:
-            wrapped = textwrap.wrap(str(raw_ln or ""), width=124) or [""]
-            for wln in wrapped:
-                if y < bottom_y + 14:
-                    pages_ops.append(cur_ops)
-                    cur_ops, y = _new_page()
-                    cur_ops.append("0.12 0.16 0.23 rg")
-                is_bold = wln.startswith("[") or wln.startswith("COMPETITOR:")
-                font_id = "/F2" if is_bold else "/F1"
-                cur_ops.append(f"BT {font_id} 8.5 Tf {margin_x} {y} Td ({_esc_pdf(wln)}) Tj ET")
-                y -= 11.5
-        y -= 8
+    def _rgb_s(hex_c: str) -> str:
+        h = hex_c.lstrip("#")
+        return f"{int(h[0:2], 16)/255:.3f} {int(h[2:4], 16)/255:.3f} {int(h[4:6], 16)/255:.3f} RG"
 
-    pages_ops.append(cur_ops)
+    def _wrap_cell(txt: str, col_w_pt: float, font_sz: float = 7.4, max_lines: int = 12) -> list[str]:
+        s = _pdf_safe_winansi(txt)
+        if not s:
+            return ["—"]
+        chars_per_line = max(10, int((col_w_pt - 8.0) / (font_sz * 0.52)))
+        wrapped = textwrap.wrap(s, width=chars_per_line, break_long_words=True, break_on_hyphens=True) or [s]
+        if len(wrapped) > max_lines:
+            wrapped = wrapped[:max_lines]
+            wrapped[-1] = wrapped[-1][: max(4, chars_per_line - 3)].rstrip() + "..."
+        return wrapped
 
-    tot_p = len(pages_ops)
-    for p_idx, ops in enumerate(pages_ops, 1):
-        ops.append("0.39 0.45 0.54 rg")
-        ops.append(f"BT /F1 7.5 Tf {margin_x} 20 Td (Connext Global Solutions | Multi-Channel Competitive Ads Intelligence Report) Tj ET")
-        ops.append(f"BT /F1 7.5 Tf {page_w - 95} 20 Td (Page {p_idx} of {tot_p}) Tj ET")
+    # Deduplicate embedded images into shared PDF XObject registry
+    img_registry: dict[str, tuple[str, bytes, int, int]] = {}
+    for idx_i, (u_k, (jb, pw, ph)) in enumerate(thumbs_map.items(), 1):
+        img_registry[u_k] = (f"Im{idx_i}", jb, pw, ph)
 
-    objs: list[bytes] = []
-    objs.append(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
-    objs.append(b"")
-    objs.append(b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
-    objs.append(b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj\n")
+    pages: list[dict] = []  # each: {"ops": list[bytes], "annots": list[tuple[rect, uri]], "imgs": set[str]}
+
+    def _new_page() -> tuple[dict, float]:
+        pg = {"ops": [], "annots": [], "imgs": set()}
+        ops = pg["ops"]
+        # Top Connext Navy Header Bar + Gold Accent
+        ops.append(f"{_rgb_f('#0B1221')} 0 {page_h - 46:.1f} {page_w:.1f} 46 re f".encode("ascii"))
+        ops.append(f"{_rgb_f('#E58B25')} 0 {page_h - 49:.1f} {page_w:.1f} 3 re f".encode("ascii"))
+        ops.append(b"1 1 1 rg BT /F2 12.5 Tf " + f"{ml:.1f} {page_h - 24:.1f} Td (".encode("ascii") + _pdf_str(title) + b") Tj ET")
+        ops.append(f"{_rgb_f('#CBD5E1')} BT /F1 8.0 Tf {ml:.1f} {page_h - 38:.1f} Td (".encode("ascii") + _pdf_str(subtitle) + b") Tj ET")
+        pages.append(pg)
+        return pg, (page_h - 64.0)
+
+    def _draw_text(pg: dict, x: float, y: float, text: str, font: str = "/F1", size: float = 7.5, color: str = "#0F172A"):
+        pg["ops"].append(f"{_rgb_f(color)} BT {font} {size:.1f} Tf {x:.1f} {y:.1f} Td (".encode("ascii") + _pdf_str(text) + b") Tj ET")
+
+    def _draw_rect(pg: dict, x: float, y_bottom: float, w: float, h: float, fill: str | None = None, stroke: str | None = None, lw: float = 0.5):
+        parts = []
+        if fill:
+            parts.append(_rgb_f(fill))
+        if stroke:
+            parts.append(f"{_rgb_s(stroke)} {lw:.2f} w")
+        op = "B" if (fill and stroke) else ("f" if fill else "S")
+        parts.append(f"{x:.1f} {y_bottom:.1f} {w:.1f} {h:.1f} re {op}")
+        pg["ops"].append(" ".join(parts).encode("ascii"))
+
+    def _draw_link_line(pg: dict, x: float, y_baseline: float, label: str, uri: str, color: str = "#005AAC", size: float = 7.2, max_w: float = 100.0):
+        clean_lbl = _pdf_safe_winansi(label)
+        _draw_text(pg, x, y_baseline, clean_lbl, font="/F2", size=size, color=color)
+        est_w = min(max_w, max(28.0, len(clean_lbl) * size * 0.54))
+        pg["ops"].append(f"{_rgb_s(color)} 0.45 w {x:.1f} {y_baseline - 1.4:.1f} m {x + est_w:.1f} {y_baseline - 1.4:.1f} l S".encode("ascii"))
+        if uri and str(uri).startswith("http"):
+            pg["annots"].append(((x, y_baseline - 2.0, x + est_w, y_baseline + size + 1.5), str(uri).strip()))
+
+    def _draw_section_hdr(pg: dict, y: float, text: str) -> tuple[dict, float]:
+        if y < bottom_y + 62.0:
+            pg, y = _new_page()
+        _draw_text(pg, ml, y, text, font="/F2", size=10.5, color="#005AAC")
+        y -= 4.5
+        pg["ops"].append(f"{_rgb_s('#CBD5E1')} 0.8 w {ml:.1f} {y:.1f} m {ml + content_w:.1f} {y:.1f} l S".encode("ascii"))
+        return pg, (y - 10.0)
+
+    def _draw_table_header(pg: dict, y_top: float, col_widths: list[float], headers: list[str], bg: str = "#005AAC") -> float:
+        hdr_h = 18.0
+        _draw_rect(pg, ml, y_top - hdr_h, sum(col_widths), hdr_h, fill=bg, stroke=bg, lw=0.4)
+        cx = ml
+        for cw, htxt in zip(col_widths, headers):
+            _draw_text(pg, cx + 4.0, y_top - 12.0, htxt, font="/F2", size=7.6, color="#FFFFFF")
+            cx += cw
+        return y_top - hdr_h
+
+    pg, y = _new_page()
+
+    # Executive 4-Card KPI Strip on Page 1
+    n_rivals = len(summary_df) if summary_df is not None else 0
+    n_active = int((summary_df["Active Creatives Found"] > 0).sum()) if (summary_df is not None and not summary_df.empty and "Active Creatives Found" in summary_df.columns) else 0
+    n_creatives = len(creatives_df) if creatives_df is not None else 0
+    n_img_cr = int(creatives_df["Preview / Image URL"].astype(str).str.startswith("http").sum()) if (creatives_df is not None and not creatives_df.empty and "Preview / Image URL" in creatives_df.columns) else 0
+    n_vid_cr = int(creatives_df["Video URL"].astype(str).str.startswith("http").sum()) if (creatives_df is not None and not creatives_df.empty and "Video URL" in creatives_df.columns) else 0
+    n_live = len(live_ads_df) if live_ads_df is not None else 0
+
+    kpi_cards = [
+        ("COMPETITORS SCANNED", f"{n_rivals} ({n_active} Active)", "#005AAC"),
+        ("AD CREATIVES CATALOGED", f"{n_creatives:,} Ads", "#4F46E5"),
+        ("VISUAL MEDIA CAPTURED", f"{n_img_cr} Imgs | {n_vid_cr} Videos", "#059669"),
+        ("LIVE SEARCH AUCTION ADS", f"{n_live:,} Google + Bing", "#D97706"),
+    ]
+    card_gap = 8.0
+    card_w = (content_w - card_gap * 3) / 4.0
+    card_h = 34.0
+    for idx_k, (klbl, kval, kcol) in enumerate(kpi_cards):
+        kx = ml + idx_k * (card_w + card_gap)
+        _draw_rect(pg, kx, y - card_h, card_w, card_h, fill="#F8FAFC", stroke="#CBD5E1", lw=0.6)
+        _draw_rect(pg, kx, y - card_h, 3.0, card_h, fill=kcol)
+        _draw_text(pg, kx + 8.0, y - 11.5, klbl, font="/F2", size=6.6, color="#64748B")
+        _draw_text(pg, kx + 8.0, y - 25.5, kval, font="/F2", size=10.2, color="#0F172A")
+    y -= (card_h + 12.0)
+
+    # --------------------------------------------------------------------------
+    # SECTION 1: MULTI-CHANNEL SCORECARD TABLE
+    # --------------------------------------------------------------------------
+    if summary_df is not None and not summary_df.empty:
+        pg, y = _draw_section_hdr(pg, y, "1. Multi-Channel Competitor Ad Activity Scorecard")
+        s_widths = [86.0, 96.0, 44.0, 40.0, 48.0, 42.0, 42.0, 178.0, 90.0, 62.0]
+        s_hdrs = ["Competitor", "Domain", "Google", "Meta", "LinkedIn", "Image", "Video", "Formats Breakdown", "Meta Page ID", "Latest"]
+        y = _draw_table_header(pg, y, s_widths, s_hdrs, bg="#005AAC")
+        for r_i, (_, r) in enumerate(summary_df.iterrows()):
+            fmt_lines = _wrap_cell(str(r.get("Formats Breakdown", "—")), s_widths[7], font_sz=7.2, max_lines=3)
+            rh = max(18.0, len(fmt_lines) * 9.5 + 7.0)
+            if y - rh < bottom_y:
+                pg, y = _new_page()
+                y = _draw_table_header(pg, y, s_widths, s_hdrs, bg="#005AAC")
+            bg_c = "#FFFFFF" if r_i % 2 == 0 else "#F8FAFC"
+            _draw_rect(pg, ml, y - rh, sum(s_widths), rh, fill=bg_c, stroke="#CBD5E1", lw=0.4)
+            cx = ml
+            for cw in s_widths[:-1]:
+                cx += cw
+                pg["ops"].append(f"{_rgb_s('#E2E8F0')} 0.35 w {cx:.1f} {y:.1f} m {cx:.1f} {y - rh:.1f} l S".encode("ascii"))
+            vals = [
+                (str(r.get("Competitor", "")), "/F2", "#0F172A"),
+                (str(r.get("Domain", "")), "/F1", "#334155"),
+                (f"{int(r.get('Google Ads', r.get('Active Creatives Found', 0))):,}", "/F2", "#005AAC"),
+                (f"{int(r.get('Meta Ads', 0)):,}", "/F2", "#4F46E5"),
+                (f"{int(r.get('LinkedIn Ads', 0)):,}", "/F2", "#0284C7"),
+                (f"{int(r.get('Image Ads', 0)):,}", "/F1", "#334155"),
+                (f"{int(r.get('Video Ads', 0)):,}", "/F1", "#334155"),
+                (fmt_lines, "/F1", "#334155"),
+                (trunc_text(str(r.get("Meta Page ID", "—")), 18), "/F1", "#475569"),
+                (str(r.get("Latest Shown", "—")), "/F1", "#475569"),
+            ]
+            cx = ml
+            for cw, (v_item, fnt, col) in zip(s_widths, vals):
+                if isinstance(v_item, list):
+                    ty = y - 11.0
+                    for ln_t in v_item:
+                        _draw_text(pg, cx + 4.0, ty, ln_t, font=fnt, size=7.2, color=col)
+                        ty -= 9.5
+                else:
+                    _draw_text(pg, cx + 4.0, y - 11.5, trunc_text(v_item, int(cw / 4.2)), font=fnt, size=7.4, color=col)
+                cx += cw
+            y -= rh
+        y -= 12.0
+
+    # --------------------------------------------------------------------------
+    # SECTION 2: VISUAL MULTI-COLUMN AD CREATIVES CATALOG (WITH IMAGES, VIDEOS & CLICKABLE URLs)
+    # --------------------------------------------------------------------------
+    if creatives_df is not None and not creatives_df.empty:
+        shown_n = min(len(creatives_df), 120)
+        pg, y = _draw_section_hdr(pg, y, f"2. Visual Multi-Channel Ad Creatives Catalog ({shown_n} of {len(creatives_df)} Ads — Images, Copy, Videos & Links)")
+        c_widths = [110.0, 102.0, 128.0, 194.0, 96.0, 98.0]  # sum = 728.0 pt
+        c_hdrs = ["Visual / Media", "Channel & Rival", "Headline & CTA", "Ad Copy / Text", "Copy Themes", "URLs & Media Links"]
+        y = _draw_table_header(pg, y, c_widths, c_hdrs, bg="#0B1221")
+
+        ch_color_map = {"Google Ads": "#005AAC", "Meta Ads": "#4F46E5", "LinkedIn Ads": "#0284C7"}
+
+        for r_i, (_, r) in enumerate(creatives_df.head(shown_n).iterrows()):
+            ch_tag = str(r.get("Channel") or "Google Ads")
+            comp_n = str(r.get("Competitor") or "")
+            fmt_n = str(r.get("Format") or "Ad")
+            plat_n = str(r.get("Platform") or "")
+            intent_n = str(r.get("Ad Intent") or "B2B Acquisition")
+            hl_txt = str(r.get("Headline") or "—")
+            cta_txt = str(r.get("Call to Action") or "—")
+            desc_txt = str(r.get("Description / Ad Copy") or "—")
+            themes_txt = str(r.get("Keywords / Copy Themes") or "—")
+            dest_u = str(r.get("Destination URL") or "").strip()
+            img_u = str(r.get("Preview / Image URL") or "").strip()
+            vid_u = str(r.get("Video URL") or "").strip()
+            lib_u = str(r.get("Ad Library Link") or r.get("Transparency Link") or "").strip()
+            dt_first = str(r.get("First Shown") or "—")
+            dt_last = str(r.get("Last Shown") or "—")
+
+            hl_lines = _wrap_cell(hl_txt, c_widths[2], font_sz=7.5, max_lines=6)
+            desc_lines = _wrap_cell(desc_txt, c_widths[3], font_sz=7.3, max_lines=9)
+            theme_lines = _wrap_cell(themes_txt, c_widths[4], font_sz=7.0, max_lines=7)
+            meta_lines = [comp_n, fmt_n, trunc_text(plat_n, 20), f"{dt_first}..{dt_last}" if dt_first != "—" else dt_last, intent_n]
+
+            has_thumb = img_u in img_registry
+            img_box_h = 68.0 if has_thumb else 42.0
+            link_cnt = sum(1 for u_x in (dest_u, vid_u, img_u, lib_u) if u_x.startswith("http"))
+            rh = max(
+                img_box_h + 22.0,
+                len(meta_lines) * 9.5 + 24.0,
+                len(hl_lines) * 9.6 + (22.0 if cta_txt not in ("", "—") else 10.0),
+                len(desc_lines) * 9.4 + 12.0,
+                len(theme_lines) * 9.0 + 12.0,
+                max(link_cnt, 1) * 14.5 + 16.0,
+            )
+            rh = min(rh, 128.0)
+
+            if y - rh < bottom_y:
+                pg, y = _new_page()
+                y = _draw_table_header(pg, y, c_widths, c_hdrs, bg="#0B1221")
+
+            bg_c = "#FFFFFF" if r_i % 2 == 0 else "#F8FAFC"
+            _draw_rect(pg, ml, y - rh, sum(c_widths), rh, fill=bg_c, stroke="#CBD5E1", lw=0.45)
+            # Column vertical dividers
+            vx = ml
+            for cw in c_widths[:-1]:
+                vx += cw
+                pg["ops"].append(f"{_rgb_s('#E2E8F0')} 0.35 w {vx:.1f} {y:.1f} m {vx:.1f} {y - rh:.1f} l S".encode("ascii"))
+
+            # Col 1: Embedded Creative Image Thumbnail OR Media Badge Box
+            x0 = ml + 5.0
+            box_w = c_widths[0] - 10.0
+            if has_thumb:
+                im_name, _, pw, ph = img_registry[img_u]
+                pg["imgs"].add(im_name)
+                scale = min(box_w / max(pw, 1), 64.0 / max(ph, 1))
+                dw, dh = pw * scale, ph * scale
+                ix = x0 + (box_w - dw) / 2.0
+                iy = (y - 6.0) - dh
+                _draw_rect(pg, x0, y - 70.0, box_w, 64.0, fill="#F1F5F9", stroke="#CBD5E1", lw=0.4)
+                pg["ops"].append(f"q {dw:.2f} 0 0 {dh:.2f} {ix:.2f} {iy:.2f} cm /{im_name} Do Q".encode("ascii"))
+                badge_y = y - 81.0
+            else:
+                _draw_rect(pg, x0, y - 46.0, box_w, 40.0, fill="#F1F5F9", stroke="#CBD5E1", lw=0.4)
+                _draw_text(pg, x0 + 8.0, y - 24.0, fmt_n.upper()[:14], font="/F2", size=7.4, color="#475569")
+                _draw_text(pg, x0 + 8.0, y - 35.0, "No Image Preview", font="/F1", size=6.6, color="#94A3B8")
+                badge_y = y - 57.0
+
+            if vid_u.startswith("http"):
+                _draw_rect(pg, x0, badge_y - 2.0, box_w, 12.0, fill="#FEF2F2", stroke="#FECACA", lw=0.4)
+                _draw_text(pg, x0 + 6.0, badge_y + 1.5, "VIDEO AD (LINK ->)", font="/F2", size=6.6, color="#DC2626")
+            elif has_thumb:
+                _draw_rect(pg, x0, badge_y - 2.0, box_w, 12.0, fill="#EFF6FF", stroke="#BFDBFE", lw=0.4)
+                _draw_text(pg, x0 + 6.0, badge_y + 1.5, f"{fmt_n[:14].upper()} PREVIEW", font="/F2", size=6.5, color="#1E40AF")
+
+            # Col 2: Channel Pill & Rival Metadata
+            x1 = ml + c_widths[0]
+            ch_hex = ch_color_map.get(ch_tag, "#005AAC")
+            _draw_rect(pg, x1 + 4.0, y - 16.5, c_widths[1] - 8.0, 12.0, fill=ch_hex)
+            _draw_text(pg, x1 + 7.5, y - 13.0, ch_tag.upper(), font="/F2", size=6.7, color="#FFFFFF")
+            ty = y - 27.0
+            _draw_text(pg, x1 + 4.0, ty, trunc_text(comp_n, 20), font="/F2", size=8.0, color="#0F172A"); ty -= 10.0
+            _draw_text(pg, x1 + 4.0, ty, f"Format: {trunc_text(fmt_n, 16)}", font="/F1", size=7.0, color="#334155"); ty -= 9.5
+            if plat_n:
+                _draw_text(pg, x1 + 4.0, ty, trunc_text(plat_n, 21), font="/F1", size=6.8, color="#64748B"); ty -= 9.5
+            if dt_first != "—" or dt_last != "—":
+                dt_s = f"{dt_first} to {dt_last}" if (dt_first != "—" and dt_last != "—") else (dt_last if dt_last != "—" else dt_first)
+                _draw_text(pg, x1 + 4.0, ty, trunc_text(dt_s, 22), font="/F1", size=6.6, color="#64748B"); ty -= 9.5
+            int_col = "#B45309" if "Recruiting" in intent_n else "#059669"
+            _draw_text(pg, x1 + 4.0, ty, intent_n, font="/F2", size=6.6, color=int_col)
+
+            # Col 3: Headline & CTA
+            x2 = x1 + c_widths[1]
+            ty = y - 12.0
+            for ln_h in hl_lines:
+                _draw_text(pg, x2 + 4.0, ty, ln_h, font="/F2", size=7.5, color="#0F172A")
+                ty -= 9.6
+            if cta_txt not in ("", "—"):
+                ty -= 2.0
+                _draw_rect(pg, x2 + 4.0, ty - 2.5, min(c_widths[2] - 8.0, max(54.0, len(cta_txt) * 4.5 + 16.0)), 12.0, fill="#FFFBEB", stroke="#FDE68A", lw=0.4)
+                _draw_text(pg, x2 + 7.5, ty + 1.0, f"CTA: {trunc_text(cta_txt, 20)}", font="/F2", size=6.7, color="#92400E")
+
+            # Col 4: Full Ad Copy / Text
+            x3 = x2 + c_widths[2]
+            ty = y - 12.0
+            for ln_d in desc_lines:
+                _draw_text(pg, x3 + 4.0, ty, ln_d, font="/F1", size=7.3, color="#1E293B")
+                ty -= 9.4
+
+            # Col 5: Copy Themes
+            x4 = x3 + c_widths[3]
+            ty = y - 12.0
+            for ln_t in theme_lines:
+                _draw_text(pg, x4 + 4.0, ty, ln_t, font="/F1", size=6.9, color="#475569")
+                ty -= 9.0
+
+            # Col 6: Clickable URLs & Media Links
+            x5 = x4 + c_widths[4]
+            ty = y - 13.0
+            if dest_u.startswith("http"):
+                _draw_link_line(pg, x5 + 4.0, ty, "Landing Page ->", dest_u, color="#005AAC", size=7.2, max_w=c_widths[5] - 8.0)
+                ty -= 9.0
+                _draw_text(pg, x5 + 4.0, ty, trunc_text(re.sub(r"^https?://(?:www\.)?", "", dest_u), 22), font="/F1", size=6.3, color="#64748B")
+                ty -= 12.0
+            if vid_u.startswith("http"):
+                _draw_link_line(pg, x5 + 4.0, ty, "Watch Video ->", vid_u, color="#DC2626", size=7.2, max_w=c_widths[5] - 8.0)
+                ty -= 13.0
+            if img_u.startswith("http"):
+                _draw_link_line(pg, x5 + 4.0, ty, "View Image ->", img_u, color="#059669", size=7.1, max_w=c_widths[5] - 8.0)
+                ty -= 13.0
+            if lib_u.startswith("http"):
+                _draw_link_line(pg, x5 + 4.0, ty, "Open Ad Library ->", lib_u, color="#4F46E5", size=7.1, max_w=c_widths[5] - 8.0)
+
+            y -= rh
+        y -= 12.0
+
+    # --------------------------------------------------------------------------
+    # SECTION 3: LIVE SEARCH AUCTION KEYWORDS & ADS (GOOGLE + BING)
+    # --------------------------------------------------------------------------
+    if live_ads_df is not None and not live_ads_df.empty:
+        pg, y = _draw_section_hdr(pg, y, f"3. Live Search Auction Keywords & Ads — Google & Bing ({len(live_ads_df)} Hits)")
+        l_widths = [132.0, 82.0, 44.0, 152.0, 212.0, 106.0]
+        l_hdrs = ["Engine & Keyword", "Advertiser", "Slot", "Live Ad Headline", "Live Ad Description", "Landing URL"]
+        y = _draw_table_header(pg, y, l_widths, l_hdrs, bg="#005AAC")
+        for r_i, (_, r) in enumerate(live_ads_df.head(90).iterrows()):
+            se_v = str(r.get("Search Engine") or "Google Ads")
+            kw_v = str(r.get("Triggering Keyword", r.get("Trending Keyword", "—")))
+            adv_v = str(r.get("Competitor", r.get("Advertiser", "—")))
+            hl_v = str(r.get("Headline", r.get("Ad Headline", "—")))
+            desc_v = str(r.get("Description / Ad Copy", r.get("Ad Description", "—")))
+            lp_v = str(r.get("Destination URL", r.get("Landing Page", ""))).strip()
+
+            kw_lines = _wrap_cell(f"[{se_v}] {kw_v}", l_widths[0], font_sz=7.2, max_lines=3)
+            hl_lines = _wrap_cell(hl_v, l_widths[3], font_sz=7.3, max_lines=4)
+            ds_lines = _wrap_cell(desc_v, l_widths[4], font_sz=7.2, max_lines=5)
+            rh = max(24.0, max(len(kw_lines), len(hl_lines), len(ds_lines)) * 9.4 + 10.0)
+            if y - rh < bottom_y:
+                pg, y = _new_page()
+                y = _draw_table_header(pg, y, l_widths, l_hdrs, bg="#005AAC")
+
+            bg_c = "#FFFFFF" if r_i % 2 == 0 else "#F8FAFC"
+            _draw_rect(pg, ml, y - rh, sum(l_widths), rh, fill=bg_c, stroke="#CBD5E1", lw=0.4)
+            vx = ml
+            for cw in l_widths[:-1]:
+                vx += cw
+                pg["ops"].append(f"{_rgb_s('#E2E8F0')} 0.35 w {vx:.1f} {y:.1f} m {vx:.1f} {y - rh:.1f} l S".encode("ascii"))
+
+            cx = ml
+            for li_idx, l_arr in enumerate([kw_lines, [trunc_text(adv_v, 18)], [str(r.get("Ad Slot", "Top"))], hl_lines, ds_lines]):
+                ty = y - 11.5
+                fnt = "/F2" if li_idx in (0, 3) else "/F1"
+                for l_txt in l_arr:
+                    _draw_text(pg, cx + 4.0, ty, l_txt, font=fnt, size=7.2, color="#0F172A")
+                    ty -= 9.4
+                cx += l_widths[li_idx]
+            if lp_v.startswith("http"):
+                _draw_link_line(pg, cx + 4.0, y - 11.5, "Open Landing ->", lp_v, color="#005AAC", size=7.1, max_w=l_widths[5] - 8.0)
+                _draw_text(pg, cx + 4.0, y - 21.0, trunc_text(re.sub(r"^https?://(?:www\.)?", "", lp_v), 23), font="/F1", size=6.3, color="#64748B")
+            else:
+                _draw_text(pg, cx + 4.0, y - 11.5, "—", font="/F1", size=7.2, color="#64748B")
+            y -= rh
+        y -= 12.0
+
+    # --------------------------------------------------------------------------
+    # SECTION 4: GEMINI MULTI-CHANNEL PAID COUNTER-STRATEGY
+    # --------------------------------------------------------------------------
+    if gemini_counter_md and str(gemini_counter_md).strip():
+        pg, y = _draw_section_hdr(pg, y, "4. Connext Multi-Channel Paid Counter-Strategy (Gemini AI)")
+        for raw_ln in str(gemini_counter_md).splitlines():
+            clean_ln = re.sub(r"\*\*([^*]+)\*\*", r"\1", raw_ln).strip()
+            if not clean_ln:
+                y -= 4.0
+                continue
+            is_h = clean_ln.startswith(("#", "1.", "2.", "3."))
+            clean_ln = clean_ln.lstrip("#").strip()
+            w_lines = _wrap_cell(clean_ln, content_w - 14.0, font_sz=8.2, max_lines=10)
+            for wl in w_lines:
+                if y < bottom_y + 12.0:
+                    pg, y = _new_page()
+                _draw_text(pg, ml + 4.0, y, wl, font="/F2" if is_h else "/F1", size=8.2, color="#0B1221" if is_h else "#1E293B")
+                y -= 11.2
+
+    # Add page footers to every page
+    tot_p = len(pages)
+    for p_idx, p_obj in enumerate(pages, 1):
+        p_obj["ops"].append(f"{_rgb_s('#E2E8F0')} 0.5 w {ml:.1f} 28.0 m {ml + content_w:.1f} 28.0 l S".encode("ascii"))
+        _draw_text(p_obj, ml, 16.0, "Connext Global Solutions | Confidential Multi-Channel Competitive Ads Intelligence Report", font="/F1", size=7.3, color="#64748B")
+        _draw_text(p_obj, page_w - mr - 52.0, 16.0, f"Page {p_idx} of {tot_p}", font="/F2", size=7.3, color="#475569")
+
+    # Assemble PDF 1.4 objects (Catalog=1, Pages=2, F1=3, F2=4, then Image XObjects, then Page+Content+Annots)
+    objs: list[bytes] = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"",  # filled below
+        b"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> endobj\n",
+        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >> endobj\n",
+    ]
+    next_id = 5
+
+    # Allocate Image XObjects
+    img_obj_ids: dict[str, int] = {}
+    for _, (im_name, jb, pw, ph) in img_registry.items():
+        oid = next_id
+        next_id += 1
+        img_obj_ids[im_name] = oid
+        objs.append(
+            f"{oid} 0 obj << /Type /XObject /Subtype /Image /Width {pw} /Height {ph} "
+            f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {len(jb)} >> stream\n".encode("ascii")
+            + jb
+            + b"\nendstream endobj\n"
+        )
 
     page_refs = []
-    next_id = 5
-    for ops in pages_ops:
-        stream_bytes = ("\n".join(ops)).encode("latin-1", "replace")
+    for p_obj in pages:
+        stream_bytes = b"\n".join(p_obj["ops"])
         content_id = next_id
-        page_id = next_id + 1
-        next_id += 2
+        next_id += 1
         objs.append(
             f"{content_id} 0 obj << /Length {len(stream_bytes)} >> stream\n".encode("ascii")
             + stream_bytes
             + b"\nendstream endobj\n"
         )
+
+        annot_refs = []
+        for (ax0, ay0, ax1, ay1), uri_s in p_obj["annots"]:
+            aid = next_id
+            next_id += 1
+            safe_uri = uri_s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            objs.append(
+                f"{aid} 0 obj << /Type /Annot /Subtype /Link /Rect [{ax0:.1f} {ay0:.1f} {ax1:.1f} {ay1:.1f}] "
+                f"/Border [0 0 0] /A << /S /URI /URI ({safe_uri}) >> >> endobj\n".encode("latin-1", "ignore")
+            )
+            annot_refs.append(f"{aid} 0 R")
+
+        xobj_str = ""
+        if p_obj["imgs"]:
+            pairs = " ".join(f"/{im_n} {img_obj_ids[im_n]} 0 R" for im_n in sorted(p_obj["imgs"]) if im_n in img_obj_ids)
+            if pairs:
+                xobj_str = f" /XObject << {pairs} >>"
+
+        annots_str = f" /Annots [{' '.join(annot_refs)}]" if annot_refs else ""
+        page_id = next_id
+        next_id += 1
         objs.append(
-            f"{page_id} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w} {page_h}] "
-            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_id} 0 R >> endobj\n".encode("ascii")
+            f"{page_id} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_w:.0f} {page_h:.0f}] "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >>{xobj_str} >>{annots_str} /Contents {content_id} 0 R >> endobj\n".encode("ascii")
         )
         page_refs.append(f"{page_id} 0 R")
 
@@ -5159,32 +5682,44 @@ def build_competitor_ads_pdf_bytes(
     platform_label: str = "Google, Meta, LinkedIn & Bing",
     days_back: int = 90,
     gemini_counter_md: str = "",
+    embed_thumbnails: bool = True,
 ) -> tuple[bytes, str]:
     """
-    Generates a Connext-branded Landscape PDF Multi-Channel Competitor Ads Dossier covering:
-    Google Ads, Meta Ads (FB/IG/Messenger/Threads), LinkedIn Ads & Live Google/Bing Search Auctions.
-    Uses ReportLab if installed; falls back cleanly to a zero-dependency pure-Python PDF generator.
+    Generates a Connext-branded Visual Multi-Column Landscape PDF Competitor Ads Dossier with:
+      • Separated bordered columns for Visual Thumbnail, Channel & Rival, Headline & CTA, Ad Copy, Themes & Clickable URLs
+      • Embedded JPEG creative previews (Images & Video covers) + Clickable Video / Landing / Ad Library links
+      • Works identically via ReportLab OR our upgraded Zero-Dependency Visual Multi-Column PDF 1.4 Engine!
     """
     gen_date = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     win_lbl = f"Last {days_back} Days" if int(days_back) > 0 else "All Available Time"
     title_str = "Connext Global — Multi-Channel Competitor Ads Intelligence Report"
     sub_str = f"Region: {region_label}  |  Channels: {platform_label}  |  Window: {win_lbl}  |  Generated: {gen_date}"
 
+    thumbs_map: dict[str, tuple[bytes, int, int]] = {}
+    if embed_thumbnails and creatives_df is not None and not creatives_df.empty and "Preview / Image URL" in creatives_df.columns:
+        raw_urls = tuple(
+            str(u).strip()
+            for u in creatives_df.head(120)["Preview / Image URL"].dropna().tolist()
+            if str(u).strip().startswith("http")
+        )
+        if raw_urls:
+            thumbs_map = _fetch_pdf_thumbnails_batch(raw_urls, max_images=60)
+
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import landscape, letter
         from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.lib.units import inch
-        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+        from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
         buf = io.BytesIO()
         doc = SimpleDocTemplate(
             buf,
             pagesize=landscape(letter),
-            leftMargin=0.45 * inch,
-            rightMargin=0.45 * inch,
-            topMargin=0.55 * inch,
-            bottomMargin=0.50 * inch,
+            leftMargin=0.40 * inch,
+            rightMargin=0.40 * inch,
+            topMargin=0.50 * inch,
+            bottomMargin=0.48 * inch,
             title=title_str,
             author="Connext Global SEO & Paid Intelligence Suite",
         )
@@ -5197,22 +5732,22 @@ def build_competitor_ads_pdf_bytes(
         c_bg_soft = colors.HexColor("#F8FAFC")
 
         st_h1 = ParagraphStyle("CnxtH1", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=14.5, leading=18.5, textColor=colors.white, spaceAfter=2)
-        st_sub = ParagraphStyle("CnxtSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.3, leading=11, textColor=colors.HexColor("#CBD5E1"))
-        st_sec = ParagraphStyle("CnxtSec", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.2, leading=14.5, textColor=c_blue, spaceBefore=10, spaceAfter=5)
-        st_note = ParagraphStyle("CnxtNote", parent=styles["Normal"], fontName="Helvetica", fontSize=7.8, leading=10.5, textColor=c_ash, spaceAfter=6)
+        st_sub = ParagraphStyle("CnxtSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.2, leading=11, textColor=colors.HexColor("#CBD5E1"))
+        st_sec = ParagraphStyle("CnxtSec", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=11.0, leading=14.5, textColor=c_blue, spaceBefore=10, spaceAfter=5)
+        st_note = ParagraphStyle("CnxtNote", parent=styles["Normal"], fontName="Helvetica", fontSize=7.7, leading=10.2, textColor=c_ash, spaceAfter=6)
         st_cell = ParagraphStyle("CnxtCell", parent=styles["Normal"], fontName="Helvetica", fontSize=7.3, leading=9.6, textColor=colors.HexColor("#0F172A"))
         st_cell_b = ParagraphStyle("CnxtCellB", parent=st_cell, fontName="Helvetica-Bold")
-        st_hdr = ParagraphStyle("CnxtHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.6, leading=9.8, textColor=colors.white)
+        st_hdr = ParagraphStyle("CnxtHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.5, leading=9.6, textColor=colors.white)
 
         def _p(txt, bold: bool = False) -> Paragraph:
-            safe = html.escape(str(txt if (txt is not None and pd.notna(txt)) else "—"))
+            safe = html.escape(_pdf_safe_winansi(str(txt if (txt is not None and pd.notna(txt)) else "—")))
             return Paragraph(safe, st_cell_b if bold else st_cell)
 
         def _ph(txt) -> Paragraph:
             return Paragraph(html.escape(str(txt)), st_hdr)
 
         story = []
-        hdr_tbl = Table([[Paragraph(html.escape(title_str), st_h1)], [Paragraph(html.escape(sub_str), st_sub)]], colWidths=[10.1 * inch])
+        hdr_tbl = Table([[Paragraph(html.escape(title_str), st_h1)], [Paragraph(html.escape(sub_str), st_sub)]], colWidths=[10.2 * inch])
         hdr_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), c_midnight),
             ("LINEBELOW", (0, 1), (-1, 1), 3, c_sun),
@@ -5227,18 +5762,17 @@ def build_competitor_ads_pdf_bytes(
         n_rivals = len(summary_df) if summary_df is not None else 0
         n_active = int((summary_df["Active Creatives Found"] > 0).sum()) if (summary_df is not None and not summary_df.empty and "Active Creatives Found" in summary_df.columns) else 0
         n_creatives = len(creatives_df) if creatives_df is not None else 0
-        n_g_cr = int((creatives_df["Channel"] == "Google Ads").sum()) if (creatives_df is not None and not creatives_df.empty and "Channel" in creatives_df.columns) else n_creatives
-        n_m_cr = int((creatives_df["Channel"] == "Meta Ads").sum()) if (creatives_df is not None and not creatives_df.empty and "Channel" in creatives_df.columns) else 0
-        n_l_cr = int((creatives_df["Channel"] == "LinkedIn Ads").sum()) if (creatives_df is not None and not creatives_df.empty and "Channel" in creatives_df.columns) else 0
+        n_img_cr = int(creatives_df["Preview / Image URL"].astype(str).str.startswith("http").sum()) if (creatives_df is not None and not creatives_df.empty and "Preview / Image URL" in creatives_df.columns) else 0
+        n_vid_cr = int(creatives_df["Video URL"].astype(str).str.startswith("http").sum()) if (creatives_df is not None and not creatives_df.empty and "Video URL" in creatives_df.columns) else 0
         n_live = len(live_ads_df) if live_ads_df is not None else 0
         kpi_tbl = Table(
             [[
                 _p(f"Competitors Scanned: {n_rivals} ({n_active} Active)", bold=True),
-                _p(f"Ad Library Creatives: {n_creatives:,} (G:{n_g_cr} | M:{n_m_cr} | LI:{n_l_cr})", bold=True),
+                _p(f"Creatives Cataloged: {n_creatives:,}", bold=True),
+                _p(f"Visual Media: {n_img_cr} Images | {n_vid_cr} Videos ({len(thumbs_map)} Embedded)", bold=True),
                 _p(f"Live Search Ads (Google+Bing): {n_live:,}", bold=True),
-                _p("Sources: Google, Meta, LinkedIn & Bing", bold=False),
             ]],
-            colWidths=[2.35 * inch, 3.05 * inch, 2.35 * inch, 2.35 * inch],
+            colWidths=[2.35 * inch, 2.05 * inch, 3.35 * inch, 2.45 * inch],
         )
         kpi_tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, -1), c_bg_soft),
@@ -5252,47 +5786,34 @@ def build_competitor_ads_pdf_bytes(
         story.append(kpi_tbl)
         story.append(Spacer(1, 6))
         story.append(Paragraph(
-            "Data Integrity Note: Public Ad Libraries (Google, Meta, LinkedIn) disclose creative formats, headlines, ad copy, CTAs, platforms, and dates shown—not private advertiser keyword bid lists. Real triggering keywords come from Live Google & Bing SERP auction checks; Copy Themes are extracted directly from verified ad copy.",
+            "Visual Report Guide: Every row includes embedded creative previews (where publicly served by Google, Meta, or LinkedIn CDNs), separated columns for Headline/CTA, Ad Copy, Copy Themes, and clickable Landing Page, Video, Full Image, and Ad Library URLs.",
             st_note,
         ))
 
         if summary_df is not None and not summary_df.empty:
             story.append(Paragraph("1. Multi-Channel Competitor Ad Activity Scorecard", st_sec))
-            has_mc = "Meta Ads" in summary_df.columns and "LinkedIn Ads" in summary_df.columns
-            if has_mc:
-                s_rows = [[_ph("Competitor"), _ph("Domain"), _ph("Google"), _ph("Meta"), _ph("LinkedIn"), _ph("Formats Breakdown"), _ph("Meta Page ID"), _ph("Latest")]]
-                for _, r in summary_df.iterrows():
-                    s_rows.append([
-                        _p(r.get("Competitor", ""), bold=True),
-                        _p(r.get("Domain", "")),
-                        _p(f"{int(r.get('Google Ads', 0)):,}", bold=True),
-                        _p(f"{int(r.get('Meta Ads', 0)):,}", bold=True),
-                        _p(f"{int(r.get('LinkedIn Ads', 0)):,}", bold=True),
-                        _p(trunc_text(str(r.get("Formats Breakdown", "—")), 55)),
-                        _p(str(r.get("Meta Page ID", "—"))),
-                        _p(str(r.get("Latest Shown", "—"))),
-                    ])
-                col_w = [1.15 * inch, 1.35 * inch, 0.65 * inch, 0.60 * inch, 0.68 * inch, 3.22 * inch, 1.45 * inch, 1.0 * inch]
-            else:
-                s_rows = [[_ph("Competitor"), _ph("Domain"), _ph("Legal Advertiser"), _ph("Active Ads"), _ph("Formats Breakdown"), _ph("Latest Shown")]]
-                for _, r in summary_df.iterrows():
-                    s_rows.append([
-                        _p(r.get("Competitor", ""), bold=True),
-                        _p(r.get("Domain", "")),
-                        _p(trunc_text(str(r.get("Verified Legal Advertiser", "—")), 34)),
-                        _p(f"{int(r.get('Active Creatives Found', 0)):,}", bold=True),
-                        _p(r.get("Formats Breakdown", "—")),
-                        _p(r.get("Latest Shown", "—")),
-                    ])
-                col_w = [1.2 * inch, 1.45 * inch, 2.15 * inch, 0.85 * inch, 3.35 * inch, 1.1 * inch]
-            s_tbl = Table(s_rows, colWidths=col_w, repeatRows=1)
+            s_rows = [[_ph("Competitor"), _ph("Domain"), _ph("Google"), _ph("Meta"), _ph("LinkedIn"), _ph("Images"), _ph("Videos"), _ph("Formats Breakdown"), _ph("Meta Page ID"), _ph("Latest")]]
+            for _, r in summary_df.iterrows():
+                s_rows.append([
+                    _p(r.get("Competitor", ""), bold=True),
+                    _p(r.get("Domain", "")),
+                    _p(f"{int(r.get('Google Ads', r.get('Active Creatives Found', 0))):,}", bold=True),
+                    _p(f"{int(r.get('Meta Ads', 0)):,}", bold=True),
+                    _p(f"{int(r.get('LinkedIn Ads', 0)):,}", bold=True),
+                    _p(f"{int(r.get('Image Ads', 0)):,}"),
+                    _p(f"{int(r.get('Video Ads', 0)):,}"),
+                    _p(trunc_text(str(r.get("Formats Breakdown", "—")), 55)),
+                    _p(str(r.get("Meta Page ID", "—"))),
+                    _p(str(r.get("Latest Shown", "—"))),
+                ])
+            s_tbl = Table(s_rows, colWidths=[1.1 * inch, 1.25 * inch, 0.56 * inch, 0.52 * inch, 0.62 * inch, 0.55 * inch, 0.55 * inch, 2.75 * inch, 1.35 * inch, 0.95 * inch], repeatRows=1)
             s_tbl.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), c_blue),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
                 ("GRID", (0, 0), (-1, -1), 0.4, c_line),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4.5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4.5),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
                 ("TOPPADDING", (0, 0), (-1, -1), 4),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
             ]))
@@ -5300,24 +5821,71 @@ def build_competitor_ads_pdf_bytes(
             story.append(Spacer(1, 8))
 
         if creatives_df is not None and not creatives_df.empty:
-            story.append(Paragraph(f"2. Multi-Channel Ad Creatives Catalog ({min(len(creatives_df), 200)} of {len(creatives_df)} Ads)", st_sec))
-            c_rows = [[_ph("Channel & Rival"), _ph("Format"), _ph("Headline & CTA"), _ph("Description / Ad Copy"), _ph("Keywords / Copy Themes"), _ph("Destination & Dates")]]
-            for _, r in creatives_df.head(200).iterrows():
+            shown_n = min(len(creatives_df), 120)
+            story.append(Paragraph(f"2. Visual Multi-Channel Ad Creatives Catalog ({shown_n} of {len(creatives_df)} Ads)", st_sec))
+            c_rows = [[_ph("Visual / Media"), _ph("Channel & Rival"), _ph("Headline & CTA"), _ph("Ad Copy / Text"), _ph("Copy Themes"), _ph("URLs & Media Links")]]
+            for _, r in creatives_df.head(shown_n).iterrows():
                 ch_tag = str(r.get("Channel") or "Google Ads")
+                comp_n = str(r.get("Competitor") or "")
+                fmt_n = str(r.get("Format") or "Ad")
+                plat_n = str(r.get("Platform") or "")
+                intent_n = str(r.get("Ad Intent") or "B2B Acquisition")
                 hl_txt = str(r.get("Headline") or "—")
                 cta_txt = str(r.get("Call to Action") or "—")
-                hl_cell = f"{hl_txt} [CTA: {cta_txt}]" if cta_txt not in ("", "—") else hl_txt
-                dest_short = trunc_text(str(r.get("Destination URL") or "—"), 45)
+                desc_txt = str(r.get("Description / Ad Copy") or "—")
+                themes_txt = str(r.get("Keywords / Copy Themes") or "—")
+                dest_u = str(r.get("Destination URL") or "").strip()
+                img_u = str(r.get("Preview / Image URL") or "").strip()
+                vid_u = str(r.get("Video URL") or "").strip()
+                lib_u = str(r.get("Ad Library Link") or r.get("Transparency Link") or "").strip()
                 dt_rng = f"{r.get('First Shown', '—')} to {r.get('Last Shown', '—')}"
+
+                # Visual Cell: real embedded thumbnail if downloaded
+                if img_u in thumbs_map:
+                    jb, pw, ph = thumbs_map[img_u]
+                    sc_r = min((1.38 * inch) / max(pw, 1), (0.90 * inch) / max(ph, 1))
+                    vis_cell = [RLImage(io.BytesIO(jb), width=pw * sc_r, height=ph * sc_r)]
+                    if vid_u.startswith("http"):
+                        vis_cell.append(Paragraph('<font color="#DC2626"><b>[VIDEO AD]</b></font>', st_cell))
+                else:
+                    vis_lbl = f"<b>{html.escape(fmt_n.upper())}</b><br/><font color='#64748B'>No image preview</font>"
+                    if vid_u.startswith("http"):
+                        vis_lbl += "<br/><font color='#DC2626'><b>[VIDEO LINK ->]</b></font>"
+                    vis_cell = Paragraph(vis_lbl, st_cell)
+
+                ch_col = {"Google Ads": "#005AAC", "Meta Ads": "#4F46E5", "LinkedIn Ads": "#0284C7"}.get(ch_tag, "#005AAC")
+                meta_html = (
+                    f"<font color='{ch_col}'><b>[{html.escape(ch_tag)}]</b></font><br/>"
+                    f"<b>{html.escape(comp_n)}</b><br/>"
+                    f"{html.escape(fmt_n)} ({html.escape(plat_n)})<br/>"
+                    f"<font color='#64748B'>{html.escape(dt_rng)}</font><br/>"
+                    f"<font color='{'#B45309' if 'Recruiting' in intent_n else '#059669'}'><b>{html.escape(intent_n)}</b></font>"
+                )
+                hl_html = f"<b>{html.escape(_pdf_safe_winansi(trunc_text(hl_txt, 110)))}</b>"
+                if cta_txt not in ("", "—"):
+                    hl_html += f"<br/><font color='#92400E'><b>CTA:</b> {html.escape(_pdf_safe_winansi(cta_txt))}</font>"
+
+                links_parts = []
+                if dest_u.startswith("http"):
+                    short_d = html.escape(trunc_text(re.sub(r"^https?://(?:www\.)?", "", dest_u), 28))
+                    links_parts.append(f"<a href='{html.escape(dest_u, quote=True)}' color='#005AAC'><u><b>Landing Page</b></u></a><br/><font color='#64748B'>{short_d}</font>")
+                if vid_u.startswith("http"):
+                    links_parts.append(f"<a href='{html.escape(vid_u, quote=True)}' color='#DC2626'><u><b>Watch Video</b></u></a>")
+                if img_u.startswith("http"):
+                    links_parts.append(f"<a href='{html.escape(img_u, quote=True)}' color='#059669'><u><b>Full Image</b></u></a>")
+                if lib_u.startswith("http"):
+                    links_parts.append(f"<a href='{html.escape(lib_u, quote=True)}' color='#4F46E5'><u><b>Open Ad Library</b></u></a>")
+
                 c_rows.append([
-                    _p(f"[{ch_tag}] {r.get('Competitor', '')}", bold=True),
-                    _p(f"{r.get('Format', '—')} ({r.get('Platform', '')})"),
-                    _p(trunc_text(hl_cell, 105)),
-                    _p(trunc_text(str(r.get("Description / Ad Copy") or "—"), 170)),
-                    _p(trunc_text(str(r.get("Keywords / Copy Themes") or "—"), 110)),
-                    _p(f"{dest_short} | {dt_rng}"),
+                    vis_cell,
+                    Paragraph(meta_html, st_cell),
+                    Paragraph(hl_html, st_cell),
+                    _p(trunc_text(desc_txt, 260)),
+                    _p(trunc_text(themes_txt, 120)),
+                    Paragraph("<br/>".join(links_parts) if links_parts else "—", st_cell),
                 ])
-            c_tbl = Table(c_rows, colWidths=[1.32 * inch, 0.92 * inch, 1.98 * inch, 2.38 * inch, 1.78 * inch, 1.72 * inch], repeatRows=1)
+
+            c_tbl = Table(c_rows, colWidths=[1.50 * inch, 1.40 * inch, 1.75 * inch, 2.75 * inch, 1.35 * inch, 1.45 * inch], repeatRows=1)
             c_tbl.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), c_midnight),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
@@ -5333,23 +5901,28 @@ def build_competitor_ads_pdf_bytes(
 
         if live_ads_df is not None and not live_ads_df.empty:
             story.append(Paragraph(f"3. Live Search Auction Keywords & Ads — Google & Bing ({len(live_ads_df)} Hits)", st_sec))
-            l_rows = [[_ph("Engine & Keyword"), _ph("Advertiser"), _ph("Slot"), _ph("Live Ad Headline"), _ph("Live Ad Description"), _ph("Landing Page")]]
+            l_rows = [[_ph("Engine & Keyword"), _ph("Advertiser"), _ph("Slot"), _ph("Live Ad Headline"), _ph("Live Ad Description"), _ph("Landing URL")]]
             for _, r in live_ads_df.head(90).iterrows():
                 se_v = str(r.get("Search Engine") or "Google Ads")
-                kw_v = r.get("Triggering Keyword", r.get("Trending Keyword", "—"))
-                adv_v = r.get("Competitor", r.get("Advertiser", "—"))
-                hl_v = r.get("Headline", r.get("Ad Headline", "—"))
-                desc_v = r.get("Description / Ad Copy", r.get("Ad Description", "—"))
-                lp_v = r.get("Destination URL", r.get("Landing Page", "—"))
+                kw_v = str(r.get("Triggering Keyword", r.get("Trending Keyword", "—")))
+                adv_v = str(r.get("Competitor", r.get("Advertiser", "—")))
+                hl_v = str(r.get("Headline", r.get("Ad Headline", "—")))
+                desc_v = str(r.get("Description / Ad Copy", r.get("Ad Description", "—")))
+                lp_v = str(r.get("Destination URL", r.get("Landing Page", ""))).strip()
+                _lp_short = trunc_text(re.sub(r"^https?://(?:www\.)?", "", lp_v), 32)
+                lp_cell = (
+                    Paragraph(f"<a href='{html.escape(lp_v, quote=True)}' color='#005AAC'><u>{html.escape(_lp_short)}</u></a>", st_cell)
+                    if lp_v.startswith("http") else _p("—")
+                )
                 l_rows.append([
                     _p(f"[{se_v}] {kw_v}", bold=True),
                     _p(adv_v),
                     _p(r.get("Ad Slot", "Top")),
-                    _p(trunc_text(str(hl_v), 95)),
-                    _p(trunc_text(str(desc_v), 150)),
-                    _p(trunc_text(str(lp_v), 52)),
+                    _p(trunc_text(hl_v, 95)),
+                    _p(trunc_text(desc_v, 175)),
+                    lp_cell,
                 ])
-            l_tbl = Table(l_rows, colWidths=[1.85 * inch, 1.1 * inch, 0.60 * inch, 2.1 * inch, 2.8 * inch, 1.65 * inch], repeatRows=1)
+            l_tbl = Table(l_rows, colWidths=[1.85 * inch, 1.1 * inch, 0.60 * inch, 2.15 * inch, 2.85 * inch, 1.65 * inch], repeatRows=1)
             l_tbl.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), c_blue),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_bg_soft]),
@@ -5368,56 +5941,159 @@ def build_competitor_ads_pdf_bytes(
             for para_ln in str(gemini_counter_md).splitlines():
                 clean_ln = re.sub(r"\*\*([^*]+)\*\*", r"\1", para_ln).strip()
                 if clean_ln:
-                    story.append(Paragraph(html.escape(clean_ln), st_cell))
+                    story.append(Paragraph(html.escape(_pdf_safe_winansi(clean_ln)), st_cell))
                     story.append(Spacer(1, 2))
 
         def _draw_footer(canvas_obj, doc_obj):
             canvas_obj.saveState()
             canvas_obj.setFont("Helvetica", 7.5)
             canvas_obj.setFillColor(c_ash)
-            canvas_obj.drawString(0.45 * inch, 0.28 * inch, "Connext Global Solutions | Confidential Multi-Channel Competitive Ads Report")
-            canvas_obj.drawRightString(landscape(letter)[0] - 0.45 * inch, 0.28 * inch, f"Page {doc_obj.page}")
+            canvas_obj.drawString(0.40 * inch, 0.26 * inch, "Connext Global Solutions | Confidential Multi-Channel Competitive Ads Report")
+            canvas_obj.drawRightString(landscape(letter)[0] - 0.40 * inch, 0.26 * inch, f"Page {doc_obj.page}")
             canvas_obj.restoreState()
 
         doc.build(story, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-        return buf.getvalue(), "ReportLab Branded PDF"
+        return buf.getvalue(), f"ReportLab Visual PDF ({len(thumbs_map)} thumbnails embedded)"
     except Exception:
-        fb_sections: list[tuple[str, list[str]]] = []
-        if summary_df is not None and not summary_df.empty:
-            s_lines = []
-            for _, r in summary_df.iterrows():
-                s_lines.append(
-                    f"[{r.get('Competitor', '')}] ({r.get('Domain', '')}) | Google: {int(r.get('Google Ads', r.get('Active Creatives Found', 0))):,} "
-                    f"| Meta: {int(r.get('Meta Ads', 0)):,} | LinkedIn: {int(r.get('LinkedIn Ads', 0)):,} | Formats: {r.get('Formats Breakdown', '—')}"
-                )
-            fb_sections.append(("1. Multi-Channel Competitor Ad Activity Scorecard", s_lines))
-        if creatives_df is not None and not creatives_df.empty:
-            c_lines = []
-            for _, r in creatives_df.head(160).iterrows():
-                ch_tag = r.get("Channel", "Google Ads")
-                c_lines.append(
-                    f"[{ch_tag} | {r.get('Competitor', '')} | {r.get('Format', '')}] Headline: {trunc_text(str(r.get('Headline', '—')), 88)} | CTA: {r.get('Call to Action', '—')}"
-                )
-                c_lines.append(f"   Desc: {trunc_text(str(r.get('Description / Ad Copy', '—')), 150)}")
-                c_lines.append(
-                    f"   Keywords/Themes: {trunc_text(str(r.get('Keywords / Copy Themes', '—')), 110)} | URL: {trunc_text(str(r.get('Destination URL', '—')), 52)} | {r.get('First Shown', '—')}..{r.get('Last Shown', '—')}"
-                )
-            fb_sections.append((f"2. Multi-Channel Ad Creatives Catalog ({len(creatives_df)} Ads)", c_lines))
-        if live_ads_df is not None and not live_ads_df.empty:
-            l_lines = []
-            for _, r in live_ads_df.head(80).iterrows():
-                se_v = r.get("Search Engine", "Google Ads")
-                kw_v = r.get("Triggering Keyword", r.get("Trending Keyword", "—"))
-                adv_v = r.get("Competitor", r.get("Advertiser", "—"))
-                hl_v = r.get("Headline", r.get("Ad Headline", "—"))
-                desc_v = r.get("Description / Ad Copy", r.get("Ad Description", "—"))
-                l_lines.append(f"[{se_v} | KW: {kw_v}] {adv_v} ({r.get('Ad Slot', 'Top')}): {trunc_text(str(hl_v), 82)} — {trunc_text(str(desc_v), 115)}")
-            fb_sections.append((f"3. Live Search Auction Keywords & Ads ({len(live_ads_df)} Hits)", l_lines))
-        if gemini_counter_md and str(gemini_counter_md).strip():
-            fb_sections.append(("4. Connext Multi-Channel Paid Counter-Strategy", [ln for ln in str(gemini_counter_md).splitlines() if ln.strip()]))
-        if not fb_sections:
-            fb_sections.append(("Report Status", ["No competitor ad creatives were found for the selected filters."]))
-        return _build_pure_python_pdf_fallback(title_str, sub_str, fb_sections), "Built-In PDF Engine"
+        pdf_b = _build_rich_visual_pdf_builtin(
+            title=title_str,
+            subtitle=sub_str,
+            summary_df=summary_df,
+            creatives_df=creatives_df,
+            live_ads_df=live_ads_df,
+            thumbs_map=thumbs_map,
+            gemini_counter_md=gemini_counter_md,
+        )
+        return pdf_b, f"Visual Multi-Column PDF ({len(thumbs_map)} thumbnails embedded)"
+
+
+def build_competitor_ads_html_report(
+    summary_df: pd.DataFrame,
+    creatives_df: pd.DataFrame,
+    live_ads_df: pd.DataFrame,
+    region_label: str = "United States (US)",
+    platform_label: str = "Google, Meta, LinkedIn & Bing",
+    days_back: int = 90,
+    gemini_counter_md: str = "",
+) -> str:
+    """Builds a standalone print-ready Connext Visual HTML Dossier with embedded images, playable videos & clickable URLs."""
+    gen_date = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
+    win_lbl = f"Last {days_back} Days" if int(days_back) > 0 else "All Available Time"
+    cards_html = []
+    if creatives_df is not None and not creatives_df.empty:
+        for _, r in creatives_df.head(150).iterrows():
+            ch = str(r.get("Channel") or "Google Ads")
+            comp = str(r.get("Competitor") or "")
+            fmt = str(r.get("Format") or "Ad")
+            plat = str(r.get("Platform") or "")
+            intent = str(r.get("Ad Intent") or "B2B Acquisition")
+            hl = str(r.get("Headline") or "—")
+            desc = str(r.get("Description / Ad Copy") or "—")
+            cta = str(r.get("Call to Action") or "—")
+            themes = str(r.get("Keywords / Copy Themes") or "—")
+            dest_u = str(r.get("Destination URL") or "").strip()
+            img_u = str(r.get("Preview / Image URL") or "").strip()
+            vid_u = str(r.get("Video URL") or "").strip()
+            lib_u = str(r.get("Ad Library Link") or r.get("Transparency Link") or "").strip()
+            dt_rng = f"{r.get('First Shown', '—')} → {r.get('Last Shown', '—')}"
+
+            ch_bg = {"Google Ads": "#005AAC", "Meta Ads": "#4F46E5", "LinkedIn Ads": "#0284C7"}.get(ch, "#005AAC")
+            if vid_u and re.search(r"\.(?:mp4|webm)(?:\?|$)|fbcdn\.net", vid_u, re.I):
+                media_blk = f'<video controls preload="none" poster="{html.escape(img_u, quote=True)}" style="width:100%;max-height:190px;border-radius:7px;background:#0B1221;"><source src="{html.escape(vid_u, quote=True)}" type="video/mp4"></video>'
+            elif img_u.startswith("http"):
+                media_blk = f'<a href="{html.escape(img_u, quote=True)}" target="_blank"><img src="{html.escape(img_u, quote=True)}" alt="{html.escape(comp)} ad" style="width:100%;max-height:190px;object-fit:contain;border-radius:7px;background:#F1F5F9;border:1px solid #E2E8F0;"/></a>'
+            else:
+                media_blk = f'<div style="height:105px;display:flex;align-items:center;justify-content:center;background:#F1F5F9;border:1px dashed #CBD5E1;border-radius:7px;color:#64748B;font-size:12px;font-weight:600;">{html.escape(fmt)} Creative (No Preview Image)</div>'
+
+            btns = []
+            if dest_u.startswith("http"):
+                btns.append(f'<a class="btn b-blue" href="{html.escape(dest_u, quote=True)}" target="_blank">Landing Page ↗</a>')
+            if vid_u.startswith("http"):
+                btns.append(f'<a class="btn b-red" href="{html.escape(vid_u, quote=True)}" target="_blank">Watch Video ↗</a>')
+            if img_u.startswith("http"):
+                btns.append(f'<a class="btn b-green" href="{html.escape(img_u, quote=True)}" target="_blank">Full Image ↗</a>')
+            if lib_u.startswith("http"):
+                btns.append(f'<a class="btn b-ind" href="{html.escape(lib_u, quote=True)}" target="_blank">Ad Library ↗</a>')
+
+            cards_html.append(
+                f'<div class="card">'
+                f'<div class="card-top"><span class="pill" style="background:{ch_bg};">{html.escape(ch)}</span>'
+                f'<span class="rival">{html.escape(comp)}</span>'
+                f'<span class="fmt">{html.escape(fmt)}</span></div>'
+                f'<div class="media">{media_blk}</div>'
+                f'<div class="hl">{html.escape(hl)}</div>'
+                f'<div class="desc">{html.escape(desc)}</div>'
+                f'<div class="meta"><strong>CTA:</strong> {html.escape(cta)} &nbsp;•&nbsp; <strong>Platform:</strong> {html.escape(plat)} &nbsp;•&nbsp; <strong>Intent:</strong> {html.escape(intent)}</div>'
+                f'<div class="meta"><strong>Themes:</strong> {html.escape(themes)} &nbsp;•&nbsp; <strong>Dates:</strong> {html.escape(dt_rng)}</div>'
+                f'<div class="btns">{"".join(btns)}</div>'
+                f'</div>'
+            )
+
+    sc_rows_html = ""
+    if summary_df is not None and not summary_df.empty:
+        for _, r in summary_df.iterrows():
+            sc_rows_html += (
+                f"<tr><td><strong>{html.escape(str(r.get('Competitor', '')))}</strong></td>"
+                f"<td>{html.escape(str(r.get('Domain', '')))}</td>"
+                f"<td>{int(r.get('Google Ads', 0)):,}</td><td>{int(r.get('Meta Ads', 0)):,}</td><td>{int(r.get('LinkedIn Ads', 0)):,}</td>"
+                f"<td>{int(r.get('Image Ads', 0)):,}</td><td>{int(r.get('Video Ads', 0)):,}</td>"
+                f"<td>{html.escape(str(r.get('Formats Breakdown', '—')))}</td><td>{html.escape(str(r.get('Latest Shown', '—')))}</td></tr>"
+            )
+
+    live_rows_html = ""
+    if live_ads_df is not None and not live_ads_df.empty:
+        for _, r in live_ads_df.head(80).iterrows():
+            lp = str(r.get("Destination URL") or "")
+            lp_a = f'<a href="{html.escape(lp, quote=True)}" target="_blank">{html.escape(trunc_text(lp, 45))}</a>' if lp.startswith("http") else "—"
+            live_rows_html += (
+                f"<tr><td><strong>{html.escape(str(r.get('Search Engine', 'Google')))}</strong></td>"
+                f"<td>{html.escape(str(r.get('Triggering Keyword', '—')))}</td>"
+                f"<td>{html.escape(str(r.get('Competitor', '—')))}</td>"
+                f"<td><strong>{html.escape(str(r.get('Headline', '—')))}</strong></td>"
+                f"<td>{html.escape(str(r.get('Description / Ad Copy', '—')))}</td>"
+                f"<td>{lp_a}</td></tr>"
+            )
+
+    gem_sec = (
+        f'<h2>4. Gemini Multi-Channel Paid Counter-Strategy</h2><div class="gem">{html.escape(gemini_counter_md).replace(chr(10), "<br/>")}</div>'
+        if (gemini_counter_md and str(gemini_counter_md).strip()) else ""
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/><title>Connext Global — Visual Competitor Ads Dossier</title>
+<style>
+body{{font-family:Inter,-apple-system,Segoe UI,sans-serif;background:#F3F5F9;color:#0F172A;margin:0;padding:0;}}
+.hdr{{background:#0B1221;color:#fff;padding:22px 28px;border-bottom:4px solid #E58B25;}}
+.hdr h1{{margin:0 0 6px 0;font-size:20px;}} .hdr p{{margin:0;color:#CBD5E1;font-size:12.5px;}}
+.wrap{{max-width:1360px;margin:20px auto;padding:0 20px 40px 20px;}}
+h2{{color:#005AAC;font-size:16px;border-bottom:1px solid #CBD5E1;padding-bottom:6px;margin:24px 0 12px 0;}}
+table{{width:100%;border-collapse:collapse;background:#fff;border:1px solid #CBD5E1;font-size:12.5px;}}
+th{{background:#005AAC;color:#fff;text-align:left;padding:8px 10px;}} td{{padding:7px 10px;border-top:1px solid #E2E8F0;vertical-align:top;}}
+tr:nth-child(even) td{{background:#F8FAFC;}}
+.grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}}
+@media(max-width:1000px){{.grid{{grid-template-columns:repeat(2,minmax(0,1fr));}}}}
+@media print{{body{{background:#fff;}} .card{{break-inside:avoid;}}}}
+.card{{background:#fff;border:1px solid #CBD5E1;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;}}
+.card-top{{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}}
+.pill{{color:#fff;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:4px;text-transform:uppercase;}}
+.rival{{font-weight:700;font-size:13px;}} .fmt{{margin-left:auto;font-size:11px;color:#475569;background:#F1F5F9;padding:2px 7px;border-radius:4px;}}
+.hl{{font-weight:700;font-size:13.5px;line-height:1.35;}} .desc{{font-size:12px;color:#334155;line-height:1.45;}}
+.meta{{font-size:11px;color:#64748B;line-height:1.4;}}
+.btns{{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px;}}
+.btn{{text-decoration:none;font-size:11px;font-weight:600;padding:4px 8px;border-radius:5px;border:1px solid #CBD5E1;}}
+.b-blue{{color:#005AAC;background:#EFF6FF;border-color:#BFDBFE;}} .b-red{{color:#DC2626;background:#FEF2F2;border-color:#FECACA;}}
+.b-green{{color:#059669;background:#ECFDF5;border-color:#A7F3D0;}} .b-ind{{color:#4F46E5;background:#EEF2FF;border-color:#C7D2FE;}}
+.gem{{background:#fff;border:1px solid #C7D2FE;border-left:4px solid #4F46E5;border-radius:8px;padding:14px;font-size:13px;line-height:1.55;}}
+</style></head><body>
+<div class="hdr"><h1>Connext Global — Visual Multi-Channel Competitor Ads Dossier</h1>
+<p>Region: {html.escape(region_label)} &nbsp;|&nbsp; Channels: {html.escape(platform_label)} &nbsp;|&nbsp; Window: {html.escape(win_lbl)} &nbsp;|&nbsp; Generated: {html.escape(gen_date)} &nbsp;|&nbsp; Print to PDF (Ctrl+P) anytime</p></div>
+<div class="wrap">
+{"<h2>1. Multi-Channel Competitor Scorecard</h2><table><thead><tr><th>Competitor</th><th>Domain</th><th>Google</th><th>Meta</th><th>LinkedIn</th><th>Images</th><th>Videos</th><th>Formats</th><th>Latest</th></tr></thead><tbody>" + sc_rows_html + "</tbody></table>" if sc_rows_html else ""}
+<h2>2. Visual Ad Creatives Gallery ({len(cards_html)} Ads)</h2>
+<div class="grid">{"".join(cards_html) or "<p>No creatives loaded.</p>"}</div>
+{"<h2>3. Live Search Auction Ads (Google & Bing)</h2><table><thead><tr><th>Engine</th><th>Keyword</th><th>Advertiser</th><th>Headline</th><th>Description</th><th>Landing URL</th></tr></thead><tbody>" + live_rows_html + "</tbody></table>" if live_rows_html else ""}
+{gem_sec}
+</div></body></html>"""
 
 
 def _is_trends_rising_relevant(rq_clean: str, strict_b2b: bool = True) -> bool:
@@ -13450,91 +14126,17 @@ elif active_module == "comp_ads":
                 st.success(_cat_msg_s)
 
         if not _cat_sum_df.empty or not _cat_cr_df.empty or not _cat_live_df.empty:
-            _gem_cs_pair = st.session_state.get("gem_mc_ad_counter") or st.session_state.get("gem_ad_counter")
-            _gem_cs_txt = _gem_cs_pair[0] if isinstance(_gem_cs_pair, tuple) else ""
-            _pdf_bytes, _pdf_engine = build_competitor_ads_pdf_bytes(
-                _cat_sum_df,
-                _cat_cr_df,
-                _cat_live_df,
-                region_label=_cat_reg_u,
-                platform_label=_cat_plat_u,
-                days_back=_cat_days_u,
-                gemini_counter_md=_gem_cs_txt or "",
-            )
-            _xlsx_sheets = {"Multi-Channel Scorecard": _cat_sum_df, "All Creatives": _cat_cr_df}
-            if not _cat_cr_df.empty and "Channel" in _cat_cr_df.columns:
-                for _ch_s in ("Google Ads", "Meta Ads", "LinkedIn Ads"):
-                    _sub_ch = _cat_cr_df[_cat_cr_df["Channel"] == _ch_s]
-                    if not _sub_ch.empty:
-                        _xlsx_sheets[_ch_s] = _sub_ch
-            if not _cat_live_df.empty:
-                _xlsx_sheets["Live Google & Bing SERP"] = _cat_live_df
-            _ads_xlsx_bytes = build_enterprise_excel_bytes(_xlsx_sheets)
-            _dt_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
-
-            with st.container(border=True):
-                st.markdown(f"#### :material/picture_as_pdf: Export Multi-Channel Competitor Ads Dossier (`{_pdf_engine}`)")
-                ex_c1, ex_c2, ex_c3, ex_c4 = st.columns([1.45, 1.25, 0.95, 1.25])
-                ex_c1.download_button(
-                    "Download Full Ads Report (.pdf)",
-                    _pdf_bytes,
-                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.pdf",
-                    mime="application/pdf",
-                    icon=":material/picture_as_pdf:",
-                    type="primary",
-                    key="dl_comp_ads_pdf",
-                    width="stretch",
-                )
-                ex_c2.download_button(
-                    "Download Workbook (.xlsx)",
-                    _ads_xlsx_bytes,
-                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    icon=":material/table_view:",
-                    key="dl_comp_ads_xlsx",
-                    width="stretch",
-                )
-                ex_c3.download_button(
-                    "Creatives (.csv)",
-                    _cat_cr_df.to_csv(index=False).encode("utf-8") if not _cat_cr_df.empty else b"",
-                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.csv",
-                    mime="text/csv",
-                    icon=":material/download:",
-                    disabled=_cat_cr_df.empty,
-                    key="dl_comp_ads_csv",
-                    width="stretch",
-                )
-                if gemini_secret_key and ex_c4.button(
-                    "Add Gemini Counter-Strategy to PDF",
-                    icon=":material/auto_awesome:",
-                    key="btn_gem_mc_counter",
-                    width="stretch",
-                ):
-                    with st.spinner("Synthesizing multi-channel rival messaging & Connext counter-angles..."):
-                        _mc_snap = {
-                            "creatives_sample": _cat_cr_df.head(20)[["Channel", "Competitor", "Format", "Headline", "Description / Ad Copy", "Call to Action"]].to_dict(orient="records") if not _cat_cr_df.empty else [],
-                            "live_serp_sample": _cat_live_df.head(15)[["Search Engine", "Triggering Keyword", "Competitor", "Headline", "Description / Ad Copy"]].to_dict(orient="records") if not _cat_live_df.empty else [],
-                        }
-                        _mc_prompt = f"""You are Head of Paid Media for Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
-Analyze these LIVE competitor ads captured across Google, Meta, LinkedIn, and Bing:
-{json.dumps(_mc_snap, indent=2)}
-
-Return a sharp multi-channel counter-strategy (concise, executive-ready):
-1. **Cross-Channel Rival Patterns (3 bullets):** What hooks/offers rivals repeat on Google/Bing Search vs. LinkedIn & Meta social creatives.
-2. **Connext Differentiation Angles (3 bullets):** How to win using Connext's co-management, high retention, transparent pricing & SOC 2/HIPAA compliance.
-3. **5 Search Counter-Headlines (<=30 chars each)** + **2 Social Ad Hooks (LinkedIn & Meta)** ready to launch."""
-                        _mc_txt, _mc_mod = query_gemini_deep_ai(_mc_prompt, gemini_secret_key, mode="balanced")
-                        st.session_state["gem_mc_ad_counter"] = (_mc_txt, _mc_mod)
-                        st.rerun()
-
-                if "gem_mc_ad_counter" in st.session_state:
-                    _mc_t, _mc_m = st.session_state["gem_mc_ad_counter"]
-                    if _mc_t:
-                        st.success(f"Gemini Multi-Channel Counter-Strategy embedded in Section 4 of the PDF above (`{_mc_m}`).")
-                        with st.expander("Preview Embedded Counter-Strategy", expanded=False):
-                            st.markdown(_mc_t)
-                    else:
-                        st.error(_mc_m)
+            # Ensure backward compatibility if session_state holds pre-v21 cached DataFrames
+            if not _cat_cr_df.empty:
+                if "Video URL" not in _cat_cr_df.columns:
+                    _cat_cr_df = _cat_cr_df.assign(**{"Video URL": ""})
+                if "Ad Intent" not in _cat_cr_df.columns:
+                    _cat_cr_df = _cat_cr_df.assign(**{
+                        "Ad Intent": _cat_cr_df.apply(
+                            lambda r: _classify_ad_intent(r.get("Headline", ""), r.get("Description / Ad Copy", ""), r.get("Call to Action", ""), r.get("Destination URL", "")),
+                            axis=1,
+                        )
+                    })
 
             if not _cat_sum_df.empty:
                 with st.container(border=True):
@@ -13556,44 +14158,247 @@ Return a sharp multi-channel counter-strategy (concise, executive-ready):
                         },
                     )
 
+            # Filter Creatives FIRST so Visual Gallery, Table & Exports (PDF/HTML/Excel/CSV) all stay in sync!
+            _v_cr = _cat_cr_df.copy()
             if not _cat_cr_df.empty:
                 with st.container(border=True):
-                    st.markdown(f"#### :material/ads_click: Downloaded Multi-Channel Ad Creatives ({len(_cat_cr_df):,})")
-                    cf0, cf1, cf2, cf3 = st.columns([0.95, 1.1, 0.95, 1.25])
+                    _vh1, _vh2 = st.columns([2.2, 1.4])
+                    _vh1.markdown(f"#### :material/ads_click: Downloaded Multi-Channel Ad Creatives ({len(_cat_cr_df):,})")
+                    with _vh2:
+                        _cr_view_mode = render_segmented(
+                            "Creative View Mode",
+                            ["Visual Ad Gallery (Cards)", "Structured Table (with Images)"],
+                            "Visual Ad Gallery (Cards)",
+                            key="seg_cr_view_mode",
+                        )
+
+                    cf0, cf1, cf2, cf3 = st.columns([0.9, 1.0, 0.9, 1.25])
                     _cr_ch_opts = ["All Channels"] + (sorted(_cat_cr_df["Channel"].dropna().unique().tolist()) if "Channel" in _cat_cr_df.columns else [])
                     _cr_comp_opts = ["All Competitors"] + sorted(_cat_cr_df["Competitor"].dropna().unique().tolist())
                     _cr_fmt_opts = ["All Formats"] + sorted(_cat_cr_df["Format"].dropna().unique().tolist())
                     _sel_cr_ch = cf0.selectbox("Channel:", _cr_ch_opts, key="sel_cr_ch")
                     _sel_cr_c = cf1.selectbox("Competitor:", _cr_comp_opts, key="sel_cr_comp")
                     _sel_cr_f = cf2.selectbox("Format:", _cr_fmt_opts, key="sel_cr_fmt")
-                    _cr_q = cf3.text_input("Search Headlines / Copy / URL:", placeholder="e.g., billing, accounting, save", key="in_cr_q")
+                    _cr_q = cf3.text_input("Search Headlines / Copy / URL:", placeholder="e.g., billing, accounting, -hiring", key="in_cr_q")
 
-                    _v_cr = _cat_cr_df.copy()
+                    _fl1, _fl2 = st.columns([1.4, 2.2])
+                    _hide_hiring_ads = _fl1.checkbox("Hide Recruiting / Job-Hiring Ads (B2B Only)", value=False, key="chk_hide_hiring_ads")
+                    _only_with_media = _fl2.checkbox("Only Show Ads With Image or Video Media", value=False, key="chk_only_media_ads")
+
                     if _sel_cr_ch != "All Channels" and "Channel" in _v_cr.columns:
                         _v_cr = _v_cr[_v_cr["Channel"] == _sel_cr_ch]
                     if _sel_cr_c != "All Competitors":
                         _v_cr = _v_cr[_v_cr["Competitor"] == _sel_cr_c]
                     if _sel_cr_f != "All Formats":
                         _v_cr = _v_cr[_v_cr["Format"] == _sel_cr_f]
+                    if _hide_hiring_ads and "Ad Intent" in _v_cr.columns:
+                        _v_cr = _v_cr[_v_cr["Ad Intent"] != "Recruiting / Hiring"]
+                    if _only_with_media:
+                        _has_img_m = _v_cr["Preview / Image URL"].astype(str).str.startswith("http") if "Preview / Image URL" in _v_cr.columns else False
+                        _has_vid_m = _v_cr["Video URL"].astype(str).str.startswith("http") if "Video URL" in _v_cr.columns else False
+                        _v_cr = _v_cr[_has_img_m | _has_vid_m]
                     if _cr_q.strip():
                         _ci, _ce = _parse_search_terms(_cr_q)
                         _v_cr = _v_cr[_v_cr.apply(lambda r: _matches_search_terms(f"{r.get('Channel', '')} {r['Competitor']} {r['Headline']} {r['Description / Ad Copy']} {r['Keywords / Copy Themes']} {r['Destination URL']}", _ci, _ce), axis=1)]
 
-                    st.caption(f"Showing **{len(_v_cr):,}** of **{len(_cat_cr_df):,}** downloaded creatives.")
-                    _link_col = "Ad Library Link" if "Ad Library Link" in _v_cr.columns else "Transparency Link"
-                    _disp_cols = [c for c in ["Channel", "Competitor", "Format", "Platform", "Headline", "Description / Ad Copy", "Call to Action", "Keywords / Copy Themes", "Destination URL", "First Shown", "Last Shown", _link_col] if c in _v_cr.columns]
-                    st.dataframe(
-                        _v_cr[_disp_cols],
-                        width="stretch",
-                        hide_index=True,
-                        key="tbl_ads_cat_creatives",
-                        column_config={
-                            "Headline": st.column_config.TextColumn("Headline", width="medium"),
-                            "Description / Ad Copy": st.column_config.TextColumn("Description / Ad Copy", width="large"),
-                            "Destination URL": st.column_config.LinkColumn("Landing URL"),
-                            _link_col: st.column_config.LinkColumn("Preview", display_text="View Ad ↗"),
-                        },
-                    )
+                    _n_v_img = int(_v_cr["Preview / Image URL"].astype(str).str.startswith("http").sum()) if (not _v_cr.empty and "Preview / Image URL" in _v_cr.columns) else 0
+                    _n_v_vid = int(_v_cr["Video URL"].astype(str).str.startswith("http").sum()) if (not _v_cr.empty and "Video URL" in _v_cr.columns) else 0
+                    st.caption(f"Showing **{len(_v_cr):,}** of **{len(_cat_cr_df):,}** creatives (**{_n_v_img}** with images • **{_n_v_vid}** with videos). Exports below use this exact filtered set.")
+
+                    if _v_cr.empty:
+                        st.info("No creatives match your active filters above.")
+                    elif _cr_view_mode == "Visual Ad Gallery (Cards)":
+                        _max_cards = st.slider("Cards to Preview in Gallery:", 6, max(6, min(60, len(_v_cr))), min(18, len(_v_cr)), step=6, key="sl_gallery_cards") if len(_v_cr) > 6 else len(_v_cr)
+                        _ch_badge_css = {"Google Ads": "#005AAC", "Meta Ads": "#4F46E5", "LinkedIn Ads": "#0284C7"}
+                        _cards_df = _v_cr.head(int(_max_cards)).reset_index(drop=True)
+                        for _row_start in range(0, len(_cards_df), 3):
+                            _g_cols = st.columns(3)
+                            for _c_off in range(3):
+                                _idx_c = _row_start + _c_off
+                                if _idx_c >= len(_cards_df):
+                                    break
+                                _cr_row = _cards_df.iloc[_idx_c]
+                                with _g_cols[_c_off]:
+                                    with st.container(border=True):
+                                        _ch_v = str(_cr_row.get("Channel") or "Google Ads")
+                                        _cp_v = str(_cr_row.get("Competitor") or "")
+                                        _fm_v = str(_cr_row.get("Format") or "Ad")
+                                        _in_v = str(_cr_row.get("Ad Intent") or "B2B Acquisition")
+                                        _bg_ch = _ch_badge_css.get(_ch_v, "#005AAC")
+                                        _in_cls = "cnxt-chip cnxt-chip-warn" if "Recruiting" in _in_v else "cnxt-chip cnxt-chip-ok"
+                                        st.markdown(
+                                            f'<div style="display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;margin-bottom:6px;">'
+                                            f'<span style="background:{_bg_ch};color:#fff;font-size:0.68rem;font-weight:700;padding:2px 7px;border-radius:4px;">{html.escape(_ch_v.upper())}</span>'
+                                            f'<strong style="font-size:0.84rem;">{html.escape(_cp_v)}</strong>'
+                                            f'<span class="{_in_cls}" style="font-size:0.65rem;">{html.escape(_fm_v)}</span>'
+                                            f'</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                        _im_u = str(_cr_row.get("Preview / Image URL") or "").strip()
+                                        _vd_u = str(_cr_row.get("Video URL") or "").strip()
+                                        if _vd_u and re.search(r"\.(?:mp4|webm)(?:\?|$)|fbcdn\.net", _vd_u, re.I):
+                                            try:
+                                                st.video(_vd_u)
+                                            except Exception:
+                                                if _im_u.startswith("http"):
+                                                    st.image(_im_u, width="stretch")
+                                        elif _im_u.startswith("http"):
+                                            st.image(_im_u, width="stretch")
+                                        else:
+                                            st.markdown(
+                                                f'<div style="background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:6px;padding:14px 10px;text-align:center;color:#64748B;font-size:0.76rem;margin-bottom:6px;">{html.escape(_fm_v)} Ad • No Public Preview Image</div>',
+                                                unsafe_allow_html=True,
+                                            )
+                                        st.markdown(f"**{trunc_text(str(_cr_row.get('Headline') or '—'), 95)}**")
+                                        _dc_s = str(_cr_row.get("Description / Ad Copy") or "—")
+                                        if _dc_s != "—":
+                                            st.caption(trunc_text(_dc_s, 210))
+                                        _ct_s = str(_cr_row.get("Call to Action") or "—")
+                                        _dt_f = str(_cr_row.get("First Shown") or "—")
+                                        _dt_l = str(_cr_row.get("Last Shown") or "—")
+                                        st.markdown(
+                                            f'<div style="font-size:0.73rem;color:#475569;margin-bottom:6px;">'
+                                            f'<strong>CTA:</strong> {html.escape(_ct_s)} &nbsp;•&nbsp; <strong>Dates:</strong> {html.escape(_dt_f)} → {html.escape(_dt_l)}</div>',
+                                            unsafe_allow_html=True,
+                                        )
+                                        _du = str(_cr_row.get("Destination URL") or "").strip()
+                                        _lu = str(_cr_row.get("Ad Library Link") or _cr_row.get("Transparency Link") or "").strip()
+                                        _lk_html = []
+                                        if _du.startswith("http"):
+                                            _lk_html.append(f'<a href="{html.escape(_du, quote=True)}" target="_blank" style="color:#005AAC;font-weight:600;text-decoration:none;">Landing ↗</a>')
+                                        if _vd_u.startswith("http"):
+                                            _lk_html.append(f'<a href="{html.escape(_vd_u, quote=True)}" target="_blank" style="color:#DC2626;font-weight:600;text-decoration:none;">Watch Video ↗</a>')
+                                        if _im_u.startswith("http"):
+                                            _lk_html.append(f'<a href="{html.escape(_im_u, quote=True)}" target="_blank" style="color:#059669;font-weight:600;text-decoration:none;">Image ↗</a>')
+                                        if _lu.startswith("http"):
+                                            _lk_html.append(f'<a href="{html.escape(_lu, quote=True)}" target="_blank" style="color:#4F46E5;font-weight:600;text-decoration:none;">Ad Library ↗</a>')
+                                        if _lk_html:
+                                            st.markdown(f'<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:0.76rem;border-top:1px solid #F1F5F9;padding-top:6px;">{" &nbsp;|&nbsp; ".join(_lk_html)}</div>', unsafe_allow_html=True)
+                    else:
+                        _link_col = "Ad Library Link" if "Ad Library Link" in _v_cr.columns else "Transparency Link"
+                        _disp_cols = [c for c in ["Preview / Image URL", "Channel", "Competitor", "Ad Intent", "Format", "Platform", "Headline", "Description / Ad Copy", "Call to Action", "Keywords / Copy Themes", "Destination URL", "Video URL", "First Shown", "Last Shown", _link_col] if c in _v_cr.columns]
+                        st.dataframe(
+                            _v_cr[_disp_cols],
+                            width="stretch",
+                            hide_index=True,
+                            key="tbl_ads_cat_creatives",
+                            column_config={
+                                "Preview / Image URL": st.column_config.ImageColumn("Visual", width="small"),
+                                "Headline": st.column_config.TextColumn("Headline", width="medium"),
+                                "Description / Ad Copy": st.column_config.TextColumn("Description / Ad Copy", width="large"),
+                                "Destination URL": st.column_config.LinkColumn("Landing URL"),
+                                "Video URL": st.column_config.LinkColumn("Video", display_text="Watch ↗"),
+                                _link_col: st.column_config.LinkColumn("Ad Library", display_text="View Ad ↗"),
+                            },
+                        )
+
+            # Build Visual PDF (with embedded images & clickable links), Visual HTML, Multi-Sheet Excel & CSV
+            _gem_cs_pair = st.session_state.get("gem_mc_ad_counter") or st.session_state.get("gem_ad_counter")
+            _gem_cs_txt = _gem_cs_pair[0] if isinstance(_gem_cs_pair, tuple) else ""
+            _export_cr_df = _v_cr if not _v_cr.empty else _cat_cr_df
+            _pdf_bytes, _pdf_engine = build_competitor_ads_pdf_bytes(
+                _cat_sum_df,
+                _export_cr_df,
+                _cat_live_df,
+                region_label=_cat_reg_u,
+                platform_label=_cat_plat_u,
+                days_back=_cat_days_u,
+                gemini_counter_md=_gem_cs_txt or "",
+                embed_thumbnails=True,
+            )
+            _html_dossier_str = build_competitor_ads_html_report(
+                _cat_sum_df,
+                _export_cr_df,
+                _cat_live_df,
+                region_label=_cat_reg_u,
+                platform_label=_cat_plat_u,
+                days_back=_cat_days_u,
+                gemini_counter_md=_gem_cs_txt or "",
+            )
+            _xlsx_sheets = {"Multi-Channel Scorecard": _cat_sum_df, "All Creatives": _export_cr_df}
+            if not _export_cr_df.empty and "Channel" in _export_cr_df.columns:
+                for _ch_s in ("Google Ads", "Meta Ads", "LinkedIn Ads"):
+                    _sub_ch = _export_cr_df[_export_cr_df["Channel"] == _ch_s]
+                    if not _sub_ch.empty:
+                        _xlsx_sheets[_ch_s] = _sub_ch
+            if not _cat_live_df.empty:
+                _xlsx_sheets["Live Google & Bing SERP"] = _cat_live_df
+            _ads_xlsx_bytes = build_enterprise_excel_bytes(_xlsx_sheets)
+            _dt_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
+
+            with st.container(border=True):
+                st.markdown(f"#### :material/picture_as_pdf: Export Visual Competitor Ads Dossier (`{_pdf_engine}`)")
+                st.caption("Separated multi-column layout with embedded creative images, video links, full ad copy, CTAs, and clickable Landing & Ad Library URLs.")
+                ex_c1, ex_c2, ex_c3, ex_c4, ex_c5 = st.columns([1.35, 1.15, 1.10, 0.85, 1.25])
+                ex_c1.download_button(
+                    "Download Visual Report (.pdf)",
+                    _pdf_bytes,
+                    file_name=f"connext_visual_competitor_ads_{_dt_tag}.pdf",
+                    mime="application/pdf",
+                    icon=":material/picture_as_pdf:",
+                    type="primary",
+                    key="dl_comp_ads_pdf",
+                    width="stretch",
+                )
+                ex_c2.download_button(
+                    "Interactive Visual (.html)",
+                    _html_dossier_str.encode("utf-8"),
+                    file_name=f"connext_visual_competitor_ads_{_dt_tag}.html",
+                    mime="text/html",
+                    icon=":material/web:",
+                    key="dl_comp_ads_html",
+                    width="stretch",
+                )
+                ex_c3.download_button(
+                    "Workbook (.xlsx)",
+                    _ads_xlsx_bytes,
+                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    icon=":material/table_view:",
+                    key="dl_comp_ads_xlsx",
+                    width="stretch",
+                )
+                ex_c4.download_button(
+                    "CSV",
+                    _export_cr_df.to_csv(index=False).encode("utf-8") if not _export_cr_df.empty else b"",
+                    file_name=f"connext_multichannel_competitor_ads_{_dt_tag}.csv",
+                    mime="text/csv",
+                    icon=":material/download:",
+                    disabled=_export_cr_df.empty,
+                    key="dl_comp_ads_csv",
+                    width="stretch",
+                )
+                if gemini_secret_key and ex_c5.button(
+                    "Add Gemini Strategy to PDF",
+                    icon=":material/auto_awesome:",
+                    key="btn_gem_mc_counter",
+                    width="stretch",
+                ):
+                    with st.spinner("Synthesizing multi-channel rival messaging & Connext counter-angles..."):
+                        _mc_snap = {
+                            "creatives_sample": _export_cr_df.head(20)[["Channel", "Competitor", "Format", "Headline", "Description / Ad Copy", "Call to Action"]].to_dict(orient="records") if not _export_cr_df.empty else [],
+                            "live_serp_sample": _cat_live_df.head(15)[["Search Engine", "Triggering Keyword", "Competitor", "Headline", "Description / Ad Copy"]].to_dict(orient="records") if not _cat_live_df.empty else [],
+                        }
+                        _mc_prompt = f"""You are Head of Paid Media for Connext Global Solutions (US co-managed offshore & nearshore staffing in Philippines, Colombia, Mexico, India).
+Analyze these LIVE competitor ads captured across Google, Meta, LinkedIn, and Bing:
+{json.dumps(_mc_snap, indent=2)}
+
+Return a sharp multi-channel counter-strategy (concise, executive-ready):
+1. **Cross-Channel Rival Patterns (3 bullets):** What hooks/offers rivals repeat on Google/Bing Search vs. LinkedIn & Meta social creatives.
+2. **Connext Differentiation Angles (3 bullets):** How to win using Connext's co-management, high retention, transparent pricing & SOC 2/HIPAA compliance.
+3. **5 Search Counter-Headlines (<=30 chars each)** + **2 Social Ad Hooks (LinkedIn & Meta)** ready to launch."""
+                        _mc_txt, _mc_mod = query_gemini_deep_ai(_mc_prompt, gemini_secret_key, mode="balanced")
+                        st.session_state["gem_mc_ad_counter"] = (_mc_txt, _mc_mod)
+                        st.rerun()
+
+                if "gem_mc_ad_counter" in st.session_state:
+                    _mc_t, _mc_m = st.session_state["gem_mc_ad_counter"]
+                    if _mc_t:
+                        st.success(f"Gemini Multi-Channel Counter-Strategy embedded in Section 4 of the PDF & HTML exports above (`{_mc_m}`).")
+                        with st.expander("Preview Embedded Counter-Strategy", expanded=False):
+                            st.markdown(_mc_t)
+                    else:
+                        st.error(_mc_m)
 
             if not _cat_live_df.empty:
                 with st.container(border=True):
