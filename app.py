@@ -2163,7 +2163,55 @@ def classify_sector(text: str) -> str:
 
 _EXCEL_ILLEGAL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
+
 def build_enterprise_excel_bytes(sheets_dict: dict[str, pd.DataFrame]) -> bytes:
+    """
+    Exports an executive Connext-branded multi-sheet Excel workbook (.xlsx):
+      • Connext Navy (#0B1221) bold white headers with Gold (#E58B25) bottom accent border
+      • Frozen header row (A2), Excel AutoFilter, alternating zebra striping & crisp grid borders
+      • Automatic number/currency/percentage/rank formatting + semantic emerald/red/amber status highlights
+      • Real clickable blue hyperlinks for URL cells + Landscape fit-to-1-page-wide print setup.
+    """
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    hdr_fill = PatternFill("solid", fgColor="0B1221")
+    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    zebra_fill = PatternFill("solid", fgColor="F8FAFC")
+    white_fill = PatternFill("solid", fgColor="FFFFFF")
+    body_font = Font(name="Calibri", size=10, color="0F172A")
+    link_font = Font(name="Calibri", size=10, color="005AAC", underline="single")
+
+    ok_fill = PatternFill("solid", fgColor="ECFDF5")
+    ok_font = Font(name="Calibri", size=10, bold=True, color="065F46")
+    red_fill = PatternFill("solid", fgColor="FEF2F2")
+    red_font = Font(name="Calibri", size=10, bold=True, color="991B1B")
+    warn_fill = PatternFill("solid", fgColor="FFFBEB")
+    warn_font = Font(name="Calibri", size=10, bold=True, color="92400E")
+    blue_fill = PatternFill("solid", fgColor="EFF6FF")
+    blue_font = Font(name="Calibri", size=10, bold=True, color="1E40AF")
+
+    thin_side = Side(style="thin", color="E2E8F0")
+    gold_side = Side(style="medium", color="E58B25")
+    hdr_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=gold_side)
+    cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+    def _classify_excel_col_fmt(col_name: str) -> str:
+        cl = str(col_name or "").lower()
+        if any(k in cl for k in ("bid", "spend", "cpc", "cost ($)", "wastedspend")):
+            return "$#,##0.00"
+        if "ctr" in cl:
+            return '0.00"%"'
+        if any(k in cl for k in ("share (%)", "%", "pct", "change", "growth")):
+            return '+#,##0.0"%";-#,##0.0"%";0.0"%"' if any(k in cl for k in ("change", "growth", "pct", "during", "after")) else '0.0"%"'
+        if any(k in cl for k in ("rank move", "pos_shift", "move")):
+            return "+0.0;-0.0;0.0"
+        if any(k in cl for k in ("pos", "rank", "velocity", "flesch", "avg words", "clicks/d", "impr./d", "/ day", "interest")):
+            return "#,##0.0"
+        if any(k in cl for k in ("impr", "click", "count", "ads", "words", "queries", "pages", "volume", "searches", "score", "days", "sitemaps", "archive", "comments")):
+            return "#,##0"
+        return ""
+
     buf = io.BytesIO()
     sheets_written = 0
     used_sheet_names: set[str] = set()
@@ -2192,16 +2240,904 @@ def build_enterprise_excel_bytes(sheets_dict: dict[str, pd.DataFrame]) -> bytes:
                     )
             out_df.to_excel(writer, sheet_name=safe_name, index=False)
             ws = writer.sheets[safe_name]
-            for col_cells in ws.columns:
-                max_len = max((len(str(c.value or "")) for c in col_cells), default=10)
-                ws.column_dimensions[col_cells[0].column_letter].width = min(max(max_len + 3, 12), 48)
+            n_rows = len(out_df) + 1
+            n_cols = len(out_df.columns)
+            col_names = list(out_df.columns)
+            col_fmts = [_classify_excel_col_fmt(cn) for cn in col_names]
+
+            ws.row_dimensions[1].height = 26
+            ws.freeze_panes = "A2"
+            if n_cols >= 1 and n_rows >= 2:
+                ws.auto_filter.ref = f"A1:{get_column_letter(n_cols)}{n_rows}"
+
+            # Style Header Row
+            for c_idx in range(1, n_cols + 1):
+                h_cell = ws.cell(row=1, column=c_idx)
+                h_cell.fill = hdr_fill
+                h_cell.font = hdr_font
+                h_cell.border = hdr_border
+                h_cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+
+            # Style Data Rows (cap styling cleanly at 2,500 rows for ultra-fast exports)
+            style_row_cap = min(n_rows, 2501)
+            for r_idx in range(2, style_row_cap + 1):
+                base_fill = zebra_fill if (r_idx % 2 == 1) else white_fill
+                for c_idx in range(1, n_cols + 1):
+                    cell = ws.cell(row=r_idx, column=c_idx)
+                    val = cell.value
+                    cn_low = str(col_names[c_idx - 1]).lower()
+                    cell.border = cell_border
+                    cell.fill = base_fill
+                    cell.font = body_font
+                    cell.alignment = Alignment(vertical="top", wrap_text=(len(str(val or "")) > 48))
+
+                    if isinstance(val, (int, float)) and not isinstance(val, bool):
+                        fmt_s = col_fmts[c_idx - 1]
+                        if fmt_s:
+                            cell.number_format = fmt_s
+                        cell.alignment = Alignment(horizontal="right", vertical="top")
+                        if any(k in cn_low for k in ("change", "delta", "move", "during %", "after %", "growth")):
+                            if float(val) > 0:
+                                cell.fill, cell.font = ok_fill, ok_font
+                            elif float(val) < 0:
+                                cell.fill, cell.font = red_fill, red_font
+                    elif isinstance(val, str):
+                        vs = val.strip()
+                        vl = vs.lower()
+                        if vs.startswith(("http://", "https://")) and " " not in vs and len(vs) <= 255:
+                            cell.hyperlink = vs
+                            cell.font = link_font
+                        elif any(k in cn_low for k in ("status", "verdict", "priority", "outcome", "trajectory", "funnel", "intent", "change", "growth", "action")):
+                            if vl.startswith(("+", "p0", "clear winner", "gaining", "covered", "completed", "yes", "pass", "b2b acquisition", "bofu", "positive")):
+                                cell.fill, cell.font = ok_fill, ok_font
+                            elif vl.startswith(("-", "▼", "dropping", "decay", "missing", "blocked", "fix", "negative", "hidden noise", "omitted")):
+                                cell.fill, cell.font = red_fill, red_font
+                            elif vl.startswith(("p1", "new", "content gap", "preannounced", "rolling out", "recruiting", "mofu", "optimize", "thin", "partial")):
+                                cell.fill, cell.font = warn_fill, warn_font
+                            elif vl.startswith(("p2", "tofu", "steady", "neutral")):
+                                cell.fill, cell.font = blue_fill, blue_font
+
+            # Auto-fit Column Widths cleanly
+            for c_idx in range(1, n_cols + 1):
+                col_ltr = get_column_letter(c_idx)
+                hdr_len = len(str(col_names[c_idx - 1]))
+                sample_lens = [
+                    min(len(str(ws.cell(row=ri, column=c_idx).value or "")), 52)
+                    for ri in range(2, min(n_rows + 1, 120))
+                ]
+                best_w = max([hdr_len] + sample_lens, default=12) + 4
+                ws.column_dimensions[col_ltr].width = min(max(best_w, 11), 46)
+
+            # Print Setup: Landscape Fit-to-1-Page-Wide
+            ws.page_setup.orientation = ws.ORIENTATION_LANDSCAPE
+            ws.page_setup.paperSize = ws.PAPERSIZE_LETTER
+            ws.sheet_properties.pageSetUpPr.fitToPage = True
+            ws.page_setup.fitToWidth = 1
+            ws.page_setup.fitToHeight = 0
             sheets_written += 1
+
         if sheets_written == 0:
             pd.DataFrame([{"Note": "No rows matched your active filters for this export."}]).to_excel(
                 writer, sheet_name="Info", index=False
             )
     buf.seek(0)
     return buf.getvalue()
+
+
+# ==============================================================================
+# CONNEXT EXECUTIVE BRANDED REPORT ENGINE (INTERACTIVE HTML + SVG + WEASYPRINT PDF)
+# ==============================================================================
+def _markdown_to_clean_html(md_text: str) -> str:
+    """Converts Markdown headings, bold/italic, inline code, blockquotes & lists into clean styled HTML."""
+    if not md_text or not str(md_text).strip():
+        return ""
+    out_parts: list[str] = []
+    in_ul, in_ol = False, False
+
+    def _inline(s: str) -> str:
+        s = html.escape(s)
+        s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+        s = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", s)
+        s = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", s)
+        return s
+
+    def _close_lists():
+        nonlocal in_ul, in_ol
+        if in_ul:
+            out_parts.append("</ul>")
+            in_ul = False
+        if in_ol:
+            out_parts.append("</ol>")
+            in_ol = False
+
+    for raw_ln in str(md_text).splitlines():
+        ln = raw_ln.strip()
+        if not ln:
+            _close_lists()
+            continue
+        if ln.startswith("### "):
+            _close_lists()
+            out_parts.append(f"<h4>{_inline(ln[4:])}</h4>")
+        elif ln.startswith("## "):
+            _close_lists()
+            out_parts.append(f"<h3>{_inline(ln[3:])}</h3>")
+        elif ln.startswith("# "):
+            _close_lists()
+            out_parts.append(f"<h3>{_inline(ln[2:])}</h3>")
+        elif ln.startswith("> "):
+            _close_lists()
+            out_parts.append(f"<blockquote>{_inline(ln[2:])}</blockquote>")
+        elif re.match(r"^[-*•]\s+", ln):
+            if in_ol:
+                out_parts.append("</ol>")
+                in_ol = False
+            if not in_ul:
+                out_parts.append("<ul>")
+                in_ul = True
+            _li_ul = re.sub(r"^[-*•]\s+", "", ln)
+            out_parts.append(f"<li>{_inline(_li_ul)}</li>")
+        elif re.match(r"^\d+\.\s+", ln):
+            if in_ul:
+                out_parts.append("</ul>")
+                in_ul = False
+            if not in_ol:
+                out_parts.append("<ol>")
+                in_ol = True
+            _li_ol = re.sub(r"^\d+\.\s+", "", ln)
+            out_parts.append(f"<li>{_inline(_li_ol)}</li>")
+        elif ln in ("---", "***"):
+            _close_lists()
+            out_parts.append("<hr/>")
+        else:
+            _close_lists()
+            out_parts.append(f"<p>{_inline(ln)}</p>")
+
+    _close_lists()
+    return "\n".join(out_parts)
+
+
+def render_svg_horizontal_bar_chart(
+    items: list[tuple[str, float]],
+    title: str,
+    value_suffix: str = "",
+    diverging: bool = False,
+    max_bars: int = 8,
+    bar_color: str = "#005AAC",
+) -> str:
+    """Generates a crisp pure-SVG horizontal bar chart (ranked positive OR diverging green/red) for HTML & WeasyPrint PDFs."""
+    clean_items = [(str(lbl).strip(), float(val)) for lbl, val in items if lbl and pd.notna(val)][:max_bars]
+    if not clean_items:
+        return ""
+    svg_w = 540
+    row_h = 24
+    pad_t = 28
+    pad_b = 12
+    svg_h = pad_t + len(clean_items) * row_h + pad_b
+
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w} {svg_h}" width="100%" style="max-width:{svg_w}px;height:auto;display:block;font-family:Inter,Helvetica,Arial,sans-serif;">',
+        f'<text x="0" y="16" font-size="11.5" font-weight="700" fill="#0F172A">{html.escape(title)}</text>',
+    ]
+
+    if diverging:
+        lbl_w = 185
+        chart_x = lbl_w + 8
+        chart_w = svg_w - chart_x - 64
+        mid_x = chart_x + chart_w / 2.0
+        max_abs = max((abs(v) for _, v in clean_items), default=1.0) or 1.0
+        parts.append(f'<line x1="{mid_x:.1f}" y1="{pad_t - 4}" x2="{mid_x:.1f}" y2="{svg_h - pad_b}" stroke="#CBD5E1" stroke-width="1"/>')
+        for idx_i, (lbl, val) in enumerate(clean_items):
+            cy = pad_t + idx_i * row_h
+            bw = max(2.0, (abs(val) / max_abs) * (chart_w / 2.0 - 6.0))
+            col = "#059669" if val >= 0 else "#DC2626"
+            bx = mid_x if val >= 0 else (mid_x - bw)
+            val_txt = f"{val:+.1f}{value_suffix}"
+            tx = (bx + bw + 5.0) if val >= 0 else (bx - 5.0)
+            anchor = "start" if val >= 0 else "end"
+            parts.append(f'<text x="{lbl_w}" y="{cy + 13}" text-anchor="end" font-size="9.5" fill="#334155">{html.escape(trunc_text(lbl, 30))}</text>')
+            parts.append(f'<rect x="{bx:.1f}" y="{cy + 3}" width="{bw:.1f}" height="14" rx="3" fill="{col}"/>')
+            parts.append(f'<text x="{tx:.1f}" y="{cy + 13}" text-anchor="{anchor}" font-size="9" font-weight="700" fill="{col}">{html.escape(val_txt)}</text>')
+    else:
+        lbl_w = 195
+        chart_x = lbl_w + 8
+        chart_w = svg_w - chart_x - 70
+        max_v = max((max(v, 0.0) for _, v in clean_items), default=1.0) or 1.0
+        for idx_i, (lbl, val) in enumerate(clean_items):
+            cy = pad_t + idx_i * row_h
+            bw = max(2.0, (max(val, 0.0) / max_v) * chart_w)
+            val_txt = (f"{int(round(val)):,}{value_suffix}" if abs(val - round(val)) < 1e-6 else f"{val:,.1f}{value_suffix}")
+            parts.append(f'<text x="{lbl_w}" y="{cy + 13}" text-anchor="end" font-size="9.5" fill="#334155">{html.escape(trunc_text(lbl, 32))}</text>')
+            parts.append(f'<rect x="{chart_x}" y="{cy + 3}" width="{chart_w}" height="14" rx="3" fill="#F1F5F9"/>')
+            parts.append(f'<rect x="{chart_x}" y="{cy + 3}" width="{bw:.1f}" height="14" rx="3" fill="{bar_color}"/>')
+            parts.append(f'<text x="{chart_x + bw + 6:.1f}" y="{cy + 13}" font-size="9.2" font-weight="700" fill="#0F172A">{html.escape(val_txt)}</text>')
+
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def render_svg_serp_distribution(trends_df: pd.DataFrame) -> str:
+    """Generates a crisp vector SVG SERP Position Distribution bar for Overview & Executive PDFs."""
+    if trends_df is None or trends_df.empty or "connext_org_pos" not in trends_df.columns:
+        return ""
+    valid = trends_df[trends_df["connext_org_pos"] > 0]
+    total = len(valid)
+    if total == 0:
+        return ""
+    segs = [
+        ("Top 3 (#1-3)", int((valid["connext_org_pos"] <= 3.0).sum()), "#059669"),
+        ("Page 1 (#4-10)", int(((valid["connext_org_pos"] > 3.0) & (valid["connext_org_pos"] <= 10.0)).sum()), "#005AAC"),
+        ("Page 2 (#11-20)", int(((valid["connext_org_pos"] > 10.0) & (valid["connext_org_pos"] <= 20.0)).sum()), "#E58B25"),
+        ("Page 3+ (#21+)", int((valid["connext_org_pos"] > 20.0).sum()), "#94A3B8"),
+    ]
+    svg_w = 540
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {svg_w} 74" width="100%" style="max-width:{svg_w}px;height:auto;display:block;font-family:Inter,Helvetica,Arial,sans-serif;">',
+        f'<text x="0" y="15" font-size="11.5" font-weight="700" fill="#0F172A">SERP Organic Position Distribution ({total:,} Ranking Topics)</text>',
+    ]
+    cx = 0.0
+    for lbl, cnt, col in segs:
+        if cnt <= 0:
+            continue
+        w = (cnt / total) * svg_w
+        parts.append(f'<rect x="{cx:.1f}" y="24" width="{max(w - 1.5, 1.5):.1f}" height="16" rx="2" fill="{col}"/>')
+        cx += w
+    lx = 0.0
+    for lbl, cnt, col in segs:
+        pct = round((cnt / total) * 100)
+        parts.append(f'<rect x="{lx:.1f}" y="52" width="9" height="9" rx="2" fill="{col}"/>')
+        parts.append(f'<text x="{lx + 13:.1f}" y="60" font-size="9.2" fill="#334155">{html.escape(lbl)}: <tspan font-weight="700" fill="#0F172A">{cnt}</tspan> ({pct}%)</text>')
+        lx += 135.0
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _format_html_badge_cell(col_name: str, val) -> str:
+    """Formats table cell values cleanly with clickable links, numbers, and color-coded executive pills."""
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return '<span class="muted">—</span>'
+    if isinstance(val, bool):
+        return '<span class="pill p-ok">Yes</span>' if val else '<span class="pill p-slate">No</span>'
+    cn_low = str(col_name or "").lower()
+    if isinstance(val, (int, float)):
+        if any(k in cn_low for k in ("bid", "spend", "cpc", "cost ($)")):
+            return f"<strong>${float(val):,.2f}</strong>"
+        if "ctr" in cn_low:
+            return f"{float(val):.2f}%"
+        if any(k in cn_low for k in ("during %", "after %", "change", "growth", "pct")):
+            cls = "p-ok" if float(val) > 0 else ("p-red" if float(val) < 0 else "p-slate")
+            return f'<span class="pill {cls}">{float(val):+.1f}%</span>'
+        if any(k in cn_low for k in ("rank move", "pos_shift", "move")):
+            cls = "p-ok" if float(val) > 0 else ("p-red" if float(val) < 0 else "p-slate")
+            return f'<span class="pill {cls}">{float(val):+.1f}</span>'
+        if any(k in cn_low for k in ("pos", "rank")):
+            return f"#{float(val):.1f}" if float(val) > 0 else "—"
+        if isinstance(val, int) or abs(float(val) - round(float(val))) < 1e-6:
+            return f"{int(round(float(val))):,}"
+        return f"{float(val):,.1f}"
+
+    s = str(val).strip()
+    if not s or s == "nan":
+        return '<span class="muted">—</span>'
+    if s.startswith(("http://", "https://")) and " " not in s:
+        short_u = re.sub(r"^https?://(?:www\.)?", "", s)
+        return f'<a href="{html.escape(s, quote=True)}" target="_blank" class="tbl-link">{html.escape(trunc_text(short_u, 46))} ↗</a>'
+
+    sl = s.lower()
+    if any(k in cn_low for k in ("status", "priority", "funnel", "verdict", "outcome", "trajectory", "intent", "action", "change", "growth", "coverage", "channel")):
+        if sl.startswith(("+", "p0", "clear winner", "gaining", "covered", "completed", "pass", "bofu", "b2b acquisition", "yes", "positive")):
+            return f'<span class="pill p-ok">{html.escape(trunc_text(s, 36))}</span>'
+        if sl.startswith(("-", "▼", "dropping", "decay", "missing", "blocked", "fix", "negative", "hidden noise", "omitted")):
+            return f'<span class="pill p-red">{html.escape(trunc_text(s, 36))}</span>'
+        if sl.startswith(("p1", "new", "content gap", "preannounced", "rolling out", "recruiting", "mofu", "optimize", "thin", "partial", "launch")):
+            return f'<span class="pill p-warn">{html.escape(trunc_text(s, 36))}</span>'
+        if sl.startswith(("p2", "tofu", "steady", "neutral", "google", "meta", "linkedin", "bing")):
+            return f'<span class="pill p-blue">{html.escape(trunc_text(s, 36))}</span>'
+
+    return html.escape(trunc_text(s, 220))
+
+
+def _auto_table_kpis_and_chart(df: pd.DataFrame, report_title: str) -> tuple[list[dict], list[str]]:
+    """Auto-builds 3–4 executive KPI cards and 1 vector SVG bar chart from any exported table."""
+    if df is None or df.empty:
+        return [{"label": "Rows", "value": "0", "tone": "blue"}], []
+    kpis = [{"label": "Total Records", "value": f"{len(df):,}", "tone": "blue", "sub": f"{len(df.columns)} columns exported"}]
+
+    num_cols = [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and not pd.api.types.is_bool_dtype(df[c])]
+    str_cols = [c for c in df.columns if not pd.api.types.is_numeric_dtype(df[c])]
+
+    # Smart numeric KPIs (prioritize Impressions, Clicks, Spend, Ads, Volume, Score)
+    prio_tokens = ("impr", "click", "spend", "ads", "volume", "searches", "words", "score", "count")
+    ranked_nums = sorted(
+        num_cols,
+        key=lambda c: next((idx for idx, tk in enumerate(prio_tokens) if tk in str(c).lower()), 99),
+    )
+    used_kpi_cols = set()
+    for nc in ranked_nums:
+        if len(kpis) >= 3:
+            break
+        nl = str(nc).lower()
+        if any(skip in nl for skip in ("pos", "rank", "ctr", "%", "year", "days ago")):
+            continue
+        tot_v = float(df[nc].dropna().sum())
+        if tot_v > 0:
+            fmt_v = f"${tot_v:,.2f}" if any(k in nl for k in ("spend", "bid", "cpc")) else f"{int(round(tot_v)):,}"
+            kpis.append({"label": f"Total {trunc_text(str(nc), 22)}", "value": fmt_v, "tone": "ok" if "click" in nl else "ai", "sub": f"Avg {tot_v/max(len(df),1):,.1f} / row"})
+            used_kpi_cols.add(nc)
+
+    # Add Rank or Top Category KPI as 4th card
+    rank_c = next((c for c in num_cols if any(k in str(c).lower() for k in ("pos", "rank")) and "move" not in str(c).lower() and "shift" not in str(c).lower()), None)
+    if rank_c and len(kpis) < 4:
+        valid_r = df[rank_c][df[rank_c] > 0]
+        if not valid_r.empty:
+            kpis.append({"label": f"Avg {trunc_text(str(rank_c), 20)}", "value": f"#{float(valid_r.mean()):.1f}", "tone": "blue", "sub": f"Across {len(valid_r):,} ranked rows"})
+    if len(kpis) < 4:
+        cat_c = next((c for c in str_cols if any(k in str(c).lower() for k in ("vertical", "sector", "competitor", "funnel", "priority", "channel", "status", "intent", "page type", "category"))), None)
+        if cat_c:
+            vc = df[cat_c].dropna().astype(str).value_counts()
+            if not vc.empty:
+                kpis.append({"label": f"Top {trunc_text(str(cat_c), 18)}", "value": trunc_text(str(vc.index[0]), 22), "tone": "warn", "sub": f"{int(vc.iloc[0]):,} of {len(df):,} rows"})
+
+    # Auto-pick best SVG bar chart
+    svgs = []
+    label_c = next(
+        (c for c in str_cols if not df[c].astype(str).str.startswith("http").all()),
+        str_cols[0] if str_cols else None,
+    )
+    chart_num_c = next((c for c in ranked_nums if c in used_kpi_cols), ranked_nums[0] if ranked_nums else None)
+    if label_c and chart_num_c and len(df) >= 2:
+        top_df = df[[label_c, chart_num_c]].dropna().sort_values(chart_num_c, ascending=False).head(8)
+        items = [(str(r[label_c]), float(r[chart_num_c])) for _, r in top_df.iterrows() if float(r[chart_num_c]) != 0]
+        if len(items) >= 2:
+            is_div = any(v < 0 for _, v in items) and any(v > 0 for _, v in items)
+            svgs.append(render_svg_horizontal_bar_chart(items, f"Top {len(items)} by {chart_num_c}", diverging=is_div, max_bars=8))
+    elif str_cols:
+        cat_c = next((c for c in str_cols if 2 <= df[c].nunique() <= 15), None)
+        if cat_c:
+            vc = df[cat_c].astype(str).value_counts().head(8)
+            svgs.append(render_svg_horizontal_bar_chart(list(zip(vc.index.tolist(), vc.values.tolist())), f"Breakdown by {cat_c}", max_bars=8))
+
+    return kpis[:4], svgs
+
+
+def build_connext_branded_html_document(
+    title: str,
+    subtitle: str,
+    kpis: list[dict] | None = None,
+    verdict_banner: dict | None = None,
+    svg_charts: list[str] | None = None,
+    narrative_md: str = "",
+    tables: list[tuple[str, pd.DataFrame, str]] | None = None,
+    max_rows_per_table: int = 250,
+    footer_note: str = "Connext Global Solutions | Confidential Search & AI Intelligence Report",
+) -> str:
+    """
+    Produces a unified, Connext-branded standalone Interactive HTML report AND WeasyPrint PDF source:
+      • Connext Navy (#0B1221) + Gold (#E58B25) masthead with official White Logo
+      • Executive KPI stat cards, Verdict/Alert callout, Inline Vector SVG charts & Gemini AI narrative
+      • Multi-section tables with live JS search, click-to-sort columns, semantic badges & clickable links
+      • Print-optimized @page CSS rules so WeasyPrint & Browser Print-to-PDF look agency-grade.
+    """
+    gen_ts = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
+    tone_hex = {"blue": "#005AAC", "ok": "#059669", "red": "#DC2626", "warn": "#D97706", "ai": "#4F46E5"}
+
+    kpi_html = ""
+    if kpis:
+        k_cards = []
+        for kp in kpis[:5]:
+            ac = tone_hex.get(kp.get("tone", "blue"), "#005AAC")
+            sub_h = f'<div class="kpi-sub">{html.escape(str(kp["sub"]))}</div>' if kp.get("sub") else ""
+            k_cards.append(
+                f'<div class="kpi" style="border-left:3.5px solid {ac};">'
+                f'<div class="kpi-lbl">{html.escape(str(kp.get("label", "")))}</div>'
+                f'<div class="kpi-val">{html.escape(str(kp.get("value", "—")))}</div>'
+                f'{sub_h}</div>'
+            )
+        kpi_html = f'<div class="kpi-grid">{"".join(k_cards)}</div>'
+
+    verdict_html = ""
+    if verdict_banner and verdict_banner.get("title"):
+        vt = verdict_banner.get("tone", "blue")
+        v_styles = {
+            "ok": ("#ECFDF5", "#A7F3D0", "#059669", "#065F46"),
+            "red": ("#FEF2F2", "#FECACA", "#DC2626", "#991B1B"),
+            "warn": ("#FFFBEB", "#FDE68A", "#D97706", "#78350F"),
+            "ai": ("#EEF2FF", "#C7D2FE", "#4F46E5", "#312E81"),
+            "blue": ("#EFF6FF", "#BFDBFE", "#005AAC", "#1E3A8A"),
+        }.get(vt, ("#F8FAFC", "#CBD5E1", "#005AAC", "#0F172A"))
+        verdict_html = (
+            f'<div class="verdict" style="background:{v_styles[0]};border:1px solid {v_styles[1]};border-left:4px solid {v_styles[2]};color:{v_styles[3]};">'
+            f'<div class="v-title">{html.escape(str(verdict_banner["title"]))}</div>'
+            f'<div class="v-body">{html.escape(str(verdict_banner.get("body", "")))}</div>'
+            f'</div>'
+        )
+
+    charts_html = ""
+    valid_svgs = [s for s in (svg_charts or []) if s and str(s).strip()]
+    if valid_svgs:
+        grid_cls = "chart-grid-2" if len(valid_svgs) >= 2 else "chart-grid-1"
+        charts_html = f'<div class="{grid_cls}">' + "".join(f'<div class="chart-card">{sv}</div>' for sv in valid_svgs[:2]) + "</div>"
+
+    narr_html = ""
+    if narrative_md and str(narrative_md).strip():
+        narr_html = f'<div class="section"><h2>Executive Strategic Analysis</h2><div class="narrative">{_markdown_to_clean_html(narrative_md)}</div></div>'
+
+    tables_html_parts = []
+    for t_idx, (sec_title, t_df, sec_caption) in enumerate(tables or [], 1):
+        if t_df is None or t_df.empty:
+            continue
+        clean_df = t_df.copy()
+        drop_c = [c for c in clean_df.columns if str(c).startswith("_") or clean_df[c].apply(lambda x: isinstance(x, (list, dict))).any()]
+        if drop_c:
+            clean_df = clean_df.drop(columns=drop_c)
+        shown_df = clean_df.head(int(max_rows_per_table))
+        cap_note = f"Showing {len(shown_df):,} of {len(clean_df):,} rows" + (f" • {sec_caption}" if sec_caption else "")
+        _tid = f"tbl_{t_idx}"
+        ths = "".join(
+            f'<th onclick="sortTbl(\'{_tid}\', {ci})" title="Click to sort">{html.escape(str(c))} <span class="sort-ico no-print">⇅</span></th>'
+            for ci, c in enumerate(shown_df.columns)
+        )
+        trs = []
+        for _, row in shown_df.iterrows():
+            tds = "".join(f"<td>{_format_html_badge_cell(c, row[c])}</td>" for c in shown_df.columns)
+            trs.append(f"<tr>{tds}</tr>")
+        tables_html_parts.append(
+            f'<div class="section">'
+            f'<div class="sec-bar"><h2>{html.escape(sec_title)}</h2>'
+            f'<div class="tbl-tools no-print"><input type="search" class="tbl-search" placeholder="Search table..." oninput="filterTbl(\'{_tid}\', this.value)"/>'
+            f'<span class="tbl-cnt" id="cnt_tbl_{t_idx}">{len(shown_df):,} rows</span></div></div>'
+            f'<div class="sec-cap">{html.escape(cap_note)}</div>'
+            f'<div class="tbl-wrap"><table id="tbl_{t_idx}"><thead><tr>{ths}</tr></thead><tbody>{"".join(trs)}</tbody></table></div>'
+            f'</div>'
+        )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>{html.escape(title)} — Connext Global</title>
+<style>
+@page {{
+  size: letter landscape;
+  margin: 11mm 10mm 13mm 10mm;
+  @bottom-left {{ content: "{_pdf_safe_winansi(footer_note)}"; font-family: Helvetica, Arial, sans-serif; font-size: 7.5pt; color: #64748B; }}
+  @bottom-right {{ content: "Page " counter(page) " of " counter(pages); font-family: Helvetica, Arial, sans-serif; font-size: 7.5pt; font-weight: bold; color: #475569; }}
+}}
+* {{ box-sizing: border-box; }}
+body {{ font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; background: #F3F5F9; color: #0F172A; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.48; }}
+.masthead {{ background: #0B1221; color: #FFFFFF; padding: 18px 26px 16px 26px; border-bottom: 4px solid #E58B25; display: flex; align-items: center; justify-content: space-between; gap: 16px; }}
+.mh-left {{ display: flex; align-items: center; gap: 16px; }}
+.mh-logo {{ height: 30px; width: auto; display: block; }}
+.mh-title {{ font-size: 18px; font-weight: 700; margin: 0; letter-spacing: -0.02em; color: #FFFFFF; }}
+.mh-sub {{ font-size: 11.5px; color: #CBD5E1; margin: 3px 0 0 0; }}
+.mh-actions {{ display: flex; align-items: center; gap: 10px; }}
+.mh-ts {{ font-family: ui-monospace, monospace; font-size: 10.5px; color: #94A3B8; white-space: nowrap; }}
+.print-btn {{ background: #005AAC; color: #FFFFFF; border: 1px solid #38BDF8; border-radius: 6px; padding: 7px 13px; font-size: 11.5px; font-weight: 600; cursor: pointer; }}
+.print-btn:hover {{ background: #071776; }}
+.wrap {{ max-width: 1380px; margin: 18px auto 36px auto; padding: 0 22px; }}
+.kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 11px; margin-bottom: 14px; }}
+.kpi {{ background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 11px 14px; }}
+.kpi-lbl {{ font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748B; }}
+.kpi-val {{ font-family: ui-monospace, Menlo, monospace; font-size: 18px; font-weight: 700; color: #0F172A; margin-top: 3px; }}
+.kpi-sub {{ font-size: 10.5px; color: #64748B; margin-top: 2px; }}
+.verdict {{ border-radius: 8px; padding: 11px 15px; margin-bottom: 14px; }}
+.v-title {{ font-weight: 700; font-size: 13px; margin-bottom: 3px; }}
+.v-body {{ font-size: 12px; line-height: 1.5; }}
+.chart-grid-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }}
+.chart-grid-1 {{ margin-bottom: 14px; }}
+.chart-card {{ background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 9px; padding: 12px 15px; page-break-inside: avoid; }}
+.section {{ background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 9px; padding: 14px 16px; margin-bottom: 14px; }}
+.sec-bar {{ display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid #F1F5F9; padding-bottom: 7px; margin-bottom: 6px; }}
+h2 {{ font-size: 14px; font-weight: 700; color: #005AAC; margin: 0; }}
+.sec-cap {{ font-size: 11px; color: #64748B; margin-bottom: 9px; }}
+.tbl-tools {{ display: flex; align-items: center; gap: 8px; }}
+.tbl-search {{ border: 1px solid #CBD5E1; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; width: 210px; }}
+.tbl-cnt {{ font-family: ui-monospace, monospace; font-size: 10.5px; color: #64748B; }}
+.tbl-wrap {{ overflow-x: auto; }}
+table {{ width: 100%; border-collapse: collapse; font-size: 11px; }}
+thead {{ display: table-header-group; }}
+tr {{ page-break-inside: avoid; }}
+th {{ background: #0B1221; color: #FFFFFF; text-align: left; padding: 7px 8px; font-weight: 600; font-size: 10.5px; border-bottom: 2px solid #E58B25; cursor: pointer; white-space: nowrap; }}
+td {{ padding: 6px 8px; border-bottom: 1px solid #E2E8F0; vertical-align: top; color: #1E293B; word-break: break-word; }}
+tbody tr:nth-child(even) td {{ background: #F8FAFC; }}
+.sort-ico {{ opacity: 0.55; font-size: 9px; margin-left: 3px; }}
+.pill {{ display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9.8px; font-weight: 700; white-space: nowrap; }}
+.p-ok {{ background: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; }}
+.p-red {{ background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; }}
+.p-warn {{ background: #FFFBEB; color: #92400E; border: 1px solid #FDE68A; }}
+.p-blue {{ background: #EFF6FF; color: #1E40AF; border: 1px solid #BFDBFE; }}
+.p-slate {{ background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; }}
+.tbl-link {{ color: #005AAC; text-decoration: none; font-weight: 600; }}
+.tbl-link:hover {{ text-decoration: underline; }}
+.muted {{ color: #94A3B8; }}
+.narrative {{ background: #F8FAFF; border: 1px solid #C7D2FE; border-left: 3.5px solid #4F46E5; border-radius: 7px; padding: 12px 15px; font-size: 11.8px; line-height: 1.56; color: #1E293B; }}
+.narrative h3, .narrative h4 {{ color: #0B1221; margin: 9px 0 4px 0; font-size: 12.5px; }}
+.narrative p {{ margin: 4px 0 7px 0; }}
+.narrative ul, .narrative ol {{ margin: 4px 0 8px 18px; padding: 0; }}
+.narrative li {{ margin-bottom: 4px; }}
+.narrative code {{ background: #EFF6FF; color: #1E40AF; padding: 1px 4px; border-radius: 3px; font-size: 10.5px; }}
+.footer {{ text-align: center; font-size: 10.5px; color: #64748B; padding: 10px 0 22px 0; }}
+@media print {{
+  body {{ background: #FFFFFF; font-size: 9.5pt; }}
+  .no-print {{ display: none !important; }}
+  .wrap {{ max-width: 100%; margin: 10px 0 0 0; padding: 0; }}
+  .masthead {{ padding: 12px 16px; border-radius: 6px; }}
+  .section {{ border: 1px solid #CBD5E1; padding: 10px 12px; margin-bottom: 10px; }}
+  table {{ font-size: 8.2pt; }}
+  th {{ font-size: 8pt; padding: 5px 6px; }}
+  td {{ padding: 4.5px 6px; }}
+  .footer {{ display: none; }}
+}}
+</style>
+</head>
+<body>
+<div class="masthead">
+  <div class="mh-left">
+    <img src="{CNXT_LOGO_WHITE}" alt="Connext Global" class="mh-logo" onerror="this.style.display='none'"/>
+    <div>
+      <div class="mh-title">{html.escape(title)}</div>
+      <div class="mh-sub">{html.escape(subtitle)}</div>
+    </div>
+  </div>
+  <div class="mh-actions">
+    <span class="mh-ts">Generated {html.escape(gen_ts)}</span>
+    <button class="print-btn no-print" onclick="window.print()">Print / Save PDF</button>
+  </div>
+</div>
+<div class="wrap">
+  {kpi_html}
+  {verdict_html}
+  {charts_html}
+  {narr_html}
+  {"".join(tables_html_parts) if tables_html_parts else '<div class="section"><p class="muted">No table rows matched the active filters.</p></div>'}
+</div>
+<div class="footer no-print">{html.escape(footer_note)} • Generated {html.escape(gen_ts)}</div>
+<script>
+function filterTbl(id, q) {{
+  var tbl = document.getElementById(id); if (!tbl) return;
+  var ql = (q || '').toLowerCase().trim();
+  var rows = tbl.tBodies[0].rows; var vis = 0;
+  for (var i = 0; i < rows.length; i++) {{
+    var ok = !ql || rows[i].innerText.toLowerCase().indexOf(ql) !== -1;
+    rows[i].style.display = ok ? '' : 'none';
+    if (ok) vis++;
+  }}
+  var c = document.getElementById('cnt_' + id);
+  if (c) c.textContent = vis + ' rows';
+}}
+function sortTbl(id, colIdx) {{
+  var tbl = document.getElementById(id); if (!tbl) return;
+  var tb = tbl.tBodies[0]; var rows = Array.prototype.slice.call(tb.rows);
+  var asc = tbl.getAttribute('data-sort-col') == colIdx && tbl.getAttribute('data-sort-dir') == 'asc' ? false : true;
+  tbl.setAttribute('data-sort-col', colIdx); tbl.setAttribute('data-sort-dir', asc ? 'asc' : 'desc');
+  rows.sort(function(a, b) {{
+    var ta = (a.cells[colIdx] ? a.cells[colIdx].innerText : '').replace(/[$,%#+,]/g, '').trim();
+    var tbv = (b.cells[colIdx] ? b.cells[colIdx].innerText : '').replace(/[$,%#+,]/g, '').trim();
+    var na = parseFloat(ta), nb = parseFloat(tbv);
+    if (!isNaN(na) && !isNaN(nb)) return asc ? (na - nb) : (nb - na);
+    return asc ? ta.localeCompare(tbv) : tbv.localeCompare(ta);
+  }});
+  rows.forEach(function(r) {{ tb.appendChild(r); }});
+}}
+</script>
+</body>
+</html>"""
+
+
+def _build_generic_reportlab_pdf(
+    title: str,
+    subtitle: str,
+    tables: list[tuple[str, pd.DataFrame, str]],
+    narrative_md: str = "",
+) -> bytes:
+    """Clean ReportLab landscape fallback if WeasyPrint native pango/cairo libs are unavailable."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import landscape, letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import inch
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(letter), leftMargin=0.40 * inch, rightMargin=0.40 * inch, topMargin=0.48 * inch, bottomMargin=0.45 * inch, title=title)
+    styles = getSampleStyleSheet()
+    c_navy, c_blue, c_gold, c_line, c_soft, c_ash = colors.HexColor("#0B1221"), colors.HexColor("#005AAC"), colors.HexColor("#E58B25"), colors.HexColor("#CBD5E1"), colors.HexColor("#F8FAFC"), colors.HexColor("#64748B")
+    st_h1 = ParagraphStyle("GH1", parent=styles["Heading1"], fontName="Helvetica-Bold", fontSize=14, leading=17.5, textColor=colors.white, spaceAfter=2)
+    st_sub = ParagraphStyle("GSub", parent=styles["Normal"], fontName="Helvetica", fontSize=8.0, leading=10.5, textColor=colors.HexColor("#CBD5E1"))
+    st_sec = ParagraphStyle("GSec", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=10.5, leading=13.5, textColor=c_blue, spaceBefore=9, spaceAfter=4)
+    st_cell = ParagraphStyle("GCell", parent=styles["Normal"], fontName="Helvetica", fontSize=7.2, leading=9.4, textColor=colors.HexColor("#0F172A"))
+    st_hdr = ParagraphStyle("GHdr", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=7.3, leading=9.4, textColor=colors.white)
+
+    story = []
+    hdr_t = Table([[Paragraph(html.escape(_pdf_safe_winansi(title)), st_h1)], [Paragraph(html.escape(_pdf_safe_winansi(subtitle)), st_sub)]], colWidths=[10.2 * inch])
+    hdr_t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), c_navy), ("LINEBELOW", (0, 1), (-1, 1), 3, c_gold), ("LEFTPADDING", (0, 0), (-1, -1), 12), ("TOPPADDING", (0, 0), (0, 0), 9), ("BOTTOMPADDING", (0, 1), (0, 1), 8)]))
+    story.append(hdr_t)
+    story.append(Spacer(1, 8))
+
+    if narrative_md and str(narrative_md).strip():
+        story.append(Paragraph("Executive Strategic Analysis", st_sec))
+        for ln in str(narrative_md).splitlines():
+            cl = re.sub(r"\*\*([^*]+)\*\*", r"\1", ln).lstrip("#").strip()
+            if cl:
+                story.append(Paragraph(html.escape(_pdf_safe_winansi(cl)), st_cell))
+                story.append(Spacer(1, 2))
+
+    for sec_title, t_df, _ in (tables or []):
+        if t_df is None or t_df.empty:
+            continue
+        story.append(Paragraph(html.escape(_pdf_safe_winansi(sec_title)), st_sec))
+        clean_df = t_df[[c for c in t_df.columns if not str(c).startswith("_") and not t_df[c].apply(lambda x: isinstance(x, (list, dict))).any()]].head(120)
+        cols = list(clean_df.columns)[:9]
+        if not cols:
+            continue
+        cw = (10.2 * inch) / len(cols)
+        rows = [[Paragraph(html.escape(_pdf_safe_winansi(str(c))), st_hdr) for c in cols]]
+        for _, r in clean_df.iterrows():
+            rows.append([Paragraph(html.escape(_pdf_safe_winansi(trunc_text(str(r[c] if pd.notna(r[c]) else "—"), 140))), st_cell) for c in cols])
+        tbl = Table(rows, colWidths=[cw] * len(cols), repeatRows=1)
+        tbl.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), c_navy), ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, c_soft]), ("GRID", (0, 0), (-1, -1), 0.35, c_line), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4), ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5)]))
+        story.append(tbl)
+        story.append(Spacer(1, 7))
+
+    def _ftr(canv, doc_o):
+        canv.saveState()
+        canv.setFont("Helvetica", 7.3)
+        canv.setFillColor(c_ash)
+        canv.drawString(0.40 * inch, 0.25 * inch, "Connext Global Solutions | Confidential Search & AI Intelligence Report")
+        canv.drawRightString(landscape(letter)[0] - 0.40 * inch, 0.25 * inch, f"Page {doc_o.page}")
+        canv.restoreState()
+
+    doc.build(story, onFirstPage=_ftr, onLaterPages=_ftr)
+    return buf.getvalue()
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _weasyprint_compile_cached(html_str: str) -> bytes | None:
+    """Compiles Connext Branded HTML+SVG into a print-ready PDF via WeasyPrint (cached 30 min per exact HTML)."""
+    try:
+        import weasyprint
+        return weasyprint.HTML(string=html_str).write_pdf()
+    except Exception:
+        return None
+
+
+def render_branded_pdf_from_html(
+    html_str: str,
+    title: str,
+    subtitle: str,
+    tables: list[tuple[str, pd.DataFrame, str]] | None = None,
+    narrative_md: str = "",
+) -> tuple[bytes, str]:
+    """Tiered Executive PDF Engine: WeasyPrint Branded HTML+SVG -> ReportLab Multi-Column -> Built-In PDF."""
+    wp_bytes = _weasyprint_compile_cached(html_str)
+    if wp_bytes:
+        return wp_bytes, "WeasyPrint Branded PDF"
+    try:
+        rl_bytes = _build_generic_reportlab_pdf(title, subtitle, tables or [], narrative_md=narrative_md)
+        return rl_bytes, "ReportLab Branded PDF"
+    except Exception:
+        fb_lines = [f"{t}: {len(d)} rows" for t, d, _ in (tables or []) if d is not None and not d.empty]
+        if narrative_md:
+            fb_lines.extend(str(narrative_md).splitlines())
+        return _build_pure_python_pdf_fallback(title, subtitle, [(title, fb_lines)]), "Built-In PDF"
+
+
+def render_table_export_bar(
+    df: pd.DataFrame,
+    csv_label: str,
+    file_slug: str,
+    report_title: str,
+    subtitle: str = "",
+    key_prefix: str = "exp",
+    disabled: bool = False,
+    kpis: list[dict] | None = None,
+    svg_charts: list[str] | None = None,
+    narrative_md: str = "",
+    extra_btn: tuple[str, bytes, str, str] | None = None,
+):
+    """
+    Renders a clean, uniform 3-format (or 4-format) export bar for ANY table across the app:
+      1) Raw CSV download
+      2) Instant Connext-Branded Interactive HTML (.html) with live search, sort, KPIs & SVG chart
+      3) 1-Click On-Demand Connext-Branded PDF (.pdf) via WeasyPrint/ReportLab (zero page-load overhead!)
+    """
+    is_empty = disabled or df is None or df.empty
+    clean_slug = re.sub(r"[^a-z0-9_\-]+", "_", str(file_slug).lower()).strip("_") or "connext_export"
+    csv_bytes = df.to_csv(index=False).encode("utf-8") if not is_empty else b""
+
+    if not is_empty:
+        auto_kpis, auto_svgs = _auto_table_kpis_and_chart(df, report_title)
+        eff_kpis = kpis if kpis is not None else auto_kpis
+        eff_svgs = svg_charts if svg_charts is not None else auto_svgs
+        eff_sub = subtitle or f"Exported {len(df):,} verified rows from Connext Search & AI Intelligence Suite"
+        html_str = build_connext_branded_html_document(
+            title=report_title,
+            subtitle=eff_sub,
+            kpis=eff_kpis,
+            svg_charts=eff_svgs,
+            narrative_md=narrative_md,
+            tables=[(report_title, df, "")],
+            max_rows_per_table=300,
+        )
+        html_sig = hashlib.md5(html_str.encode("utf-8")).hexdigest()[:12]
+    else:
+        html_str, html_sig = "", "empty"
+        eff_sub = subtitle or report_title
+
+    pdf_cache_k = f"_tbl_pdf_{key_prefix}"
+    cached_entry = st.session_state.get(pdf_cache_k)
+    pdf_ready = (isinstance(cached_entry, tuple) and len(cached_entry) == 3 and cached_entry[0] == html_sig)
+
+    cols = st.columns([1.15, 1.15, 1.15, 1.25] if extra_btn else [1.2, 1.2, 1.2])
+    cols[0].download_button(
+        csv_label,
+        csv_bytes,
+        file_name=f"{clean_slug}.csv",
+        mime="text/csv",
+        icon=":material/download:",
+        disabled=is_empty,
+        key=f"{key_prefix}_csv",
+        width="stretch",
+    )
+    cols[1].download_button(
+        "Interactive HTML (.html)",
+        html_str.encode("utf-8") if html_str else b"",
+        file_name=f"{clean_slug}.html",
+        mime="text/html",
+        icon=":material/web:",
+        disabled=is_empty,
+        key=f"{key_prefix}_html",
+        width="stretch",
+    )
+    if pdf_ready:
+        cols[2].download_button(
+            "Download Branded PDF (.pdf)",
+            cached_entry[1],
+            file_name=f"{clean_slug}.pdf",
+            mime="application/pdf",
+            icon=":material/picture_as_pdf:",
+            type="primary",
+            disabled=is_empty,
+            key=f"{key_prefix}_pdf_dl",
+            width="stretch",
+        )
+    else:
+        if cols[2].button(
+            "Prepare Branded PDF (.pdf)",
+            icon=":material/picture_as_pdf:",
+            disabled=is_empty,
+            key=f"{key_prefix}_pdf_gen",
+            width="stretch",
+        ):
+            with st.spinner(f"Rendering Connext Branded PDF for {report_title}..."):
+                p_bytes, p_eng = render_branded_pdf_from_html(
+                    html_str, report_title, eff_sub, tables=[(report_title, df, "")], narrative_md=narrative_md
+                )
+                st.session_state[pdf_cache_k] = (html_sig, p_bytes, p_eng)
+            st.rerun()
+
+    if extra_btn:
+        ex_lbl, ex_bytes, ex_fname, ex_mime = extra_btn
+        cols[3].download_button(
+            ex_lbl,
+            ex_bytes,
+            file_name=ex_fname,
+            mime=ex_mime,
+            icon=":material/download:",
+            disabled=is_empty,
+            key=f"{key_prefix}_extra",
+            width="stretch",
+        )
+
+
+def render_executive_report_export_bar(
+    title: str,
+    subtitle: str,
+    file_slug: str,
+    key_prefix: str,
+    kpis: list[dict],
+    tables: list[tuple[str, pd.DataFrame, str]],
+    excel_bytes: bytes | None = None,
+    excel_label: str = "Styled Workbook (.xlsx)",
+    verdict_banner: dict | None = None,
+    svg_charts: list[str] | None = None,
+    narrative_md: str = "",
+    md_bytes: bytes | None = None,
+    md_label: str = "Report (.md)",
+    extra_downloads: list[tuple[str, bytes, str, str]] | None = None,
+):
+    """
+    Unified Executive Export Bar for major final reports (Strategy Studio, Core Updates, Overview, Blog Teardown, Trends):
+    Offers Branded PDF (.pdf via WeasyPrint/ReportLab), Interactive HTML (.html), Styled Excel (.xlsx) & optional CSV/MD.
+    """
+    clean_slug = re.sub(r"[^a-z0-9_\-]+", "_", str(file_slug).lower()).strip("_") or "connext_report"
+    html_str = build_connext_branded_html_document(
+        title=title,
+        subtitle=subtitle,
+        kpis=kpis,
+        verdict_banner=verdict_banner,
+        svg_charts=svg_charts,
+        narrative_md=narrative_md,
+        tables=tables,
+        max_rows_per_table=200,
+    )
+    html_sig = hashlib.md5(html_str.encode("utf-8")).hexdigest()[:12]
+    pdf_cache_k = f"_exec_pdf_{key_prefix}"
+    cached_entry = st.session_state.get(pdf_cache_k)
+    pdf_ready = (isinstance(cached_entry, tuple) and len(cached_entry) == 3 and cached_entry[0] == html_sig)
+
+    btn_slots = ["pdf", "html"]
+    if excel_bytes is not None:
+        btn_slots.append("xlsx")
+    if md_bytes is not None:
+        btn_slots.append("md")
+    for idx_ex in range(len(extra_downloads or [])):
+        btn_slots.append(f"ex_{idx_ex}")
+
+    cols = st.columns(len(btn_slots))
+    for col, slot in zip(cols, btn_slots):
+        if slot == "pdf":
+            if pdf_ready:
+                col.download_button(
+                    "Download Branded PDF (.pdf)",
+                    cached_entry[1],
+                    file_name=f"{clean_slug}.pdf",
+                    mime="application/pdf",
+                    icon=":material/picture_as_pdf:",
+                    type="primary",
+                    key=f"{key_prefix}_epdf_dl",
+                    width="stretch",
+                )
+            else:
+                if col.button(
+                    "Build Branded PDF (.pdf)",
+                    icon=":material/picture_as_pdf:",
+                    type="primary",
+                    key=f"{key_prefix}_epdf_gen",
+                    width="stretch",
+                ):
+                    with st.spinner(f"Building Connext Branded PDF ({title})..."):
+                        p_bytes, p_eng = render_branded_pdf_from_html(
+                            html_str, title, subtitle, tables=tables, narrative_md=narrative_md
+                        )
+                        st.session_state[pdf_cache_k] = (html_sig, p_bytes, p_eng)
+                    st.rerun()
+        elif slot == "html":
+            col.download_button(
+                "Interactive Report (.html)",
+                html_str.encode("utf-8"),
+                file_name=f"{clean_slug}.html",
+                mime="text/html",
+                icon=":material/web:",
+                key=f"{key_prefix}_ehtml",
+                width="stretch",
+            )
+        elif slot == "xlsx":
+            col.download_button(
+                excel_label,
+                excel_bytes,
+                file_name=f"{clean_slug}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                icon=":material/table_view:",
+                key=f"{key_prefix}_exlsx",
+                width="stretch",
+            )
+        elif slot == "md":
+            col.download_button(
+                md_label,
+                md_bytes,
+                file_name=f"{clean_slug}.md",
+                mime="text/markdown",
+                icon=":material/description:",
+                key=f"{key_prefix}_emd",
+                width="stretch",
+            )
+        elif slot.startswith("ex_"):
+            ei = int(slot.split("_")[1])
+            elbl, eb, efn, emime = (extra_downloads or [])[ei]
+            col.download_button(
+                elbl, eb, file_name=efn, mime=emime,
+                icon=":material/download:", key=f"{key_prefix}_ex_{ei}", width="stretch",
+            )
 
 
 _COMP_BROWSER_HEADERS = {
@@ -5683,13 +6619,15 @@ def build_competitor_ads_pdf_bytes(
     days_back: int = 90,
     gemini_counter_md: str = "",
     embed_thumbnails: bool = True,
+    layout_mode: str = "Visual Card Grid",
 ) -> tuple[bytes, str]:
     """
-    Generates a Connext-branded Visual Multi-Column Landscape PDF Competitor Ads Dossier with:
-      • Separated bordered columns for Visual Thumbnail, Channel & Rival, Headline & CTA, Ad Copy, Themes & Clickable URLs
-      • Embedded JPEG creative previews (Images & Video covers) + Clickable Video / Landing / Ad Library links
-      • Works identically via ReportLab OR our upgraded Zero-Dependency Visual Multi-Column PDF 1.4 Engine!
+    Generates a Connext-branded Landscape PDF Competitor Ads Dossier:
+      • Primary Engine: WeasyPrint (renders official Connext logo, KPI strip, inline SVG channel chart, and either a 2-Col Visual Card Grid or Executive 6-Column Table with embedded base64 JPEG thumbnails & clickable links).
+      • Automatic Fallbacks: ReportLab Visual PDF -> Zero-Dependency Built-In Visual PDF 1.4 Engine.
     """
+    import base64
+
     gen_date = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     win_lbl = f"Last {days_back} Days" if int(days_back) > 0 else "All Available Time"
     title_str = "Connext Global — Multi-Channel Competitor Ads Intelligence Report"
@@ -5704,6 +6642,27 @@ def build_competitor_ads_pdf_bytes(
         )
         if raw_urls:
             thumbs_map = _fetch_pdf_thumbnails_batch(raw_urls, max_images=60)
+
+    # Tier 1: WeasyPrint Branded Visual PDF (Card Grid OR 6-Column Table with inline base64 JPEG thumbnails)
+    try:
+        b64_thumbs = {u: "data:image/jpeg;base64," + base64.b64encode(jb).decode("ascii") for u, (jb, _, _) in thumbs_map.items()}
+        wp_html = build_competitor_ads_html_report(
+            summary_df=summary_df,
+            creatives_df=creatives_df,
+            live_ads_df=live_ads_df,
+            region_label=region_label,
+            platform_label=platform_label,
+            days_back=days_back,
+            gemini_counter_md=gemini_counter_md,
+            inline_thumbs_map=b64_thumbs,
+            layout_mode=layout_mode,
+        )
+        wp_pdf = _weasyprint_compile_cached(wp_html)
+        if wp_pdf:
+            _l_lbl = "Card Grid" if "Card" in layout_mode else "6-Col Table"
+            return wp_pdf, f"WeasyPrint {_l_lbl} PDF ({len(thumbs_map)} thumbnails embedded)"
+    except Exception:
+        pass
 
     try:
         from reportlab.lib import colors
@@ -5975,13 +6934,38 @@ def build_competitor_ads_html_report(
     platform_label: str = "Google, Meta, LinkedIn & Bing",
     days_back: int = 90,
     gemini_counter_md: str = "",
+    inline_thumbs_map: dict[str, str] | None = None,
+    layout_mode: str = "Visual Card Grid",
 ) -> str:
-    """Builds a standalone print-ready Connext Visual HTML Dossier with embedded images, playable videos & clickable URLs."""
+    """
+    Builds a standalone Connext-branded Visual HTML Dossier (and WeasyPrint PDF source) featuring:
+      • Official Connext White Logo masthead + 4-Card KPI strip + Inline SVG Competitor Ad Volume Chart
+      • Interactive live search + channel filter (hidden cleanly in print/PDF)
+      • Either a 2/3-Column Visual Card Grid OR Executive 6-Column Table with embedded creative images, video links, copy, CTAs & clickable URLs.
+    """
     gen_date = datetime.now(timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     win_lbl = f"Last {days_back} Days" if int(days_back) > 0 else "All Available Time"
+    t_map = inline_thumbs_map or {}
+    is_pdf_table = ("Table" in str(layout_mode))
+    is_inline_pdf = bool(inline_thumbs_map is not None)
+
+    n_rivals = len(summary_df) if summary_df is not None else 0
+    n_active = int((summary_df["Active Creatives Found"] > 0).sum()) if (summary_df is not None and not summary_df.empty and "Active Creatives Found" in summary_df.columns) else 0
+    n_creatives = len(creatives_df) if creatives_df is not None else 0
+    n_img_cr = int(creatives_df["Preview / Image URL"].astype(str).str.startswith("http").sum()) if (creatives_df is not None and not creatives_df.empty and "Preview / Image URL" in creatives_df.columns) else 0
+    n_vid_cr = int(creatives_df["Video URL"].astype(str).str.startswith("http").sum()) if (creatives_df is not None and not creatives_df.empty and "Video URL" in creatives_df.columns) else 0
+    n_live = len(live_ads_df) if live_ads_df is not None else 0
+
+    svg_bar = ""
+    if summary_df is not None and not summary_df.empty and "Active Creatives Found" in summary_df.columns:
+        chart_items = [(str(r["Competitor"]), float(r["Active Creatives Found"])) for _, r in summary_df.head(8).iterrows() if float(r["Active Creatives Found"]) > 0]
+        if chart_items:
+            svg_bar = render_svg_horizontal_bar_chart(chart_items, "Active Multi-Channel Creatives by Competitor", max_bars=8, bar_color="#005AAC")
+
     cards_html = []
+    tbl_rows_html = []
     if creatives_df is not None and not creatives_df.empty:
-        for _, r in creatives_df.head(150).iterrows():
+        for _, r in creatives_df.head(140).iterrows():
             ch = str(r.get("Channel") or "Google Ads")
             comp = str(r.get("Competitor") or "")
             fmt = str(r.get("Format") or "Ad")
@@ -5997,13 +6981,18 @@ def build_competitor_ads_html_report(
             lib_u = str(r.get("Ad Library Link") or r.get("Transparency Link") or "").strip()
             dt_rng = f"{r.get('First Shown', '—')} → {r.get('Last Shown', '—')}"
 
+            img_src = t_map.get(img_u, img_u) if img_u.startswith("http") else ""
             ch_bg = {"Google Ads": "#005AAC", "Meta Ads": "#4F46E5", "LinkedIn Ads": "#0284C7"}.get(ch, "#005AAC")
-            if vid_u and re.search(r"\.(?:mp4|webm)(?:\?|$)|fbcdn\.net", vid_u, re.I):
-                media_blk = f'<video controls preload="none" poster="{html.escape(img_u, quote=True)}" style="width:100%;max-height:190px;border-radius:7px;background:#0B1221;"><source src="{html.escape(vid_u, quote=True)}" type="video/mp4"></video>'
-            elif img_u.startswith("http"):
-                media_blk = f'<a href="{html.escape(img_u, quote=True)}" target="_blank"><img src="{html.escape(img_u, quote=True)}" alt="{html.escape(comp)} ad" style="width:100%;max-height:190px;object-fit:contain;border-radius:7px;background:#F1F5F9;border:1px solid #E2E8F0;"/></a>'
+            int_cls = "i-warn" if "Recruiting" in intent else "i-ok"
+
+            if (not is_inline_pdf) and vid_u and re.search(r"\.(?:mp4|webm)(?:\?|$)|fbcdn\.net", vid_u, re.I):
+                media_blk = f'<video controls preload="none" poster="{html.escape(img_src, quote=True)}" style="width:100%;max-height:175px;border-radius:6px;background:#0B1221;"><source src="{html.escape(vid_u, quote=True)}" type="video/mp4"></video>'
+            elif img_src:
+                vid_ov = '<div class="vid-badge">VIDEO AD — CLICK LINK BELOW</div>' if vid_u.startswith("http") else ""
+                media_blk = f'<a href="{html.escape(img_u, quote=True)}" target="_blank"><img src="{html.escape(img_src, quote=True)}" alt="{html.escape(comp)} ad" class="ad-img"/></a>{vid_ov}'
             else:
-                media_blk = f'<div style="height:105px;display:flex;align-items:center;justify-content:center;background:#F1F5F9;border:1px dashed #CBD5E1;border-radius:7px;color:#64748B;font-size:12px;font-weight:600;">{html.escape(fmt)} Creative (No Preview Image)</div>'
+                vid_ov = '<div class="vid-badge">VIDEO AD — CLICK LINK BELOW</div>' if vid_u.startswith("http") else ""
+                media_blk = f'<div class="no-img">{html.escape(fmt)} Creative</div>{vid_ov}'
 
             btns = []
             if dest_u.startswith("http"):
@@ -6015,18 +7004,31 @@ def build_competitor_ads_html_report(
             if lib_u.startswith("http"):
                 btns.append(f'<a class="btn b-ind" href="{html.escape(lib_u, quote=True)}" target="_blank">Ad Library ↗</a>')
 
+            search_blob = html.escape(f"{ch} {comp} {fmt} {intent} {hl} {desc} {themes} {dest_u}".lower(), quote=True)
             cards_html.append(
-                f'<div class="card">'
+                f'<div class="card" data-search="{search_blob}" data-ch="{html.escape(ch, quote=True)}">'
                 f'<div class="card-top"><span class="pill" style="background:{ch_bg};">{html.escape(ch)}</span>'
                 f'<span class="rival">{html.escape(comp)}</span>'
                 f'<span class="fmt">{html.escape(fmt)}</span></div>'
                 f'<div class="media">{media_blk}</div>'
-                f'<div class="hl">{html.escape(hl)}</div>'
-                f'<div class="desc">{html.escape(desc)}</div>'
-                f'<div class="meta"><strong>CTA:</strong> {html.escape(cta)} &nbsp;•&nbsp; <strong>Platform:</strong> {html.escape(plat)} &nbsp;•&nbsp; <strong>Intent:</strong> {html.escape(intent)}</div>'
-                f'<div class="meta"><strong>Themes:</strong> {html.escape(themes)} &nbsp;•&nbsp; <strong>Dates:</strong> {html.escape(dt_rng)}</div>'
+                f'<div class="hl">{html.escape(trunc_text(hl, 120))}</div>'
+                f'<div class="desc">{html.escape(trunc_text(desc, 260))}</div>'
+                f'<div class="meta"><strong>CTA:</strong> {html.escape(cta)} &nbsp;•&nbsp; <span class="ipill {int_cls}">{html.escape(intent)}</span> &nbsp;•&nbsp; {html.escape(dt_rng)}</div>'
+                f'<div class="meta"><strong>Themes:</strong> {html.escape(trunc_text(themes, 110))}</div>'
                 f'<div class="btns">{"".join(btns)}</div>'
                 f'</div>'
+            )
+
+            short_dest = html.escape(trunc_text(re.sub(r"^https?://(?:www\.)?", "", dest_u), 28)) if dest_u.startswith("http") else "—"
+            tbl_rows_html.append(
+                f'<tr data-search="{search_blob}" data-ch="{html.escape(ch, quote=True)}">'
+                f'<td style="width:14%;">{media_blk}</td>'
+                f'<td style="width:13%;"><span class="pill" style="background:{ch_bg};">{html.escape(ch)}</span><br/><strong>{html.escape(comp)}</strong><br/>{html.escape(fmt)}<br/><span class="muted">{html.escape(plat)}</span><br/><span class="muted">{html.escape(dt_rng)}</span><br/><span class="ipill {int_cls}">{html.escape(intent)}</span></td>'
+                f'<td style="width:17%;"><strong>{html.escape(trunc_text(hl, 120))}</strong>{"<br/><span class=cta-tag>CTA: " + html.escape(cta) + "</span>" if cta not in ("", "—") else ""}</td>'
+                f'<td style="width:27%;">{html.escape(trunc_text(desc, 300))}</td>'
+                f'<td style="width:13%;">{html.escape(trunc_text(themes, 115))}</td>'
+                f'<td style="width:16%;"><div class="tbl-links">{"".join(btns)}</div><div class="muted" style="margin-top:4px;">{short_dest}</div></td>'
+                f'</tr>'
             )
 
     sc_rows_html = ""
@@ -6035,7 +7037,7 @@ def build_competitor_ads_html_report(
             sc_rows_html += (
                 f"<tr><td><strong>{html.escape(str(r.get('Competitor', '')))}</strong></td>"
                 f"<td>{html.escape(str(r.get('Domain', '')))}</td>"
-                f"<td>{int(r.get('Google Ads', 0)):,}</td><td>{int(r.get('Meta Ads', 0)):,}</td><td>{int(r.get('LinkedIn Ads', 0)):,}</td>"
+                f"<td><strong>{int(r.get('Google Ads', 0)):,}</strong></td><td><strong>{int(r.get('Meta Ads', 0)):,}</strong></td><td><strong>{int(r.get('LinkedIn Ads', 0)):,}</strong></td>"
                 f"<td>{int(r.get('Image Ads', 0)):,}</td><td>{int(r.get('Video Ads', 0)):,}</td>"
                 f"<td>{html.escape(str(r.get('Formats Breakdown', '—')))}</td><td>{html.escape(str(r.get('Latest Shown', '—')))}</td></tr>"
             )
@@ -6044,56 +7046,139 @@ def build_competitor_ads_html_report(
     if live_ads_df is not None and not live_ads_df.empty:
         for _, r in live_ads_df.head(80).iterrows():
             lp = str(r.get("Destination URL") or "")
-            lp_a = f'<a href="{html.escape(lp, quote=True)}" target="_blank">{html.escape(trunc_text(lp, 45))}</a>' if lp.startswith("http") else "—"
+            _lp_disp = trunc_text(re.sub(r"^https?://(?:www\.)?", "", lp), 38)
+            lp_a = f'<a href="{html.escape(lp, quote=True)}" target="_blank" style="color:#005AAC;font-weight:600;text-decoration:none;">{html.escape(_lp_disp)} ↗</a>' if lp.startswith("http") else "—"
             live_rows_html += (
                 f"<tr><td><strong>{html.escape(str(r.get('Search Engine', 'Google')))}</strong></td>"
                 f"<td>{html.escape(str(r.get('Triggering Keyword', '—')))}</td>"
-                f"<td>{html.escape(str(r.get('Competitor', '—')))}</td>"
+                f"<td><strong>{html.escape(str(r.get('Competitor', '—')))}</strong></td>"
                 f"<td><strong>{html.escape(str(r.get('Headline', '—')))}</strong></td>"
                 f"<td>{html.escape(str(r.get('Description / Ad Copy', '—')))}</td>"
                 f"<td>{lp_a}</td></tr>"
             )
 
     gem_sec = (
-        f'<h2>4. Gemini Multi-Channel Paid Counter-Strategy</h2><div class="gem">{html.escape(gemini_counter_md).replace(chr(10), "<br/>")}</div>'
+        f'<div class="sec"><h2>4. Gemini Multi-Channel Paid Counter-Strategy</h2><div class="gem">{_markdown_to_clean_html(gemini_counter_md)}</div></div>'
         if (gemini_counter_md and str(gemini_counter_md).strip()) else ""
+    )
+
+    creatives_body_html = (
+        f'<table id="cr_tbl"><thead><tr><th>Visual / Media</th><th>Channel &amp; Rival</th><th>Headline &amp; CTA</th><th>Ad Copy / Text</th><th>Copy Themes</th><th>URLs &amp; Media Links</th></tr></thead><tbody>{"".join(tbl_rows_html)}</tbody></table>'
+        if is_pdf_table
+        else f'<div class="grid" id="cr_grid">{"".join(cards_html) or "<p>No creatives loaded.</p>"}</div>'
     )
 
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/><title>Connext Global — Visual Competitor Ads Dossier</title>
 <style>
-body{{font-family:Inter,-apple-system,Segoe UI,sans-serif;background:#F3F5F9;color:#0F172A;margin:0;padding:0;}}
-.hdr{{background:#0B1221;color:#fff;padding:22px 28px;border-bottom:4px solid #E58B25;}}
-.hdr h1{{margin:0 0 6px 0;font-size:20px;}} .hdr p{{margin:0;color:#CBD5E1;font-size:12.5px;}}
-.wrap{{max-width:1360px;margin:20px auto;padding:0 20px 40px 20px;}}
-h2{{color:#005AAC;font-size:16px;border-bottom:1px solid #CBD5E1;padding-bottom:6px;margin:24px 0 12px 0;}}
-table{{width:100%;border-collapse:collapse;background:#fff;border:1px solid #CBD5E1;font-size:12.5px;}}
-th{{background:#005AAC;color:#fff;text-align:left;padding:8px 10px;}} td{{padding:7px 10px;border-top:1px solid #E2E8F0;vertical-align:top;}}
-tr:nth-child(even) td{{background:#F8FAFC;}}
-.grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}}
-@media(max-width:1000px){{.grid{{grid-template-columns:repeat(2,minmax(0,1fr));}}}}
-@media print{{body{{background:#fff;}} .card{{break-inside:avoid;}}}}
-.card{{background:#fff;border:1px solid #CBD5E1;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;}}
-.card-top{{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}}
-.pill{{color:#fff;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:4px;text-transform:uppercase;}}
-.rival{{font-weight:700;font-size:13px;}} .fmt{{margin-left:auto;font-size:11px;color:#475569;background:#F1F5F9;padding:2px 7px;border-radius:4px;}}
-.hl{{font-weight:700;font-size:13.5px;line-height:1.35;}} .desc{{font-size:12px;color:#334155;line-height:1.45;}}
-.meta{{font-size:11px;color:#64748B;line-height:1.4;}}
-.btns{{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:4px;}}
-.btn{{text-decoration:none;font-size:11px;font-weight:600;padding:4px 8px;border-radius:5px;border:1px solid #CBD5E1;}}
-.b-blue{{color:#005AAC;background:#EFF6FF;border-color:#BFDBFE;}} .b-red{{color:#DC2626;background:#FEF2F2;border-color:#FECACA;}}
-.b-green{{color:#059669;background:#ECFDF5;border-color:#A7F3D0;}} .b-ind{{color:#4F46E5;background:#EEF2FF;border-color:#C7D2FE;}}
-.gem{{background:#fff;border:1px solid #C7D2FE;border-left:4px solid #4F46E5;border-radius:8px;padding:14px;font-size:13px;line-height:1.55;}}
+@page {{
+  size: letter landscape;
+  margin: 10mm 9mm 12mm 9mm;
+  @bottom-left {{ content: "Connext Global Solutions | Multi-Channel Competitive Ads Intelligence Dossier"; font-family: Helvetica, Arial, sans-serif; font-size: 7.5pt; color: #64748B; }}
+  @bottom-right {{ content: "Page " counter(page) " of " counter(pages); font-family: Helvetica, Arial, sans-serif; font-size: 7.5pt; font-weight: bold; color: #475569; }}
+}}
+* {{ box-sizing: border-box; }}
+body {{ font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; background: #F3F5F9; color: #0F172A; margin: 0; padding: 0; font-size: 12px; }}
+.hdr {{ background: #0B1221; color: #FFFFFF; padding: 16px 24px; border-bottom: 4px solid #E58B25; display: flex; align-items: center; justify-content: space-between; gap: 14px; }}
+.hdr-l {{ display: flex; align-items: center; gap: 14px; }}
+.hdr-logo {{ height: 28px; width: auto; }}
+.hdr h1 {{ margin: 0 0 3px 0; font-size: 17.5px; color: #FFFFFF; }}
+.hdr p {{ margin: 0; color: #CBD5E1; font-size: 11px; }}
+.print-btn {{ background: #005AAC; color: #FFFFFF; border: 1px solid #38BDF8; border-radius: 6px; padding: 7px 12px; font-size: 11.5px; font-weight: 600; cursor: pointer; }}
+.wrap {{ max-width: 1380px; margin: 16px auto 34px auto; padding: 0 20px; }}
+.kpi-grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 13px; }}
+.kpi {{ background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px 13px; }}
+.kpi-l {{ font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #64748B; }}
+.kpi-v {{ font-family: ui-monospace, monospace; font-size: 16.5px; font-weight: 700; color: #0F172A; margin-top: 2px; }}
+.sec {{ background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 9px; padding: 13px 15px; margin-bottom: 13px; }}
+h2 {{ color: #005AAC; font-size: 14px; border-bottom: 1px solid #F1F5F9; padding-bottom: 6px; margin: 0 0 10px 0; }}
+.filter-bar {{ display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }}
+.filter-bar input, .filter-bar select {{ border: 1px solid #CBD5E1; border-radius: 6px; padding: 5px 9px; font-size: 11.5px; }}
+table {{ width: 100%; border-collapse: collapse; background: #FFFFFF; font-size: 10.5px; }}
+thead {{ display: table-header-group; }}
+tr {{ page-break-inside: avoid; }}
+th {{ background: #0B1221; color: #FFFFFF; text-align: left; padding: 6.5px 7.5px; font-size: 10px; border-bottom: 2px solid #E58B25; }}
+td {{ padding: 6px 7.5px; border-bottom: 1px solid #E2E8F0; vertical-align: top; word-break: break-word; }}
+tbody tr:nth-child(even) td {{ background: #F8FAFC; }}
+.grid {{ display: grid; grid-template-columns: repeat({2 if is_inline_pdf else 3}, minmax(0, 1fr)); gap: 12px; }}
+@media(max-width: 980px) {{ .grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} .kpi-grid {{ grid-template-columns: repeat(2, 1fr); }} }}
+.card {{ background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 9px; padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; page-break-inside: avoid; break-inside: avoid; }}
+.card-top {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
+.pill {{ color: #FFFFFF; font-size: 9.2px; font-weight: 700; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; display: inline-block; }}
+.rival {{ font-weight: 700; font-size: 12px; color: #0F172A; }}
+.fmt {{ margin-left: auto; font-size: 9.8px; color: #475569; background: #F1F5F9; padding: 2px 6px; border-radius: 4px; }}
+.ad-img {{ width: 100%; max-height: 145px; object-fit: contain; border-radius: 6px; background: #F1F5F9; border: 1px solid #E2E8F0; display: block; }}
+.no-img {{ height: 74px; display: flex; align-items: center; justify-content: center; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 6px; color: #64748B; font-size: 10.5px; font-weight: 600; text-align: center; padding: 6px; }}
+.vid-badge {{ background: #FEF2F2; color: #DC2626; border: 1px solid #FECACA; font-size: 8.8px; font-weight: 700; text-align: center; padding: 2px 5px; border-radius: 4px; margin-top: 4px; }}
+.hl {{ font-weight: 700; font-size: 12px; line-height: 1.32; color: #0F172A; }}
+.desc {{ font-size: 10.8px; color: #334155; line-height: 1.42; }}
+.meta {{ font-size: 9.8px; color: #64748B; line-height: 1.35; }}
+.ipill {{ padding: 1px 5px; border-radius: 3px; font-size: 9px; font-weight: 700; }}
+.i-ok {{ background: #ECFDF5; color: #065F46; }} .i-warn {{ background: #FFFBEB; color: #92400E; }}
+.cta-tag {{ display: inline-block; margin-top: 3px; background: #FFFBEB; color: #92400E; border: 1px solid #FDE68A; padding: 1px 5px; border-radius: 3px; font-size: 9px; font-weight: 700; }}
+.btns, .tbl-links {{ display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 3px; }}
+.btn {{ text-decoration: none; font-size: 9.6px; font-weight: 700; padding: 3px 7px; border-radius: 4px; border: 1px solid #CBD5E1; display: inline-block; }}
+.b-blue {{ color: #005AAC; background: #EFF6FF; border-color: #BFDBFE; }} .b-red {{ color: #DC2626; background: #FEF2F2; border-color: #FECACA; }}
+.b-green {{ color: #059669; background: #ECFDF5; border-color: #A7F3D0; }} .b-ind {{ color: #4F46E5; background: #EEF2FF; border-color: #C7D2FE; }}
+.muted {{ color: #64748B; font-size: 9.4px; }}
+.gem {{ background: #F8FAFF; border: 1px solid #C7D2FE; border-left: 4px solid #4F46E5; border-radius: 8px; padding: 12px 14px; font-size: 11.5px; line-height: 1.55; }}
+@media print {{
+  body {{ background: #FFFFFF; font-size: 9pt; }}
+  .no-print {{ display: none !important; }}
+  .wrap {{ max-width: 100%; margin: 8px 0 0 0; padding: 0; }}
+  .hdr {{ padding: 11px 15px; border-radius: 6px; }}
+  .sec {{ padding: 9px 11px; margin-bottom: 9px; }}
+  .ad-img {{ max-height: 115px; }}
+}}
 </style></head><body>
-<div class="hdr"><h1>Connext Global — Visual Multi-Channel Competitor Ads Dossier</h1>
-<p>Region: {html.escape(region_label)} &nbsp;|&nbsp; Channels: {html.escape(platform_label)} &nbsp;|&nbsp; Window: {html.escape(win_lbl)} &nbsp;|&nbsp; Generated: {html.escape(gen_date)} &nbsp;|&nbsp; Print to PDF (Ctrl+P) anytime</p></div>
+<div class="hdr">
+  <div class="hdr-l">
+    <img src="{CNXT_LOGO_WHITE}" alt="Connext Global" class="hdr-logo" onerror="this.style.display='none'"/>
+    <div>
+      <h1>Multi-Channel Competitor Ads Intelligence Dossier</h1>
+      <p>Region: {html.escape(region_label)} &nbsp;|&nbsp; Channels: {html.escape(platform_label)} &nbsp;|&nbsp; Window: {html.escape(win_lbl)} &nbsp;|&nbsp; Generated: {html.escape(gen_date)}</p>
+    </div>
+  </div>
+  <button class="print-btn no-print" onclick="window.print()">Print / Save PDF</button>
+</div>
 <div class="wrap">
-{"<h2>1. Multi-Channel Competitor Scorecard</h2><table><thead><tr><th>Competitor</th><th>Domain</th><th>Google</th><th>Meta</th><th>LinkedIn</th><th>Images</th><th>Videos</th><th>Formats</th><th>Latest</th></tr></thead><tbody>" + sc_rows_html + "</tbody></table>" if sc_rows_html else ""}
-<h2>2. Visual Ad Creatives Gallery ({len(cards_html)} Ads)</h2>
-<div class="grid">{"".join(cards_html) or "<p>No creatives loaded.</p>"}</div>
-{"<h2>3. Live Search Auction Ads (Google & Bing)</h2><table><thead><tr><th>Engine</th><th>Keyword</th><th>Advertiser</th><th>Headline</th><th>Description</th><th>Landing URL</th></tr></thead><tbody>" + live_rows_html + "</tbody></table>" if live_rows_html else ""}
-{gem_sec}
-</div></body></html>"""
+  <div class="kpi-grid">
+    <div class="kpi" style="border-left:3.5px solid #005AAC;"><div class="kpi-l">Competitors Scanned</div><div class="kpi-v">{n_rivals} ({n_active} Active)</div></div>
+    <div class="kpi" style="border-left:3.5px solid #4F46E5;"><div class="kpi-l">Creatives Cataloged</div><div class="kpi-v">{n_creatives:,} Ads</div></div>
+    <div class="kpi" style="border-left:3.5px solid #059669;"><div class="kpi-l">Visual Media Captured</div><div class="kpi-v">{n_img_cr} Imgs | {n_vid_cr} Videos</div></div>
+    <div class="kpi" style="border-left:3.5px solid #D97706;"><div class="kpi-l">Live Search Auction Ads</div><div class="kpi-v">{n_live:,} Google + Bing</div></div>
+  </div>
+  {f'<div class="sec"><h2>1. Multi-Channel Competitor Scorecard</h2>' + (f'<div style="margin-bottom:10px;">{svg_bar}</div>' if svg_bar else '') + f'<table><thead><tr><th>Competitor</th><th>Domain</th><th>Google</th><th>Meta</th><th>LinkedIn</th><th>Images</th><th>Videos</th><th>Formats</th><th>Latest</th></tr></thead><tbody>{sc_rows_html}</tbody></table></div>' if sc_rows_html else ''}
+  <div class="sec">
+    <h2>2. Visual Multi-Channel Ad Creatives ({len(cards_html)} Ads)</h2>
+    <div class="filter-bar no-print">
+      <input type="search" id="ad_q" placeholder="Filter by rival, headline, copy, URL..." oninput="filterAds()" style="width:270px;"/>
+      <select id="ad_ch" onchange="filterAds()"><option value="">All Channels</option><option value="Google Ads">Google Ads</option><option value="Meta Ads">Meta Ads</option><option value="LinkedIn Ads">LinkedIn Ads</option></select>
+      <span id="ad_cnt" class="muted">{len(cards_html)} ads shown</span>
+    </div>
+    {creatives_body_html}
+  </div>
+  {f'<div class="sec"><h2>3. Live Search Auction Ads — Google &amp; Bing ({len(live_ads_df)} Hits)</h2><table><thead><tr><th>Engine</th><th>Keyword</th><th>Advertiser</th><th>Headline</th><th>Description</th><th>Landing URL</th></tr></thead><tbody>{live_rows_html}</tbody></table></div>' if live_rows_html else ''}
+  {gem_sec}
+</div>
+<script>
+function filterAds() {{
+  var q = (document.getElementById('ad_q').value || '').toLowerCase().trim();
+  var ch = document.getElementById('ad_ch').value || '';
+  var nodes = document.querySelectorAll('#cr_grid .card, #cr_tbl tbody tr');
+  var vis = 0;
+  for (var i = 0; i < nodes.length; i++) {{
+    var ds = nodes[i].getAttribute('data-search') || '';
+    var dc = nodes[i].getAttribute('data-ch') || '';
+    var ok = (!q || ds.indexOf(q) !== -1) && (!ch || dc === ch);
+    nodes[i].style.display = ok ? '' : 'none';
+    if (ok) vis++;
+  }}
+  var cnt = document.getElementById('ad_cnt');
+  if (cnt) cnt.textContent = vis + ' ads shown';
+}}
+</script>
+</body></html>"""
 
 
 def _is_trends_rising_relevant(rq_clean: str, strict_b2b: bool = True) -> bool:
@@ -11657,13 +12742,49 @@ if active_module == "overview":
             })
             _pc["xlsx_sig"] = _xlsx_sig
             _pc["xlsx_bytes"] = excel_bytes
-        st.download_button(
-            "Export Full Workbook (.xlsx)",
+        _ov_dt_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
+        _ov_exec_kpis = [
+            {"label": "Surging B2B Topics", "value": f"{len(vdf):,}", "tone": "blue", "sub": f"{int(vdf['is_striking_distance'].sum()) if not vdf.empty else 0} in striking distance (#4–15)"},
+            {"label": f"New {_ai_default_win}d AI Queries", "value": f"{brand_new_ai_badge:,}", "tone": "ai", "sub": "0 prior baseline prompts"},
+            {"label": "Content Decay Alerts", "value": f"{len(f_decay):,}", "tone": "red" if len(f_decay) > 0 else "ok", "sub": "Slipping pages & topics"},
+            {"label": f"{_win_tag} Impressions", "value": f"{_imp_view_tot:,}", "tone": "ok", "sub": f"{_clk_view_tot:,} clicks • {_ctr_view_tot:.2f}% CTR"},
+        ]
+        _ov_svgs = []
+        _serp_svg = render_svg_serp_distribution(vdf)
+        if _serp_svg:
+            _ov_svgs.append(_serp_svg)
+        if not vdf.empty:
+            _ov_sec_agg = vdf.groupby("sector", as_index=False)[_imp_col].sum().sort_values(_imp_col, ascending=False).head(8)
+            _ov_svgs.append(render_svg_horizontal_bar_chart(list(zip(_ov_sec_agg["sector"].tolist(), _ov_sec_agg[_imp_col].tolist())), f"Top Verticals ({_win_tag} Impressions)", max_bars=8))
+        _ov_exec_tbls = [
+            ("Executive Overview Metrics", exec_summary_df, ""),
+            (f"Top Surging B2B Topics ({horizon})", surging_export.head(60) if not surging_export.empty else pd.DataFrame(), "Sorted by priority score & impressions"),
+            ("Content Decay Alerts", f_decay.head(40) if not f_decay.empty else pd.DataFrame(), "Topics losing >=22% impr. or >=2.5 rank positions"),
+        ]
+        _ov_b1, _ov_b2 = st.columns(2)
+        _ov_b1.download_button(
+            "Workbook (.xlsx)",
             excel_bytes,
-            icon=":material/download:",
-            file_name=f"connext_enterprise_search_report_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx",
+            icon=":material/table_view:",
+            file_name=f"connext_enterprise_search_report_{_ov_dt_tag}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             key="dl_exec_xlsx",
+            width="stretch",
+        )
+        _ov_exec_html = build_connext_branded_html_document(
+            title=f"Connext Executive Search Overview ({horizon})",
+            subtitle=f"GSC Period: {_gsc_win_lbl} • Verified Non-Branded B2B Demand & Decay Summary",
+            kpis=_ov_exec_kpis,
+            svg_charts=_ov_svgs,
+            tables=_ov_exec_tbls,
+        )
+        _ov_b2.download_button(
+            "Report (.html)",
+            _ov_exec_html.encode("utf-8"),
+            icon=":material/web:",
+            file_name=f"connext_executive_overview_{_ov_dt_tag}.html",
+            mime="text/html",
+            key="dl_exec_html",
             width="stretch",
         )
 
@@ -11971,16 +13092,7 @@ if active_module == "overview":
                         key="btn_reset_exp_tbl",
                         width="stretch",
                     )
-                _ov_tbl_h3.download_button(
-                    "Download Explorer CSV",
-                    _ov_export_df.to_csv(index=False).encode("utf-8"),
-                    file_name=f"connext_surging_topics_{_h_slug}_{_global_start_d.strftime('%Y%m%d')}_{_global_end_d.strftime('%Y%m%d')}.csv",
-                    mime="text/csv",
-                    icon=":material/download:",
-                    disabled=_ov_export_df.empty,
-                    key="dl_overview_explorer_csv",
-                    width="stretch",
-                )
+                _ov_tbl_h3.caption(f"{len(_ov_export_df):,} filtered topics ready to export below")
 
             if exp_vdf.empty:
                 st.info("No surging topics match your Explorer table filters above. Click **Reset Table** to clear table filters.")
@@ -12007,6 +13119,15 @@ if active_module == "overview":
                         "primary_page_role": st.column_config.TextColumn("Ranking Page Type", help="Whether Google is ranking a commercial Service/Industry page or an editorial Blog post."),
                         "recommended_money_page": st.column_config.LinkColumn("Target Service Page", help="Best verified commercial Connext page to send Paid Ads or internal blog links to."),
                     },
+                )
+                render_table_export_bar(
+                    _ov_export_df,
+                    csv_label="Download Explorer CSV",
+                    file_slug=f"connext_surging_topics_{_h_slug}_{_global_start_d.strftime('%Y%m%d')}_{_global_end_d.strftime('%Y%m%d')}",
+                    report_title=f"Surging B2B Topics Explorer ({horizon})",
+                    subtitle=f"GSC Window: {_gsc_win_lbl} • Showing {len(_ov_export_df):,} filtered topics",
+                    key_prefix="ov_exp",
+                    disabled=_ov_export_df.empty,
                 )
 
         with st.expander("1-Click Teams Executive Summary & Gemini Leadership Brief", icon=":material/summarize:", expanded=False):
@@ -12110,7 +13231,15 @@ elif active_module == "pages":
                         "Recommended Refresh": st.column_config.TextColumn("Recommended Refresh", help="Plain-English fix recommended for Webflow or content editors."),
                     },
                 )
-                st.download_button("Export Decay Alerts CSV", _view_decay.to_csv(index=False).encode("utf-8"), file_name="connext_content_decay_alerts.csv", mime="text/csv", disabled=_view_decay.empty, key="dl_decay_csv", icon=":material/download:")
+                render_table_export_bar(
+                    _view_decay,
+                    csv_label="Export Decay Alerts CSV",
+                    file_slug="connext_content_decay_alerts",
+                    report_title="Connext Content Decay & Rank Slip Alerts",
+                    subtitle=f"Topics losing >=22% real GSC impressions or >=2.5 rank positions ({_gsc_win_lbl})",
+                    key_prefix="decay_tbl",
+                    disabled=_view_decay.empty,
+                )
             else:
                 st.success("No major content decay alerts detected under current filters over the last 7 days.")
 
@@ -12496,9 +13625,15 @@ elif active_module == "paid_ads":
                             "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)", help="Verified commercial landing page to send ad clicks to (never a blog)."),
                         },
                     )
-                    d1, d2 = st.columns(2)
-                    d1.download_button("Download Paid Keywords CSV", scoped_kws.to_csv(index=False).encode("utf-8"), file_name="connext_paid_keywords.csv", mime="text/csv", key="dl_pk", icon=":material/download:")
-                    d2.download_button("Export Clean List for Google Keyword Planner (.txt)", "\n".join(scoped_kws["Keyword"].head(500).tolist()).encode("utf-8"), file_name="keywords_for_keyword_planner.txt", mime="text/plain", key="dl_kp", icon=":material/download:")
+                    render_table_export_bar(
+                        scoped_kws,
+                        csv_label="Download Paid Keywords CSV",
+                        file_slug="connext_paid_keywords",
+                        report_title="Connext Paid Search Priority Keywords",
+                        subtitle=f"B2B Exact & Phrase keyword targets mapped to verified commercial Connext landing pages ({_gsc_win_lbl})",
+                        key_prefix="paid_kws",
+                        extra_btn=("Keyword Planner List (.txt)", "\n".join(scoped_kws["Keyword"].head(500).tolist()).encode("utf-8"), "keywords_for_keyword_planner.txt", "text/plain"),
+                    )
 
         with st.container(border=True):
             _nh1, _nh2 = st.columns([2.2, 1.1])
@@ -13072,9 +14207,18 @@ elif active_module == "paid_ads":
                             _ppc_xlsx,
                             file_name=f"connext_ppc_negative_audit_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx",
                             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            icon=":material/download:",
+                            icon=":material/table_view:",
                             key="dl_ppc_audit_xlsx",
                             width="stretch",
+                        )
+                        render_table_export_bar(
+                            _dedup_exp,
+                            csv_label="All Exclusions CSV",
+                            file_slug=f"connext_ppc_negative_exclusions_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                            report_title="Connext PPC Negative Keyword Exclusion Audit",
+                            subtitle=f"{len(_dedup_exp):,} verified B2B negative keyword exclusions ready for Google Ads",
+                            key_prefix="ppc_neg_aud",
+                            disabled=_dedup_exp.empty,
                         )
 
                 with st.container(border=True):
@@ -13181,7 +14325,14 @@ elif active_module == "content":
                         "Service Page to Link To": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download New Blog Topics CSV", truly_new_df.to_csv(index=False).encode("utf-8"), file_name="connext_new_blog_topics.csv", mime="text/csv", key="dl_new_c", icon=":material/download:")
+                render_table_export_bar(
+                    truly_new_df,
+                    csv_label="Download New Blog Topics CSV",
+                    file_slug="connext_new_blog_topics",
+                    report_title="New Blog Topics to Write (Sitemap-Verified Gaps)",
+                    subtitle=f"Surging B2B topics with zero dedicated page in connextglobal.com/sitemap.xml ({_gsc_win_lbl})",
+                    key_prefix="new_blogs",
+                )
 
     with c_tab2:
         with st.container(border=True):
@@ -13215,7 +14366,15 @@ elif active_module == "content":
                         "Service Page to Link To": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download Existing Blog Refreshes CSV", _view_ex_b.to_csv(index=False).encode("utf-8"), file_name="connext_existing_blog_refreshes.csv", mime="text/csv", disabled=_view_ex_b.empty, key="dl_ex_blogs", icon=":material/download:")
+                render_table_export_bar(
+                    _view_ex_b,
+                    csv_label="Download Existing Blog Refreshes CSV",
+                    file_slug="connext_existing_blog_refreshes",
+                    report_title="Existing Connext Blog Posts to Refresh & Expand",
+                    subtitle=f"Includes /blog/ and root-level articles ({_gsc_win_lbl})",
+                    key_prefix="ex_blogs",
+                    disabled=_view_ex_b.empty,
+                )
 
         with st.container(border=True):
             st.markdown(f"#### :material/storefront: Commercial Service, Industry & Tool Pages ({len(existing_services_df)})")
@@ -13229,7 +14388,14 @@ elif active_module == "content":
                         "Service / Industry Page": st.column_config.LinkColumn("Service Page Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download Service Page Optimizations CSV", existing_services_df.to_csv(index=False).encode("utf-8"), file_name="connext_service_page_optimizations.csv", mime="text/csv", key="dl_ex_svcs", icon=":material/download:")
+                render_table_export_bar(
+                    existing_services_df,
+                    csv_label="Download Service Page Optimizations CSV",
+                    file_slug="connext_service_page_optimizations",
+                    report_title="Commercial Service, Industry & Tool Page Optimizations",
+                    subtitle=f"High-intent Connext pages ready for H2 expansion & FAQPage schema ({_gsc_win_lbl})",
+                    key_prefix="ex_svcs",
+                )
 
     with c_tab_p1:
         with st.container(border=True):
@@ -13337,14 +14503,14 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                         "Top Page 1 Queries": st.column_config.TextColumn("Top Page 1 Queries", width="medium"),
                     },
                 )
-                st.download_button(
-                    "Download Page 1 Internal Link Hubs CSV",
-                    _disp_p1.to_csv(index=False).encode("utf-8"),
-                    file_name=f"connext_page1_internal_link_hubs_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
-                    mime="text/csv",
+                render_table_export_bar(
+                    _disp_p1,
+                    csv_label="Download Page 1 Hubs CSV",
+                    file_slug=f"connext_page1_internal_link_hubs_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                    report_title="Google Page 1 Internal Link Hubs (connextglobal.com)",
+                    subtitle=f"Live URLs averaging organic positions #1–#10 ({_gsc_win_lbl})",
+                    key_prefix="p1_hubs",
                     disabled=_disp_p1.empty,
-                    key="dl_p1_hubs",
-                    icon=":material/download:",
                 )
 
     with c_tab3:
@@ -13383,7 +14549,15 @@ Link <strong>TO</strong> Commercial Targets from every new blog post, and add ou
                         "Target Service / Industry Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button("Download Internal Linking Plan CSV", _view_il.to_csv(index=False).encode("utf-8"), file_name="connext_internal_linking_plan.csv", mime="text/csv", disabled=_view_il.empty, key="dl_int_links", icon=":material/download:")
+                render_table_export_bar(
+                    _view_il,
+                    csv_label="Download Internal Linking Plan CSV",
+                    file_slug="connext_internal_linking_plan",
+                    report_title="Connext Internal Linking Action Plan (Blog → Service Pages)",
+                    subtitle=f"High-impression source blogs mapped to commercial destination pages ({_gsc_win_lbl})",
+                    key_prefix="int_links",
+                    disabled=_view_il.empty,
+                )
 
     with c_tab4:
         with st.container(border=True):
@@ -13687,13 +14861,13 @@ elif active_module == "ai_topics":
                         "Target Service Page": st.column_config.LinkColumn("Target Service Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button(
-                    "Download Weekly AI Topic Groups CSV",
-                    display_ai_groups.to_csv(index=False).encode("utf-8"),
-                    file_name=f"connext_weekly_ai_topic_groups_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
-                    mime="text/csv",
-                    key="dl_ai_groups",
-                    icon=":material/download:",
+                render_table_export_bar(
+                    display_ai_groups,
+                    csv_label="Download AI Topic Groups CSV",
+                    file_slug=f"connext_weekly_ai_topic_groups_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                    report_title="Weekly AI Topic Groups & Query Fan-Out Gaps",
+                    subtitle=f"Brand-new & breakout conversational AI prompts ({ai_meta.get('new_start', '')} – {ai_meta.get('new_end', '')})",
+                    key_prefix="ai_grps",
                 )
 
         with ai_t2:
@@ -13728,13 +14902,13 @@ elif active_module == "ai_topics":
                         "top_page": st.column_config.LinkColumn("Ranking Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                     },
                 )
-                st.download_button(
-                    "Download Filtered New AI Queries CSV",
-                    f_ai[q_cols_ai].to_csv(index=False).encode("utf-8"),
-                    file_name=f"connext_new_weekly_ai_queries_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
-                    mime="text/csv",
-                    key="dl_ai_queries",
-                    icon=":material/download:",
+                render_table_export_bar(
+                    f_ai[q_cols_ai],
+                    csv_label="Download New AI Queries CSV",
+                    file_slug=f"connext_new_weekly_ai_queries_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                    report_title="Brand-New Weekly AI & Long-Tail Queries",
+                    subtitle=f"Filtered non-branded conversational queries ({ai_meta.get('new_start', '')} – {ai_meta.get('new_end', '')})",
+                    key_prefix="ai_qs",
                 )
 
         with ai_t3:
@@ -13876,13 +15050,13 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
                         hidden_noise_cnt = int((aud_df["AI B2B Verdict"] == "Hidden Noise / Job-Seeker").sum())
                         st.caption(f"Found **{hidden_noise_cnt}** hidden non-B2B / job-seeker queries that slipped past regexes.")
                         st.dataframe(aud_df, width="stretch", hide_index=True, key="tbl_gem_sem_audit")
-                        st.download_button(
-                            "Download AI Semantic Audit CSV",
-                            aud_df.to_csv(index=False).encode("utf-8"),
-                            file_name="connext_ai_semantic_query_audit.csv",
-                            mime="text/csv",
-                            key="dl_gem_sem_audit",
-                            icon=":material/download:",
+                        render_table_export_bar(
+                            aud_df,
+                            csv_label="Download Semantic Audit CSV",
+                            file_slug="connext_ai_semantic_query_audit",
+                            report_title="Gemini AI Semantic B2B Query Audit",
+                            subtitle="Verdict & AI Overview trigger classification on newly discovered weekly queries",
+                            key_prefix="ai_sem_aud",
                         )
 
                 if _ai_topic_state_k in st.session_state:
@@ -13930,13 +15104,13 @@ Create a concise Weekly AI Topics Action Brief for Connext's Content & Paid Sear
                             st.success(st.session_state["live_aio_verify_msg"])
                     if "live_aio_verify_df" in st.session_state and not st.session_state["live_aio_verify_df"].empty:
                         st.dataframe(st.session_state["live_aio_verify_df"], width="stretch", hide_index=True, key="tbl_live_aio_v")
-                        st.download_button(
-                            "Download Live AIO Verification CSV",
-                            st.session_state["live_aio_verify_df"].to_csv(index=False).encode("utf-8"),
-                            file_name="connext_live_aio_verification.csv",
-                            mime="text/csv",
-                            icon=":material/download:",
-                            key="dl_live_aio_v",
+                        render_table_export_bar(
+                            st.session_state["live_aio_verify_df"],
+                            csv_label="Download AIO Verification CSV",
+                            file_slug="connext_live_aio_verification",
+                            report_title="Live US Google AI Overview Citation Audit",
+                            subtitle="Verified live Google AI Overview presence & cited domains",
+                            key_prefix="live_aio_v",
                         )
                 else:
                     st.caption("Optional: Add `[serpapi] api_key` in Streamlit Secrets to live-verify whether Google AI Overviews trigger and cite Connext for your new weekly questions.")
@@ -14410,25 +15584,7 @@ elif active_module == "comp_ads":
             _gem_cs_pair = st.session_state.get("gem_mc_ad_counter") or st.session_state.get("gem_ad_counter")
             _gem_cs_txt = _gem_cs_pair[0] if isinstance(_gem_cs_pair, tuple) else ""
             _export_cr_df = _v_cr if not _v_cr.empty else _cat_cr_df
-            _pdf_bytes, _pdf_engine = build_competitor_ads_pdf_bytes(
-                _cat_sum_df,
-                _export_cr_df,
-                _cat_live_df,
-                region_label=_cat_reg_u,
-                platform_label=_cat_plat_u,
-                days_back=_cat_days_u,
-                gemini_counter_md=_gem_cs_txt or "",
-                embed_thumbnails=True,
-            )
-            _html_dossier_str = build_competitor_ads_html_report(
-                _cat_sum_df,
-                _export_cr_df,
-                _cat_live_df,
-                region_label=_cat_reg_u,
-                platform_label=_cat_plat_u,
-                days_back=_cat_days_u,
-                gemini_counter_md=_gem_cs_txt or "",
-            )
+            _dt_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
             _xlsx_sheets = {"Multi-Channel Scorecard": _cat_sum_df, "All Creatives": _export_cr_df}
             if not _export_cr_df.empty and "Channel" in _export_cr_df.columns:
                 for _ch_s in ("Google Ads", "Meta Ads", "LinkedIn Ads"):
@@ -14438,11 +15594,39 @@ elif active_module == "comp_ads":
             if not _cat_live_df.empty:
                 _xlsx_sheets["Live Google & Bing SERP"] = _cat_live_df
             _ads_xlsx_bytes = build_enterprise_excel_bytes(_xlsx_sheets)
-            _dt_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
 
             with st.container(border=True):
-                st.markdown(f"#### :material/picture_as_pdf: Export Visual Competitor Ads Dossier (`{_pdf_engine}`)")
-                st.caption("Separated multi-column layout with embedded creative images, video links, full ad copy, CTAs, and clickable Landing & Ad Library URLs.")
+                _adh1, _adh2 = st.columns([2.2, 1.4])
+                with _adh2:
+                    _ads_pdf_layout = render_segmented(
+                        "PDF Layout Style",
+                        ["Visual Card Grid", "Executive 6-Col Table"],
+                        "Visual Card Grid",
+                        key="seg_comp_ads_pdf_layout",
+                    )
+                _pdf_bytes, _pdf_engine = build_competitor_ads_pdf_bytes(
+                    _cat_sum_df,
+                    _export_cr_df,
+                    _cat_live_df,
+                    region_label=_cat_reg_u,
+                    platform_label=_cat_plat_u,
+                    days_back=_cat_days_u,
+                    gemini_counter_md=_gem_cs_txt or "",
+                    embed_thumbnails=True,
+                    layout_mode=_ads_pdf_layout,
+                )
+                _html_dossier_str = build_competitor_ads_html_report(
+                    _cat_sum_df,
+                    _export_cr_df,
+                    _cat_live_df,
+                    region_label=_cat_reg_u,
+                    platform_label=_cat_plat_u,
+                    days_back=_cat_days_u,
+                    gemini_counter_md=_gem_cs_txt or "",
+                    layout_mode=_ads_pdf_layout,
+                )
+                _adh1.markdown(f"#### :material/picture_as_pdf: Export Visual Competitor Ads Dossier (`{_pdf_engine}`)")
+                st.caption("Connext-branded PDF & Interactive HTML with official logo, SVG volume chart, embedded creative thumbnails, video links, full ad copy, CTAs & clickable URLs.")
                 ex_c1, ex_c2, ex_c3, ex_c4, ex_c5 = st.columns([1.35, 1.15, 1.10, 0.85, 1.25])
                 ex_c1.download_button(
                     "Download Visual Report (.pdf)",
@@ -14669,13 +15853,26 @@ Return a sharp multi-channel counter-strategy (concise, executive-ready):
                             "Google Ads Transparency (US)": st.column_config.LinkColumn("View US Ads", display_text="Open US Ads ↗"),
                         },
                     )
-                    st.download_button("Download Competitor Transparency Status CSV", _us_t_df.to_csv(index=False).encode("utf-8"), file_name="connext_competitor_us_ads_transparency.csv", mime="text/csv", key="dl_us_trans", icon=":material/download:")
+                    render_table_export_bar(
+                        _us_t_df,
+                        csv_label="Download Transparency CSV",
+                        file_slug="connext_competitor_us_ads_transparency",
+                        report_title="Competitor US Google Ads Transparency Status",
+                        subtitle="Active US Search creatives & verified legal advertisers across tracked BPO rivals",
+                        key_prefix="us_trans",
+                    )
                 if not _us_p_df.empty:
                     st.markdown("##### :material/ads_click: Live US Paid Search Ads Detected (Google & Bing)")
                     st.dataframe(_us_p_df, width="stretch", hide_index=True, key="tbl_us_paid", column_config={"Landing Page": st.column_config.LinkColumn("Ad Landing Page")})
-                    _pdl1, _pdl2 = st.columns([1.2, 1.4])
-                    _pdl1.download_button("Download Live US Paid Ads CSV", _us_p_df.to_csv(index=False).encode("utf-8"), file_name="connext_live_us_paid_ads.csv", mime="text/csv", key="dl_us_paid", icon=":material/download:")
-                    if gemini_secret_key and _pdl2.button("Generate Gemini Paid Ad Counter-Strategy", icon=":material/auto_awesome:", type="primary", key="btn_gem_ad_counter"):
+                    render_table_export_bar(
+                        _us_p_df,
+                        csv_label="Download Live US Paid Ads CSV",
+                        file_slug="connext_live_us_paid_ads",
+                        report_title="Live US Google & Bing Paid Search Auction Ads",
+                        subtitle="Competitor headlines, descriptions & landing pages captured on Connext BOFU keywords",
+                        key_prefix="us_paid_ads",
+                    )
+                    if gemini_secret_key and st.button("Generate Gemini Paid Ad Counter-Strategy", icon=":material/auto_awesome:", type="primary", key="btn_gem_ad_counter"):
                         with st.spinner("Analyzing competitor US ad headlines & drafting Connext counter-angles..."):
                             _snap_cols = [c for c in ["Search Engine", "Trending Keyword", "Advertiser", "Ad Headline", "Ad Description"] if c in _us_p_df.columns]
                             _ad_snap = _us_p_df.head(18)[_snap_cols].to_dict(orient="records")
@@ -14809,13 +16006,13 @@ elif active_module == "comp_blogs":
                             "Root Sitemap URL": st.column_config.LinkColumn("XML Sitemap", display_text="Open XML ↗"),
                         },
                     )
-                    st.download_button(
-                        "Download Competitor Sitemap Intelligence CSV",
-                        comp_sitemap_df.to_csv(index=False).encode("utf-8"),
-                        file_name=f"connext_competitor_sitemap_intel_{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv",
-                        mime="text/csv",
-                        key="dl_comp_sitemaps",
-                        icon=":material/download:",
+                    render_table_export_bar(
+                        comp_sitemap_df,
+                        csv_label="Download Sitemap Intel CSV",
+                        file_slug=f"connext_competitor_sitemap_intel_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                        report_title="17-Rival XML Sitemap & Publishing Velocity Benchmark",
+                        subtitle=f"Blog archive size, {used_days}d publishing velocity & robots.txt AI crawler policies",
+                        key_prefix="comp_sm",
                     )
 
             if not comp_comm_df.empty:
@@ -14832,14 +16029,14 @@ elif active_module == "comp_blogs":
                         key="tbl_comp_comm_pages",
                         column_config={"Page URL": st.column_config.LinkColumn("Inspect Page", display_text="Open Page ↗")},
                     )
-                    st.download_button(
-                        "Download Competitor New Commercial Pages CSV",
-                        _cm_view.to_csv(index=False).encode("utf-8"),
-                        file_name="connext_competitor_new_commercial_pages.csv",
-                        mime="text/csv",
+                    render_table_export_bar(
+                        _cm_view,
+                        csv_label="Download Commercial Pages CSV",
+                        file_slug="connext_competitor_new_commercial_pages",
+                        report_title="Competitor New & Updated Commercial Pages",
+                        subtitle=f"Non-blog service, industry & solution pages updated in last {used_days}d",
+                        key_prefix="comp_comm",
                         disabled=_cm_view.empty,
-                        key="dl_comp_comm_pages",
-                        icon=":material/download:",
                     )
 
             st.divider()
@@ -14954,13 +16151,13 @@ elif active_module == "comp_blogs":
                                     "Connext Service Page": st.column_config.LinkColumn("Target Service Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                                 },
                             )
-                            st.download_button(
-                                "Download Competitor New Blogs & Full Metadata CSV",
-                                bview[blog_display_cols].to_csv(index=False).encode("utf-8"),
-                                file_name="connext_competitor_new_blogs_keywords.csv",
-                                mime="text/csv",
-                                key="dl_comp_blogs",
-                                icon=":material/download:",
+                            render_table_export_bar(
+                                bview[blog_display_cols],
+                                csv_label="Download Rival Blogs CSV",
+                                file_slug="connext_competitor_new_blogs_keywords",
+                                report_title="Competitor New Blog Posts & Content Gap Matrix",
+                                subtitle=f"Fresh rival articles, target keywords, word depth, schemas & Connext gap status ({used_days}d)",
+                                key_prefix="comp_blogs_tbl",
                             )
 
         # --- SECTION 3: DEEP COMPETITOR BLOG SCRAPER, TONE, MODULES, LINKED PAGES & COUNTER-ARTICLE STUDIO ---
@@ -15082,13 +16279,27 @@ elif active_module == "comp_blogs":
                     _pc["ds_xlsx_sig"] = _ds_xl_sig
                     _pc["ds_xlsx"] = _ds_xlsx
                 _ds_slug = re.sub(r"[^a-z0-9]+", "_", urlparse(_ds["url"]).path.lower()).strip("_")[:40] or "blog"
-                st.download_button(
-                    "Download Full Blog Teardown Workbook (.xlsx)",
-                    _ds_xlsx,
-                    file_name=f"competitor_blog_teardown_{_ds['domain']}_{_ds_slug}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    icon=":material/download:",
-                    key=make_stable_key("dl_ds_xlsx", _ds["url"]),
+                _ds_kpis = [
+                    {"label": "Word Count", "value": f"{_ds['word_count']:,}", "tone": "blue", "sub": f"~{_ds['read_time_min']} min read"},
+                    {"label": "Primary Tone", "value": trunc_text(_t_info["primary_tone"], 22), "tone": "ai", "sub": _t_info["readability_label"]},
+                    {"label": "UX / AEO Modules", "value": f"{_ds['detected_modules_count']}/{_ds['total_modules_checked']}", "tone": "ok", "sub": f"H2: {len(_ds['h2_list'])} • H3: {len(_ds['h3_list'])}"},
+                    {"label": "Internal Links", "value": f"{_ds['internal_links_count']:,}", "tone": "warn", "sub": f"{_ds['internal_commercial_count']} commercial • {_ds['external_links_count']} external"},
+                ]
+                render_executive_report_export_bar(
+                    title=f"Competitor Blog Teardown — {_ds['domain']}",
+                    subtitle=f"{trunc_text(_ds['h1'], 95)} • Published: {_ds['pub_date']}",
+                    file_slug=f"competitor_blog_teardown_{_ds['domain']}_{_ds_slug}",
+                    key_prefix=make_stable_key("ds_rep", _ds["url"]),
+                    kpis=_ds_kpis,
+                    tables=[
+                        ("Overview & Editorial Voice", _ds_overview_sheet, ""),
+                        ("UX, AEO & Conversion Modules Detected", _ds["modules_df"], ""),
+                        ("Full H2/H3 Section Outline", _ds["outline_df"], ""),
+                        ("Internal Pages Linked", _ds["internal_links_df"], ""),
+                        ("External Citations", _ds["external_links_df"], ""),
+                    ],
+                    excel_bytes=_ds_xlsx,
+                    excel_label="Teardown Workbook (.xlsx)",
                 )
 
                 _xt1, _xt2, _xt3, _xt4 = st.tabs([
@@ -15215,14 +16426,14 @@ elif active_module == "comp_blogs":
                                     "Link Count": st.column_config.NumberColumn("Count", format="%d"),
                                 },
                             )
-                            st.download_button(
-                                "Download Internal Pages Linked CSV",
-                                _vil.to_csv(index=False).encode("utf-8"),
-                                file_name=f"competitor_internal_links_{_ds['domain']}.csv",
-                                mime="text/csv",
+                            render_table_export_bar(
+                                _vil,
+                                csv_label="Download Internal Links CSV",
+                                file_slug=f"competitor_internal_links_{_ds['domain']}",
+                                report_title=f"Internal Pages Linked — {_ds['domain']}",
+                                subtitle=f"Source article: {_ds['url']}",
+                                key_prefix=make_stable_key("ds_il", _ds["url"]),
                                 disabled=_vil.empty,
-                                icon=":material/download:",
-                                key=make_stable_key("dl_ds_il", _ds["url"]),
                             )
 
                     with st.container(border=True):
@@ -15241,13 +16452,13 @@ elif active_module == "comp_blogs":
                                     "Link Count": st.column_config.NumberColumn("Count", format="%d"),
                                 },
                             )
-                            st.download_button(
-                                "Download External Citations CSV",
-                                _el_df.to_csv(index=False).encode("utf-8"),
-                                file_name=f"competitor_external_citations_{_ds['domain']}.csv",
-                                mime="text/csv",
-                                icon=":material/download:",
-                                key=make_stable_key("dl_ds_el", _ds["url"]),
+                            render_table_export_bar(
+                                _el_df,
+                                csv_label="Download External Citations CSV",
+                                file_slug=f"competitor_external_citations_{_ds['domain']}",
+                                report_title=f"External Outbound Citations — {_ds['domain']}",
+                                subtitle=f"Source article: {_ds['url']}",
+                                key_prefix=make_stable_key("ds_el", _ds["url"]),
                             )
 
                 with _xt4:
@@ -15786,22 +16997,40 @@ Deliver:
                         st.plotly_chart(style_plotly_light(fig_sc, height=325), width="stretch")
 
                 with st.container(border=True):
-                    _sh1, _sh2 = st.columns([2.6, 1.1])
-                    _sh1.markdown("#### :material/compare_arrows: Topic Momentum & Connext Readiness Scorecard")
+                    st.markdown("#### :material/compare_arrows: Topic Momentum & Connext Readiness Scorecard")
+                    _gt_sc_clean = sc_df.drop(columns=["_mom_num"], errors="ignore")
                     _gt_wb_bytes = build_enterprise_excel_bytes({
-                        "Topic Scorecard": sc_df.drop(columns=["_mom_num"], errors="ignore"),
+                        "Topic Scorecard": _gt_sc_clean,
                         "Daily Interest Curves": iot_df,
                         "Rising Breakout Queries": ris_df,
                         "B2B Industry News": b2b_news_df,
                     })
-                    _sh2.download_button(
-                        "Export Trends Workbook (.xlsx)",
-                        _gt_wb_bytes,
-                        file_name=f"connext_google_trends_{_used_geo}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        icon=":material/download:",
-                        key="dl_gt_workbook",
-                        width="stretch",
+                    _gt_svg = render_svg_horizontal_bar_chart(
+                        list(zip(sc_df["Topic"].tolist(), sc_df["Avg Interest"].tolist())),
+                        f"Relative Google Trends Interest (0–100) — {_used_geo} ({_used_tf_lbl})",
+                        max_bars=8,
+                    )
+                    _gt_top_r = sc_df.iloc[0]
+                    _gt_kpis = [
+                        {"label": "Topics Compared", "value": f"{len(sc_df)}", "tone": "blue", "sub": f"{_used_geo} • {_used_tf_lbl}"},
+                        {"label": "Top Demand Leader", "value": trunc_text(str(_gt_top_r["Topic"]).title(), 22), "tone": "ok", "sub": f"Avg {_gt_top_r['Avg Interest']:.1f}/100 ({_gt_top_r['Demand Share (%)']:.0f}% share)"},
+                        {"label": "Rising Breakouts", "value": f"{len(ris_df):,}", "tone": "ai", "sub": "Related rising B2B queries"},
+                        {"label": "Industry Headlines", "value": f"{len(b2b_news_df):,}", "tone": "warn", "sub": _used_news_vert},
+                    ]
+                    render_executive_report_export_bar(
+                        title=f"Google Trends & Market Demand Report ({_used_geo})",
+                        subtitle=f"Window: {_used_tf_lbl} • Topics: {', '.join(sc_df['Topic'].tolist()[:5])}",
+                        file_slug=f"connext_google_trends_{_used_geo}_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                        key_prefix="gt_exec_rep",
+                        kpis=_gt_kpis,
+                        svg_charts=[_gt_svg] if _gt_svg else [],
+                        tables=[
+                            ("Topic Momentum & Connext Readiness Scorecard", _gt_sc_clean, ""),
+                            ("Rising B2B Breakout Queries", ris_df, ""),
+                            ("Live B2B Industry News Headlines", b2b_news_df.head(25) if not b2b_news_df.empty else pd.DataFrame(), ""),
+                        ],
+                        excel_bytes=_gt_wb_bytes,
+                        excel_label="Trends Workbook (.xlsx)",
                     )
                     st.dataframe(
                         sc_df.drop(columns=["_mom_num"], errors="ignore"),
@@ -15830,13 +17059,13 @@ Deliver:
                             "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                         },
                     )
-                    st.download_button(
-                        "Download Rising Breakout Queries CSV",
-                        ris_df.to_csv(index=False).encode("utf-8"),
-                        file_name="connext_google_trends_rising_queries.csv",
-                        mime="text/csv",
-                        icon=":material/download:",
-                        key="dl_gt_rising_csv",
+                    render_table_export_bar(
+                        ris_df,
+                        csv_label="Download Rising Queries CSV",
+                        file_slug="connext_google_trends_rising_queries",
+                        report_title="Google Trends Rising B2B Breakout Queries",
+                        subtitle=f"Region: {_used_geo} • Timeframe: {_used_tf_lbl}",
+                        key_prefix="gt_rising",
                     )
 
             if not b2b_news_df.empty:
@@ -15858,18 +17087,17 @@ Deliver:
                             "Article Link": st.column_config.LinkColumn("Article", display_text="Read ↗"),
                         },
                     )
-                    _nb1, _nb2 = st.columns([1.1, 1.6])
-                    _nb1.download_button(
-                        "Download B2B Industry News CSV",
-                        _view_news.to_csv(index=False).encode("utf-8"),
-                        file_name="connext_b2b_industry_news.csv",
-                        mime="text/csv",
+                    render_table_export_bar(
+                        _view_news,
+                        csv_label="Download B2B News CSV",
+                        file_slug="connext_b2b_industry_news",
+                        report_title=f"Live B2B Industry News Digest ({_used_news_vert})",
+                        subtitle=f"Last {_used_news_days} days • Filtered B2B outsourcing & staffing headlines",
+                        key_prefix="b2b_news",
                         disabled=_view_news.empty,
-                        key="dl_b2b_news",
-                        icon=":material/download:",
                     )
                     _na_state_k = make_stable_key("gem_news_angles", _used_geo, _used_tf_lbl, _used_seeds, _used_news_vert, _used_news_days, _news_q.strip().lower())
-                    if gemini_secret_key and _nb2.button("Generate 3 Campaign & Newsjacking Angles (Gemini AI)", icon=":material/auto_awesome:", type="primary", disabled=(_view_news.empty and sc_df.empty), key="btn_gem_news_angles"):
+                    if gemini_secret_key and st.button("Generate 3 Campaign & Newsjacking Angles (Gemini AI)", icon=":material/auto_awesome:", type="primary", disabled=(_view_news.empty and sc_df.empty), key="btn_gem_news_angles"):
                         with st.spinner("Synthesizing Google Trends momentum + B2B headlines into Connext campaign angles..."):
                             _nh_snap = _view_news.head(10)[["Date", "Trending B2B Headline", "Vertical", "Source"]].to_dict(orient="records") if not _view_news.empty else []
                             _sc_snap = sc_df.drop(columns=["_mom_num"], errors="ignore").to_dict(orient="records") if not sc_df.empty else []
@@ -16024,14 +17252,14 @@ For each angle, provide:
                                 "Target Service Page": st.column_config.LinkColumn("Target Service Path", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
                             },
                         )
-                        st.download_button(
-                            "Download Bing Search Queries CSV",
-                            _bview[_b_cols].to_csv(index=False).encode("utf-8"),
-                            file_name="connext_bing_search_queries.csv",
-                            mime="text/csv",
+                        render_table_export_bar(
+                            _bview[_b_cols],
+                            csv_label="Download Bing Queries CSV",
+                            file_slug="connext_bing_search_queries",
+                            report_title="Bing Webmaster Tools Non-Branded B2B Queries",
+                            subtitle="Live Bing & Microsoft Ads organic search demand for connextglobal.com",
+                            key_prefix="bing_qs",
                             disabled=_bview.empty,
-                            key="dl_bing",
-                            icon=":material/download:",
                         )
         else:
             st.markdown("""<div class="cnxt-callout"><strong>Connect Free Bing Webmaster Tools ($0):</strong> Go to <strong>bing.com/webmasters → Settings → API Access → Generate API Key</strong>, then add <code>[bing]</code> with <code>api_key</code> and <code>site_url = "https://connextglobal.com/"</code> in Streamlit Secrets.</div>""", unsafe_allow_html=True)
@@ -16155,7 +17383,14 @@ For each angle, provide:
                                 "Status": st.column_config.TextColumn("Connext", width="small"),
                             },
                         )
-                        st.download_button("Download Autocomplete Ideas CSV", sdf.to_csv(index=False).encode("utf-8"), file_name="connext_autocomplete_ideas.csv", mime="text/csv", key="dl_sugg", icon=":material/download:")
+                        render_table_export_bar(
+                            sdf,
+                            csv_label="Download Autocomplete CSV",
+                            file_slug="connext_autocomplete_ideas",
+                            report_title=f"Google & Bing B2B Autocomplete Ideas — {s_lbl}",
+                            subtitle="Live buyer search suggestions classified by intent & funnel stage",
+                            key_prefix="auto_sugg",
+                        )
             with col_red:
                 with st.container(border=True):
                     st.markdown(f"#### :material/forum: Reddit B2B Buyer Discussions ({len(rdf)})")
@@ -16174,7 +17409,14 @@ For each angle, provide:
                                 "Thread": st.column_config.LinkColumn("Link", display_text="Open ↗"),
                             },
                         )
-                        st.download_button("Download Reddit Discussions CSV", rdf.to_csv(index=False).encode("utf-8"), file_name="connext_reddit_discussions.csv", mime="text/csv", key="dl_reddit", icon=":material/download:")
+                        render_table_export_bar(
+                            rdf,
+                            csv_label="Download Reddit CSV",
+                            file_slug="connext_reddit_discussions",
+                            report_title=f"Reddit B2B Buyer Discussions — {s_lbl}",
+                            subtitle="Live buyer questions & objections from Reddit communities",
+                            key_prefix="reddit_disc",
+                        )
 
             if gemini_secret_key and (not sdf.empty or not rdf.empty):
                 _pb_state_k = make_stable_key("gem_pain_brief", s_lbl, st.session_state.get("res_red_tf_used", _red_tf_val))
@@ -16364,8 +17606,7 @@ elif active_module == "strategy_studio":
                     st.info("No vertical breakdown available for this selection.")
 
         with st.container(border=True):
-            _rh1, _rh2, _rh3 = st.columns([2.2, 1.0, 1.0])
-            _rh1.markdown("#### :material/description: General Performance Report (100% Verified GSC)")
+            st.markdown("#### :material/description: General Performance Report (100% Verified GSC)")
             _rep_summary_sheet = pd.DataFrame([
                 {"Metric": "Date Window", "Value": f"{_sm['start_str']} – {_sm['end_str']} ({_sm['span_days']}d)"},
                 {"Metric": "Comparison Prior Window", "Value": _sm["prior_label"]},
@@ -16398,23 +17639,47 @@ elif active_module == "strategy_studio":
                 })
                 _pc["st_gen_xlsx_sig"] = _rep_xlsx_sig
                 _pc["st_gen_xlsx"] = _rep_xlsx
-            _rh2.download_button(
-                "Download Report (.xlsx)",
-                _rep_xlsx,
-                file_name=f"connext_general_report_{_sm['start_iso']}_to_{_sm['end_iso']}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                icon=":material/download:",
-                key="dl_st_gen_xlsx",
-                width="stretch",
-            )
-            _rh3.download_button(
-                "Download Report (.md)",
-                _gen_rep_md.encode("utf-8"),
-                file_name=f"connext_general_report_{_sm['start_iso']}_to_{_sm['end_iso']}.md",
-                mime="text/markdown",
-                icon=":material/download:",
-                key="dl_st_gen_md",
-                width="stretch",
+            _gr_ai_k_pre = make_stable_key("gem_gen_rep", _st_sig, _rep_depth)
+            _gr_narr_val = st.session_state.get(_gr_ai_k_pre, ("", ""))[0] if isinstance(st.session_state.get(_gr_ai_k_pre), tuple) else ""
+            _st_gen_svgs = []
+            if not st_bundle["vertical_df"].empty:
+                _st_gen_svgs.append(render_svg_horizontal_bar_chart(
+                    list(zip(st_bundle["vertical_df"].head(8)["Vertical"].tolist(), st_bundle["vertical_df"].head(8)["Impressions"].tolist())),
+                    "Top Business Verticals (GSC Impressions)",
+                    max_bars=8,
+                ))
+            if not st_bundle["funnel_df"].empty:
+                _st_gen_svgs.append(render_svg_horizontal_bar_chart(
+                    list(zip(st_bundle["funnel_df"]["Funnel Stage"].tolist(), st_bundle["funnel_df"]["Impressions"].tolist())),
+                    "Buyer Funnel Distribution (Impressions)",
+                    max_bars=6,
+                    bar_color="#4F46E5",
+                ))
+            render_executive_report_export_bar(
+                title=f"Connext General Search Performance Report ({_sm['vertical']})",
+                subtitle=f"Period: {_sm['start_str']} – {_sm['end_str']} ({_sm['span_days']}d) • Prior: {_sm['prior_label']}",
+                file_slug=f"connext_general_report_{_sm['start_iso']}_to_{_sm['end_iso']}",
+                key_prefix="st_gen_exec",
+                kpis=[
+                    {"label": "Total Impressions", "value": f"{_sk['impr']:,}", "tone": "blue", "sub": f"{_sk['nb_share']:.1f}% non-branded share"},
+                    {"label": "Total Clicks", "value": f"{_sk['clicks']:,}", "tone": "ok", "sub": f"Blended CTR: {_sk['ctr']:.2f}%"},
+                    {"label": "Avg Google Rank", "value": f"#{_sk['wpos']:.1f}" if _sk["wpos"] > 0 else "—", "tone": "ai", "sub": f"{_sk['page1_pages_count']:,} Page 1 URLs"},
+                    {"label": "Fresh AI / Decay", "value": f"{_st_new_ai_cnt} AI | {len(_rep_decay)} Decay", "tone": "warn" if len(_rep_decay) > 0 else "ok", "sub": f"{_sk['unique_b2b_queries']:,} B2B queries"},
+                ],
+                svg_charts=_st_gen_svgs,
+                narrative_md=_gr_narr_val or _gen_rep_md,
+                tables=[
+                    ("Executive KPI Scorecard", _rep_summary_sheet, ""),
+                    ("Business Vertical Breakdown", st_bundle["vertical_df"], ""),
+                    ("Buyer Funnel Breakdown", st_bundle["funnel_df"], ""),
+                    ("Top Performing Connext Pages", st_bundle["pages_df"].head(50), "Top 50 URLs by impressions"),
+                    ("Top Non-Branded B2B Queries", st_bundle["queries_df"].head(80), "Top 80 B2B queries"),
+                    ("Active Content Decay Alerts", _rep_decay.head(40), ""),
+                ],
+                excel_bytes=_rep_xlsx,
+                excel_label="Styled Workbook (.xlsx)",
+                md_bytes=_gen_rep_md.encode("utf-8"),
+                md_label="Markdown (.md)",
             )
             st.markdown(_gen_rep_md)
 
@@ -16514,24 +17779,47 @@ Deliver:
             })
             _pc["st_cs_xlsx_sig"] = _cs_sig
             _pc["st_cs_xlsx"] = _cs_xlsx
-        _csd1, _csd2 = st.columns(2)
-        _csd1.download_button(
-            "Download Content Strategy Workbook (.xlsx)",
-            _cs_xlsx,
-            file_name=f"connext_content_strategy_{_sm['start_iso']}_to_{_sm['end_iso']}.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            icon=":material/download:",
-            key="dl_st_cs_xlsx",
-            width="stretch",
-        )
-        _csd2.download_button(
-            "Download Content Strategy Brief (.md)",
-            _cs_md.encode("utf-8"),
-            file_name=f"connext_content_strategy_{_sm['start_iso']}_to_{_sm['end_iso']}.md",
-            mime="text/markdown",
-            icon=":material/download:",
-            key="dl_st_cs_md",
-            width="stretch",
+        _cs_ai_k_pre = make_stable_key("gem_cs_plan", _cs_sig)
+        _cs_narr_val = st.session_state.get(_cs_ai_k_pre, ("", ""))[0] if isinstance(st.session_state.get(_cs_ai_k_pre), tuple) else ""
+        _cs_svgs = []
+        if not _cs_new_df.empty and "Window Impr." in _cs_new_df.columns:
+            _cs_top_col = _cs_new_df.columns[0]
+            _cs_svgs.append(render_svg_horizontal_bar_chart(
+                list(zip(_cs_new_df.head(8)[_cs_top_col].tolist(), _cs_new_df.head(8)["Window Impr."].tolist())),
+                "Top New Content Gaps (Window Impressions)",
+                max_bars=8,
+                bar_color="#059669",
+            ))
+        if not _cs_ref_df.empty and "Window Impr." in _cs_ref_df.columns:
+            _cr_top_col = _cs_ref_df.columns[0]
+            _cs_svgs.append(render_svg_horizontal_bar_chart(
+                list(zip(_cs_ref_df.head(8)[_cr_top_col].tolist(), _cs_ref_df.head(8)["Window Impr."].tolist())),
+                "Top Existing Pages to Refresh (Window Impressions)",
+                max_bars=8,
+                bar_color="#005AAC",
+            ))
+        render_executive_report_export_bar(
+            title=f"Connext Content & AEO Strategy Roadmap ({_sm['vertical']})",
+            subtitle=f"Period: {_sm['start_str']} – {_sm['end_str']} • Funnel Focus: {_cs_funnel}",
+            file_slug=f"connext_content_strategy_{_sm['start_iso']}_to_{_sm['end_iso']}",
+            key_prefix="st_cs_exec",
+            kpis=[
+                {"label": "New Blog / Page Gaps", "value": f"{len(_cs_new_df):,}", "tone": "ai", "sub": "Sitemap-verified missing topics"},
+                {"label": "Pages to Refresh", "value": f"{len(_cs_ref_df):,}", "tone": "blue", "sub": "Existing blogs & service pages"},
+                {"label": "AEO Question Targets", "value": f"{len(_cs_aeo_df):,}", "tone": "ok", "sub": "Direct Q&A & FAQ schema prompts"},
+                {"label": "Page 1 Link Hubs", "value": f"{len(_st_p1_hubs_df):,}", "tone": "warn", "sub": "Internal authority sources"},
+            ],
+            svg_charts=_cs_svgs,
+            narrative_md=_cs_narr_val or _cs_md,
+            tables=[
+                ("1. New Content to Publish (Sitemap Gaps)", _cs_new_df, ""),
+                ("2. Existing Pages & Blogs to Refresh", _cs_ref_df, ""),
+                ("3. AI Overview & Q&A Targets", _cs_aeo_df, ""),
+            ],
+            excel_bytes=_cs_xlsx,
+            excel_label="Content Workbook (.xlsx)",
+            md_bytes=_cs_md.encode("utf-8"),
+            md_label="Strategy Brief (.md)",
         )
 
         with st.container(border=True):
@@ -16691,11 +17979,41 @@ Deliver:
                 })
                 _pc["st_as_xlsx_sig"] = _as_sig
                 _pc["st_as_xlsx"] = _ads_xlsx
-            _ad1, _ad2, _ad3, _ad4 = st.columns(4)
-            _ad1.download_button("Campaign Workbook (.xlsx)", _ads_xlsx, file_name=f"connext_ads_campaign_{_sm['start_iso']}_to_{_sm['end_iso']}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", icon=":material/download:", key="dl_st_ads_xlsx", width="stretch")
-            _ad2.download_button("Bulk Keywords CSV", _bulk_kw_df.to_csv(index=False).encode("utf-8"), file_name=f"connext_bulk_ads_keywords_{_sm['start_iso']}.csv", mime="text/csv", icon=":material/download:", key="dl_st_ads_csv", width="stretch")
-            _ad3.download_button("Negative Keywords (.txt)", "\n".join(_neg_list).encode("utf-8"), file_name=f"connext_campaign_negatives_{_sm['start_iso']}.txt", mime="text/plain", icon=":material/download:", key="dl_st_ads_neg", width="stretch")
-            _ad4.download_button("Ads Strategy Brief (.md)", _ads_md.encode("utf-8"), file_name=f"connext_ads_strategy_{_sm['start_iso']}.md", mime="text/markdown", icon=":material/download:", key="dl_st_ads_md", width="stretch")
+            _ads_ai_k_pre = make_stable_key("gem_ads_plan", _as_sig)
+            _ads_narr_val = st.session_state.get(_ads_ai_k_pre, ("", ""))[0] if isinstance(st.session_state.get(_ads_ai_k_pre), tuple) else ""
+            _ads_svg = render_svg_horizontal_bar_chart(
+                list(zip(_ag_df.head(8)["Ad Group"].tolist(), _ag_df.head(8)["Window Impr."].tolist())),
+                "Top Paid Search Ad Groups (Window GSC Impressions)",
+                max_bars=8,
+                bar_color="#D97706",
+            ) if not _ag_df.empty and "Window Impr." in _ag_df.columns else ""
+            render_executive_report_export_bar(
+                title=f"Connext Paid Search Campaign Blueprint ({_ads_plat})",
+                subtitle=f"Period: {_sm['start_str']} – {_sm['end_str']} • Funnel: {_ads_funnel} • Match: {_ads_match}",
+                file_slug=f"connext_ads_campaign_{_sm['start_iso']}_to_{_sm['end_iso']}",
+                key_prefix="st_ads_exec",
+                kpis=[
+                    {"label": "Ad Groups Built", "value": f"{len(_ag_df):,}", "tone": "blue", "sub": _ads_plat},
+                    {"label": "Bulk Keyword Rows", "value": f"{len(_bulk_kw_df):,}", "tone": "ok", "sub": f"{_bulk_kw_df['Keyword'].nunique():,} unique terms"},
+                    {"label": "Negative Shield", "value": f"{len(_neg_list):,}", "tone": "red", "sub": "Non-B2B exclusions"},
+                    {"label": "RSA Ad Templates", "value": f"{len(_rsa_prev_df):,}", "tone": "ai", "sub": "30/90-char validated"},
+                ],
+                svg_charts=[_ads_svg] if _ads_svg else [],
+                narrative_md=_ads_narr_val or _ads_md,
+                tables=[
+                    ("1. Campaign Ad Group Architecture", _ag_df, ""),
+                    ("2. Priority Campaign Keywords (Top 120)", _bulk_kw_df.head(120), ""),
+                    ("3. Baseline RSA Ad Copy", _rsa_prev_df, ""),
+                ],
+                excel_bytes=_ads_xlsx,
+                excel_label="Workbook (.xlsx)",
+                md_bytes=_ads_md.encode("utf-8"),
+                md_label="Brief (.md)",
+                extra_downloads=[
+                    ("Bulk KWs CSV", _bulk_kw_df.to_csv(index=False).encode("utf-8"), f"connext_bulk_ads_keywords_{_sm['start_iso']}.csv", "text/csv"),
+                    ("Negatives (.txt)", "\n".join(_neg_list).encode("utf-8"), f"connext_campaign_negatives_{_sm['start_iso']}.txt", "text/plain"),
+                ],
+            )
 
             with st.container(border=True):
                 st.markdown(f"#### :material/account_tree: 1. Campaign Ad Group Architecture ({len(_ag_df)})")
@@ -17304,11 +18622,37 @@ elif active_module == "core_updates":
 
         with st.container(border=True):
             st.markdown("#### :material/checklist: 4-Point Connext Readiness Checklist for January 2027 Core Update")
-            st.markdown(
+            _j27_checklist_md = (
                 "1. **Freshness Hygiene (Substantive Updates, Not Fake Timestamps):** Refresh 2025/2026 salary benchmarks, pricing ranges, compliance standards, and BPO market statistics on top Healthcare RCM, Accounting, and Location hubs—then update visible publish/updated dates and Webflow JSON-LD `dateModified`.\n"
                 "2. **Answer Multi-Part & Complex Buyer Questions Directly:** On pages ranking for 4+ word queries above, place a clear, neutral 45–60 word direct answer under the H1 and add comparison tables (e.g., Co-Management vs. Traditional BPO vs. EOR).\n"
                 "3. **Don't Overreact to Holiday Noise in December:** The **December 2026 Core Update** finished Dec 18, 2026 right before Christmas week (and overlapped the Dec 8–9 Spam Update). Wait for clean post-Dec 18 weekday data before making structural URL changes.\n"
-                "4. **Lock Your Baseline Now:** Export the **December 2026 Core Update** Excel report so you have a clean benchmark before the January 2027 rollout starts."
+                "4. **Lock Your Baseline Now:** Export the **December 2026 Core Update** Excel & PDF report so you have a clean benchmark before the January 2027 rollout starts."
+            )
+            st.markdown(_j27_checklist_md)
+            _j27_slip_export = _slip_df if ("_slip_df" in locals() and isinstance(_slip_df, pd.DataFrame)) else pd.DataFrame()
+            _j27_xlsx = build_enterprise_excel_bytes({
+                "Complex Queries (4+ Words)": _lq_agg.head(100) if not _lq_agg.empty else pd.DataFrame(),
+                "Freshness Slipping Pages": _j27_slip_export,
+            })
+            render_executive_report_export_bar(
+                title=f"{sel_upd['name']} — Pre-Rollout Readiness Dossier",
+                subtitle=f"Preannounced {sel_upd.get('announced') or '2026-12-16'} • Baseline Locked Through {_base_end.strftime('%b %d, %Y')}",
+                file_slug=f"connext_{sel_upd['id']}_readiness_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                key_prefix=f"cu_up_{sel_upd['id']}",
+                kpis=[
+                    {"label": "Baseline Clicks/Day", "value": f"{_b_clk_d:,.1f}", "tone": "ok" if _b_clk_chg >= 0 else "warn", "sub": f"{_b_clk_chg:+.1f}% vs prior 14d"},
+                    {"label": "Baseline Impr./Day", "value": f"{_b_imp_d:,.0f}", "tone": "blue", "sub": "Non-branded average"},
+                    {"label": "Baseline Rank", "value": f"#{_b_pos:.1f}" if _b_pos > 0 else "—", "tone": "blue", "sub": "Weighted non-branded"},
+                    {"label": "Complex 4+ Word Qs", "value": f"{len(_lq_agg):,}", "tone": "ai", "sub": "Jan 2027 target queries"},
+                ],
+                verdict_banner={"title": f"{sel_upd['name']} — {sel_upd['status']}", "body": sel_upd["focus"], "tone": "warn"},
+                narrative_md=_j27_checklist_md,
+                tables=[
+                    ("High-Exposure Complex Queries (4+ Words)", _lq_agg[["query", "words", "vertical", "impressions", "clicks", "ctr_%", "avg_pos", "top_page"]].head(40) if not _lq_agg.empty else pd.DataFrame(), ""),
+                    ("Freshness Watchlist — Slipping Connext Pages", _j27_slip_export, ""),
+                ],
+                excel_bytes=_j27_xlsx,
+                excel_label="Readiness Workbook (.xlsx)",
             )
     elif not cu_win["has_pre"] or not cu_win["has_rollout"]:
         st.markdown(
@@ -18164,7 +19508,7 @@ elif active_module == "core_updates":
                 )
 
             with st.container(border=True):
-                st.markdown("#### :material/download: Export Complete Core Update Report (.xlsx)")
+                st.markdown(f"#### :material/picture_as_pdf: Export Complete {sel_upd['name']} Executive Report (PDF, Interactive HTML & Styled Excel)")
                 _cu_xlsx_sig = (_cu_ann_sig, sel_upd["id"], cu_year_filter, cu_phase_mode, cu_metric_key, int(cu_win_days), tuple(sel_cu_pillars), tuple(sel_cu_subs), tuple(sel_cu_ptypes), tuple(sel_cu_countries))
                 if _pc.get("cu_xlsx_sig") == _cu_xlsx_sig and "cu_xlsx" in _pc:
                     _cu_xlsx = _pc["cu_xlsx"]
@@ -18183,15 +19527,63 @@ elif active_module == "core_updates":
                     })
                     _pc["cu_xlsx_sig"] = _cu_xlsx_sig
                     _pc["cu_xlsx"] = _cu_xlsx
-                st.download_button(
-                    f"Download {sel_upd['short_label']} Full Multi-Sheet Report (.xlsx)",
-                    _cu_xlsx,
-                    file_name=f"connext_core_update_{sel_upd['id']}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    icon=":material/download:",
-                    type="primary",
-                    key="dl_cu_full_xlsx",
-                    width="stretch",
+                _cu_ai_k_pre = make_stable_key("gem_cu_pm_v3", sel_upd["id"], cu_phase_mode, cu_metric_key, int(cu_win_days), ",".join(sel_cu_pillars), ",".join(sel_cu_subs), ",".join(sel_cu_ptypes), ",".join(sel_cu_countries), bool(cu_excl_noise))
+                _cu_narr_val = st.session_state.get(_cu_ai_k_pre, ("", ""))[0] if isinstance(st.session_state.get(_cu_ai_k_pre), tuple) else ""
+                _cu_svgs = []
+                if not pillar_impact_df.empty and _cu_pct_c in pillar_impact_df.columns:
+                    _p_svg_df = pillar_impact_df[pillar_impact_df[_cu_pct_c].notna()].sort_values(_cu_pct_c, ascending=False).head(10)
+                    if not _p_svg_df.empty:
+                        _cu_svgs.append(render_svg_horizontal_bar_chart(
+                            list(zip(_p_svg_df["pillar"].tolist(), _p_svg_df[_cu_pct_c].tolist())),
+                            f"Industry Impact ({_cu_phase_lbl} vs. Before)",
+                            value_suffix=" spots" if _cu_is_rank else "%",
+                            diverging=True,
+                            max_bars=10,
+                        ))
+                if not ptype_impact_df.empty and _cu_pct_c in ptype_impact_df.columns:
+                    _pt_svg_df = ptype_impact_df[ptype_impact_df[_cu_pct_c].notna()].sort_values(_cu_pct_c, ascending=False).head(8)
+                    if not _pt_svg_df.empty:
+                        _cu_svgs.append(render_svg_horizontal_bar_chart(
+                            list(zip(_pt_svg_df["page_type"].tolist(), _pt_svg_df[_cu_pct_c].tolist())),
+                            f"Page Type Impact ({_cu_phase_lbl} vs. Before)",
+                            value_suffix=" spots" if _cu_is_rank else "%",
+                            diverging=True,
+                            max_bars=8,
+                        ))
+                _cu_v_banner = {
+                    "title": f"{sel_upd['name']} ({sel_upd['status']} • {_roll_str})",
+                    "body": sel_upd["focus"],
+                    "tone": "ok" if (_cur_clk_pct is not None and _cur_clk_pct >= 8) else ("red" if (_cur_clk_pct is not None and _cur_clk_pct <= -8) else "blue"),
+                }
+                _cu_top_pg_movers = (
+                    pd.concat([
+                        page_impact_df[page_impact_df[_cu_abs_c].notna()].sort_values(_cu_abs_c, ascending=False).head(15),
+                        page_impact_df[page_impact_df[_cu_abs_c].notna()].sort_values(_cu_abs_c, ascending=True).head(15),
+                    ]).drop_duplicates(subset=["page"])
+                    if not page_impact_df.empty else pd.DataFrame()
+                )
+                render_executive_report_export_bar(
+                    title=f"{sel_upd['name']} — Organic SEO Impact Report",
+                    subtitle=f"Rollout: {_roll_str} • Phase Focus: {_cu_phase_lbl} • Window: ±{int(cu_win_days)}d • Pure Non-Branded GSC",
+                    file_slug=f"connext_core_update_{sel_upd['id']}_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                    key_prefix=f"cu_exec_{sel_upd['id']}",
+                    kpis=[
+                        {"label": f"Clicks / Day ({_cu_phase_lbl})", "value": f"{_cur_clk_d:,.1f}", "tone": "ok" if (_cur_clk_pct or 0) >= 0 else "red", "sub": f"{(_cur_clk_pct or 0):+.1f}% vs. before ({_pre_clk_d:,.1f}/d)"},
+                        {"label": "Google Position", "value": _rk_val, "tone": "ok" if (_act_pos_shift_kpi or 0) >= 0.5 else ("red" if (_act_pos_shift_kpi or 0) <= -0.5 else "blue"), "sub": _rk_pill},
+                        {"label": "Page 1 Keywords", "value": f"{_cur_p1:,}", "tone": "ok" if _p1_delta >= 0 else "red", "sub": f"{_p1_delta:+d} vs. before ({_pre_p1:,})"},
+                        {"label": "Rollout Stability", "value": _vol_lbl, "tone": "red" if _vol_cv >= 28 else ("warn" if _vol_cv >= 15 else "ok"), "sub": f"±{_rk_swing:.1f} rank spots swing"},
+                    ],
+                    verdict_banner=_cu_v_banner,
+                    svg_charts=_cu_svgs,
+                    narrative_md=_cu_narr_val,
+                    tables=[
+                        ("1. Before → During → After Phase Summary", phase_summary_df, ""),
+                        ("2. Industry (Pillar) Impact Breakdown", pillar_impact_df[["pillar", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, "pre_clk_d", f"{_cu_pfx}_clk_pct", "pre_imp_d", f"{_cu_pfx}_imp_pct", "trajectory"]] if not pillar_impact_df.empty else pd.DataFrame(), ""),
+                        ("3. Top Winning & Declining Connext Pages", _cu_top_pg_movers[["page", "page_type", "pre_pos", _cu_pos_cur_c, _cu_pos_sh_c, "pre_clk_d", f"{_cu_pfx}_clk_pct", "trajectory"]] if not _cu_top_pg_movers.empty else pd.DataFrame(), ""),
+                        ("4. All 2025–2027 Google Core Updates Scorecard", _all_u_df, ""),
+                    ],
+                    excel_bytes=_cu_xlsx,
+                    excel_label=f"{sel_upd['short_label']} Workbook (.xlsx)",
                 )
 
             if gemini_secret_key:
