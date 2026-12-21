@@ -10,3 +10,4 @@ trendspy>=0.1.6
 beautifulsoup4
 requests
 weasyprint
+reportlab
