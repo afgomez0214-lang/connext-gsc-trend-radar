@@ -13229,12 +13229,19 @@ elif active_module == "comp_ads":
                 if chk_ch_bing:
                     _sel_channels.append("Bing Ads")
 
-                ad_c1, ad_c2, ad_c3, ad_c4 = st.columns([1.8, 1.05, 0.95, 0.95])
-                sel_ad_rivals = ad_c1.multiselect(
+                _all_rivals_opt = f"All {len(_rival_names_all)} Tracked Competitors"
+                _custom_multi_opt = "Custom Selection (Pick Multiple)..."
+                _single_rival_opts = [f"{rn} ({_rival_dom_map[rn]})" for rn in _rival_names_all]
+                _single_rival_lookup = {f"{rn} ({_rival_dom_map[rn]})": rn for rn in _rival_names_all}
+                _comp_selector_opts = [_all_rivals_opt, _custom_multi_opt] + _single_rival_opts
+
+                ad_c1, ad_c2, ad_c3, ad_c4 = st.columns([1.35, 1.05, 0.95, 0.95])
+                sel_comp_mode = ad_c1.selectbox(
                     "Competitors to Download:",
-                    _rival_names_all,
-                    default=_rival_names_all,
-                    key="ms_ads_pdf_rivals",
+                    _comp_selector_opts,
+                    index=0,
+                    key="sel_ads_pdf_comp_mode",
+                    help="Choose all tracked competitors, pick a single rival directly, or select 'Custom Selection (Pick Multiple)...' for a clean checkbox grid.",
                 )
                 sel_ad_region = ad_c2.selectbox(
                     "Target Region:",
@@ -13257,6 +13264,44 @@ elif active_module == "comp_ads":
                     format_func=lambda d: f"Last {d} Days" if d > 0 else "All Available Time",
                     key="sel_ads_pdf_days",
                 )
+
+                if sel_comp_mode == _all_rivals_opt:
+                    sel_ad_rivals = list(_rival_names_all)
+                elif sel_comp_mode == _custom_multi_opt:
+                    _default_top_rivals = {"Emapta", "Cloudstaff", "TaskUs", "Microsourcing", "TOA Global"}
+                    for _idx_r, _rn in enumerate(_rival_names_all):
+                        _ck_k = f"chk_ads_rival_{_idx_r}"
+                        if _ck_k not in st.session_state:
+                            st.session_state[_ck_k] = _rn in _default_top_rivals
+
+                    def _set_all_custom_rivals(state_val: bool, n_items: int):
+                        for _i in range(n_items):
+                            st.session_state[f"chk_ads_rival_{_i}"] = state_val
+
+                    with st.container(border=True):
+                        _hdr_r1, _hdr_r2, _hdr_r3 = st.columns([2.6, 0.7, 0.7])
+                        _hdr_r1.markdown("**Pick Specific Competitors to Download:**")
+                        _hdr_r2.button(
+                            "Select All",
+                            key="btn_ads_rivals_all",
+                            width="stretch",
+                            on_click=_set_all_custom_rivals,
+                            args=(True, len(_rival_names_all)),
+                        )
+                        _hdr_r3.button(
+                            "Clear All",
+                            key="btn_ads_rivals_none",
+                            width="stretch",
+                            on_click=_set_all_custom_rivals,
+                            args=(False, len(_rival_names_all)),
+                        )
+                        _r_cols = st.columns(5)
+                        sel_ad_rivals = []
+                        for _idx_r, _rn in enumerate(_rival_names_all):
+                            if _r_cols[_idx_r % 5].checkbox(_rn, key=f"chk_ads_rival_{_idx_r}"):
+                                sel_ad_rivals.append(_rn)
+                else:
+                    sel_ad_rivals = [_single_rival_lookup[sel_comp_mode]]
 
                 ad_c5, ad_c6, ad_c7 = st.columns([1.25, 1.15, 1.35])
                 details_depth = ad_c5.slider(
