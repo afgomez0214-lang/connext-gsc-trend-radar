@@ -740,7 +740,7 @@ def render_goal_launcher(key_prefix: str = "gl"):
         ("Pull a Leadership Report", "strategy_studio", ":material/summarize:", "Export date-filtered executive summary, Excel & AI narrative"),
         ("Pick a Blog to Write / Update", "content", ":material/article:", "See missing topics, page refreshes & Page 1 internal links"),
         ("Find Paid Ads Keywords", "paid_ads", ":material/campaign:", "Get ready-to-buy B2B keywords, negatives & RSA ad copy"),
-        ("Check Core Update Impact", "core_updates", ":material/timeline:", "See how 2025–2026 Google Core Updates moved organic clicks, Google rank, industries, pages & countries"),
+        ("Check Core Update Impact", "core_updates", ":material/timeline:", "See how 2025–2027 Google Core Updates moved organic clicks, Google rank, industries, pages & countries + Jan 2027 readiness"),
         ("Fix Pages Losing Traffic", "pages", ":material/troubleshoot:", "Spot slipping Google pages & grade live Webflow HTML"),
         (f"Spy on {len(COMPETITORS_REGISTRY)} Competitors", "comp_blogs", ":material/hub:", "Audit rival blogs, Google Trends, Bing & US Ad Libraries"),
     ]
@@ -9415,10 +9415,24 @@ def build_connext_google_ads_negative_script(
 
 
 # ==============================================================================
-# GOOGLE CORE UPDATES IMPACT LAB (2025–2026) — OFFICIAL REGISTRY, PILLARS & ENGINE
+# GOOGLE CORE UPDATES IMPACT LAB (2025–2027) — OFFICIAL REGISTRY, PILLARS & ENGINE
 # ==============================================================================
-# Verified directly against Google Search Status Dashboard (status.search.google.com) as of Dec 16, 2026
+# Verified directly against Google Search Status Dashboard (status.search.google.com) as of Dec 21, 2026
 GOOGLE_CORE_UPDATES_2025_2026 = [
+    {
+        "id": "jan_2027_core",
+        "name": "January 2027 Core Update",
+        "short_label": "Jan 2027 Core",
+        "year": 2027,
+        "type": "Core Update",
+        "start": None,
+        "end": None,
+        "announced": "2026-12-16",
+        "scheduled_label": "Jan 2027 (TBD)",
+        "duration_label": "Upcoming (Scheduled Jan 2027)",
+        "status": "Preannounced / Upcoming",
+        "focus": "Preannounced Dec 16, 2026 (scheduled for January 2027; exact start date TBD). Focuses on how Google evaluates content quality & freshness—especially for longer, more complex questions. Applies globally across all languages.",
+    },
     {
         "id": "dec_2026_core",
         "name": "December 2026 Core Update",
@@ -9426,10 +9440,11 @@ GOOGLE_CORE_UPDATES_2025_2026 = [
         "year": 2026,
         "type": "Core Update",
         "start": "2026-12-02",
-        "end": None,
-        "duration_label": "Rolling Out (Up to 3 wks)",
-        "status": "Active / Rolling Out",
-        "focus": "Pre-announced Nov 24, 2026; Google confirmed Dec 16 that rollout began Dec 2, 2026 (up to 3 weeks). Targets longer & more complex queries and personalized search results.",
+        "end": "2026-12-18",
+        "announced": "2026-11-24",
+        "duration_label": "16d (Dec 2–18)",
+        "status": "Completed",
+        "focus": "Preannounced Nov 24; rolled out Dec 2 – Dec 18, 2026 (16 days; #December2026CoreUpdate). Focused on longer, more complex questions and personalized results. Overlap note: Dec 8–9 Spam Update ran inside this window, and nearest before/after weeks span US Thanksgiving & Christmas.",
     },
     {
         "id": "nov_2026_core",
@@ -9441,7 +9456,7 @@ GOOGLE_CORE_UPDATES_2025_2026 = [
         "end": "2026-11-24",
         "duration_label": "13d 20h",
         "status": "Completed",
-        "focus": "Global, all languages; longest classic Search core update of 2026 designed to surface more relevant, satisfying content.",
+        "focus": "Third classic Search core update of 2026 (global, all languages); designed to surface more relevant, satisfying content—notably impacting longer 4–5+ word B2B queries.",
     },
     {
         "id": "may_2026_core",
@@ -9690,19 +9705,51 @@ def classify_pillar_and_subtopic(text: str) -> tuple[str, str]:
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def fetch_live_google_status_updates() -> tuple[list[dict], str]:
-    """Checks Google Search Status Dashboard JSON ($0, cached 6h) to enrich ongoing/new Core Updates without overwriting verified rollout start dates."""
+    """
+    Checks Google Search Status Dashboard JSON ($0, cached 6h) to enrich ongoing/upcoming/new Core Updates:
+      • Keeps preannounced-only incidents (e.g., January 2027 Core Update) marked 'Preannounced / Upcoming' with start=None.
+      • Auto-activates start date & 'Active / Rolling Out' once Google posts a release entry.
+      • Auto-completes with exact end date when rollout finishes.
+    """
     base_list = [dict(u) for u in GOOGLE_CORE_UPDATES_2025_2026]
     try:
         req = urllib.request.Request(
             "https://status.search.google.com/incidents.json",
-            headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextSEOSuite/5.2)"},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; ConnextSEOSuite/5.3)"},
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
             incidents = json.loads(resp.read().decode("utf-8", errors="ignore"))
         if not isinstance(incidents, list):
-            return base_list, "Official Verified Registry (2025–2026)"
+            return base_list, "Official Verified Registry (2025–2027)"
         by_name = {u["name"].lower(): u for u in base_list}
         live_hits = 0
+
+        def _extract_release_state(inc_obj: dict, fallback_begin: str) -> tuple[bool, str | None]:
+            upd_entries = inc_obj.get("updates") or []
+            if not upd_entries and isinstance(inc_obj.get("most_recent_update"), dict):
+                upd_entries = [inc_obj["most_recent_update"]]
+            all_texts = [str(u_e.get("text") or "").strip() for u_e in upd_entries if isinstance(u_e, dict)]
+            joined_low = " ".join(all_texts).lower()
+            has_released = bool(re.search(r"\breleased\s+the\b|\brollout\s+(?:is\s+now|has\s+begun|was\s+complete)\b", joined_low))
+            is_preann_only = ("preannounced" in joined_low) and (not has_released) and (not inc_obj.get("end"))
+            if is_preann_only:
+                return True, None
+            # Try to parse explicit release date if Google backdated the notice (e.g., "Released the ... on December 2, 2026")
+            for u_e in upd_entries:
+                if not isinstance(u_e, dict):
+                    continue
+                t_s = str(u_e.get("text") or "")
+                m_rel = re.search(r"released\s+the\s+[^.]+?\bon\s+([A-Za-z]+\s+\d{1,2},\s*\d{4})", t_s, re.I)
+                if m_rel:
+                    dt_p = pd.to_datetime(m_rel.group(1), errors="coerce")
+                    if pd.notna(dt_p):
+                        return False, dt_p.strftime("%Y-%m-%d")
+                if re.search(r"\breleased\s+the\b", t_s, re.I) and u_e.get("when"):
+                    w_iso = str(u_e["when"])[:10]
+                    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", w_iso):
+                        return False, w_iso
+            return False, fallback_begin
+
         for inc in incidents:
             if not isinstance(inc, dict):
                 continue
@@ -9726,36 +9773,69 @@ def fetch_live_google_status_updates() -> tuple[list[dict], str]:
                 except ValueError:
                     end_d = None
                     end_iso = None
+
+            is_preann_only, rel_start_iso = _extract_release_state(inc, begin_iso)
             live_hits += 1
             key_n = desc.lower()
+
             if key_n in by_name:
-                if end_d and end_iso and not by_name[key_n]["end"]:
-                    by_name[key_n]["end"] = end_iso
-                    by_name[key_n]["status"] = "Completed"
-                    eff_start = by_name[key_n]["start"]
+                target = by_name[key_n]
+                if not is_preann_only and rel_start_iso and not target.get("start"):
+                    target["start"] = rel_start_iso
+                    target["status"] = "Completed" if end_iso else "Active / Rolling Out"
+                    target["duration_label"] = "Rolling Out" if not end_iso else target.get("duration_label", "Completed")
+                if end_d and end_iso and not target.get("end"):
+                    target["end"] = end_iso
+                    target["status"] = "Completed"
+                    eff_start = target.get("start") or rel_start_iso or begin_iso
                     try:
                         d_span = (end_d - datetime.strptime(eff_start, "%Y-%m-%d").date()).days
-                        by_name[key_n]["duration_label"] = f"{max(1, d_span)}d"
+                        target["duration_label"] = f"{max(1, d_span)}d"
                     except Exception:
                         pass
             else:
-                dur_lbl = "Ongoing" if not end_d else f"{max(1, (end_d - begin_d).days)}d"
-                base_list.insert(0, {
-                    "id": make_stable_key("live_cu", desc, begin_iso),
-                    "name": desc,
-                    "short_label": trunc_text(desc.replace(" update", ""), 18),
-                    "year": begin_d.year,
-                    "type": "Discover Core" if "discover" in key_n else "Core Update",
-                    "start": begin_iso,
-                    "end": end_iso,
-                    "duration_label": dur_lbl,
-                    "status": "Completed" if end_iso else "Active / Rolling Out",
-                    "focus": "Synced live from Google Search Status Dashboard.",
-                })
-        base_list = sorted(base_list, key=lambda x: x["start"], reverse=True)
-        return base_list, f"Synced Live with Google Search Status Dashboard ({live_hits} 2025–2026 core events verified)"
+                m_yr = re.search(r"\b(202[5-9])\b", desc)
+                evt_yr = int(m_yr.group(1)) if m_yr else begin_d.year
+                if is_preann_only:
+                    base_list.insert(0, {
+                        "id": make_stable_key("live_cu", desc, begin_iso),
+                        "name": desc,
+                        "short_label": trunc_text(desc.replace(" update", "").replace(" Update", ""), 18),
+                        "year": evt_yr,
+                        "type": "Discover Core" if "discover" in key_n else "Core Update",
+                        "start": None,
+                        "end": None,
+                        "announced": begin_iso,
+                        "scheduled_label": f"{evt_yr} (TBD)",
+                        "duration_label": "Upcoming (Preannounced)",
+                        "status": "Preannounced / Upcoming",
+                        "focus": "Preannounced on Google Search Status Dashboard (rollout date TBD).",
+                    })
+                else:
+                    eff_s = rel_start_iso or begin_iso
+                    eff_s_d = datetime.strptime(eff_s, "%Y-%m-%d").date()
+                    dur_lbl = "Ongoing" if not end_d else f"{max(1, (end_d - eff_s_d).days)}d"
+                    base_list.insert(0, {
+                        "id": make_stable_key("live_cu", desc, eff_s),
+                        "name": desc,
+                        "short_label": trunc_text(desc.replace(" update", "").replace(" Update", ""), 18),
+                        "year": evt_yr,
+                        "type": "Discover Core" if "discover" in key_n else "Core Update",
+                        "start": eff_s,
+                        "end": end_iso,
+                        "duration_label": dur_lbl,
+                        "status": "Completed" if end_iso else "Active / Rolling Out",
+                        "focus": "Synced live from Google Search Status Dashboard.",
+                    })
+
+        base_list = sorted(
+            base_list,
+            key=lambda x: (1 if not x.get("start") else 0, x.get("start") or x.get("announced") or "9999-99-99"),
+            reverse=True,
+        )
+        return base_list, f"Synced Live with Google Search Status Dashboard ({live_hits} 2025–2027 core events verified)"
     except Exception:
-        return base_list, "Official Verified Registry (2025–2026 • Google Search Status Dashboard)"
+        return base_list, "Official Verified Registry (2025–2027 • Google Search Status Dashboard)"
 
 
 def _build_re2_brand_expression(brand_regex: str) -> str:
@@ -10192,8 +10272,41 @@ def _annotate_core_page_df(
 
 
 def compute_core_update_windows(update_obj: dict, data_min_ts: pd.Timestamp, data_max_ts: pd.Timestamp, window_days: int = 14) -> dict:
-    """Computes exact Before-Update, During-Rollout, and After-Update date bounds and actual available GSC calendar days."""
-    u_start = pd.Timestamp(update_obj["start"]).normalize()
+    """Computes exact Before-Update, During-Rollout, and After-Update date bounds (safely handles Preannounced / Upcoming updates)."""
+    raw_start = update_obj.get("start")
+    if not raw_start:
+        return {
+            "u_start": None,
+            "u_end": None,
+            "is_ongoing": False,
+            "is_upcoming": True,
+            "pre_start": None, "pre_end": None, "pre_days": 0,
+            "roll_start": None, "roll_end": None, "roll_days": 0,
+            "post_start": None, "post_end": None, "post_days": 0,
+            "has_pre": False,
+            "has_rollout": False,
+            "has_post": False,
+            "chart_start": max(data_min_ts, data_max_ts - pd.Timedelta(days=30)),
+            "chart_end": data_max_ts,
+        }
+
+    u_start = pd.Timestamp(raw_start).normalize()
+    if u_start > data_max_ts:
+        return {
+            "u_start": u_start,
+            "u_end": pd.Timestamp(update_obj["end"]).normalize() if update_obj.get("end") else None,
+            "is_ongoing": False,
+            "is_upcoming": True,
+            "pre_start": None, "pre_end": None, "pre_days": 0,
+            "roll_start": None, "roll_end": None, "roll_days": 0,
+            "post_start": None, "post_end": None, "post_days": 0,
+            "has_pre": False,
+            "has_rollout": False,
+            "has_post": False,
+            "chart_start": max(data_min_ts, data_max_ts - pd.Timedelta(days=30)),
+            "chart_end": data_max_ts,
+        }
+
     u_end = pd.Timestamp(update_obj["end"]).normalize() if update_obj.get("end") else data_max_ts
     is_ongoing = update_obj.get("end") is None
 
@@ -10223,6 +10336,7 @@ def compute_core_update_windows(update_obj: dict, data_min_ts: pd.Timestamp, dat
         "u_start": u_start,
         "u_end": u_end,
         "is_ongoing": is_ongoing,
+        "is_upcoming": False,
         "pre_start": pre_s_eff, "pre_end": pre_e_eff, "pre_days": pre_n,
         "roll_start": roll_s_eff, "roll_end": roll_e_eff, "roll_days": roll_n,
         "post_start": post_s_eff, "post_end": post_e_eff, "post_days": post_n,
@@ -11432,7 +11546,7 @@ _nav_content_tasks = len(truly_new_df) + len(existing_blogs_df) + len(existing_s
 _render_sidebar_nav({
     "overview": len(f_trends),
     "pages": len(f_decay),
-    "core_updates": "25–26",
+    "core_updates": "25–27",
     "ai_topics": brand_new_ai_badge,
     "content": _nav_content_tasks,
     "paid_ads": _nav_bofu_cnt,
@@ -16676,21 +16790,21 @@ Deliver:
 
 
 # ==============================================================================
-# MODULE: GOOGLE CORE UPDATES IMPACT LAB (2025–2026)
+# MODULE: GOOGLE CORE UPDATES IMPACT LAB (2025–2027)
 # ==============================================================================
 elif active_module == "core_updates":
     render_workspace_header(
         "ORGANIC RESEARCH / CORE UPDATES LAB",
-        "Google Core Updates Impact Lab (2025–2026)",
-        f"See clearly whether each 2025–2026 Google Core Update helped or hurt Connext's non-branded organic traffic, Google rankings, {len(ALL_CORE_PILLARS)} Industries, Pages, Keywords & Countries.",
-        "Overlays official 2025–2026 Google Core & Spam Updates onto Connext's verified Google Search Console history—automatically excluding brand searches and job-seeker noise so you see true organic SEO impact.",
-        "A plain-English Before → During → After verdict, Google Rank & Page-1 keyword shifts, Industry/Page/Keyword/Country winners & drops, and a 1-click Excel workbook.",
-        "Pick any Core Update below, read the Verdict banner and Before → After summary, then click Industries, Pages, or Keywords to see exactly what moved up or down.",
+        "Google Core Updates Impact Lab (2025–2027)",
+        f"Track completed 2025–2027 Google Core Updates (including the Dec 2–18, 2026 Core Update) and prepare Connext for the preannounced January 2027 Core Update across {len(ALL_CORE_PILLARS)} Industries, Pages, Keywords & Countries.",
+        "Overlays official 2025–2027 Google Core & Spam Updates onto Connext's verified Google Search Console history—automatically excluding brand searches and job-seeker noise so you see true organic SEO impact.",
+        "A plain-English Before → During → After verdict for completed updates, a Pre-Update Freshness & Complex-Query Readiness Studio for upcoming updates, and a 1-click Excel workbook.",
+        "Pick any completed Core Update (e.g., December 2026) to inspect real GSC winners/drops, or choose January 2027 Core Update for your pre-rollout readiness baseline.",
     )
     render_plain_english_guide(
-        "Shows in plain English whether each <strong>2025–2026 Google Core Update</strong> lifted or lowered Connext's <strong>non-branded organic traffic and Google rankings</strong> (brand &amp; job-seeker searches are automatically excluded).",
+        "Shows whether each <strong>2025–2026 Google Core Update</strong> (including the completed <strong>Dec 2–18, 2026 Core Update</strong>) lifted or lowered Connext's non-branded organic traffic &amp; Google rankings—plus tracks the upcoming <strong>January 2027 Core Update</strong>.",
         "<strong>Lower rank # is better</strong> (#1 = top of Google). <strong>Rank Move (+)</strong> means Connext climbed UP on Google (e.g., #14 → #10 = <strong>+4.0 spots</strong>); <strong>(-)</strong> means slipped down. <strong>Page 1 Keywords</strong> counts how many B2B terms rank in spots #1–#10.",
-        "1) Choose a Core Update below &nbsp;•&nbsp; 2) Read the color-coded <strong>Update Verdict</strong> &nbsp;•&nbsp; 3) Open <strong>Industries</strong>, <strong>Pages</strong>, or <strong>Keywords</strong> to see your biggest winners and pages to refresh.",
+        "1) Choose a Core Update below &nbsp;•&nbsp; 2) Read the color-coded <strong>Update Verdict</strong> &nbsp;•&nbsp; 3) Select <strong>January 2027 Core Update</strong> to see your live freshness &amp; long-query readiness watchlist before rollout begins.",
         role_tag="SEO Team, Content Writers & Marketing Leadership",
     )
 
@@ -16708,7 +16822,7 @@ elif active_module == "core_updates":
         if _pc.get("cu_sig") == _cu_sig and "cu_bundle" in _pc:
             cu_bundle = _pc["cu_bundle"]
         elif _cu_creds_active is not None:
-            with st.spinner("Syncing untruncated 2025–2026 GSC history (Sitewide Totals, Branded Split, 21d Pages, Countries & Devices — cached 6h)..."):
+            with st.spinner("Syncing untruncated 2025–2027 GSC history (Sitewide Totals, Branded Split, 21d Pages, Countries & Devices — cached 6h)..."):
                 try:
                     cu_bundle = fetch_gsc_core_updates_bundle(_cu_creds_active, site_url, brand_regex=brand_regex)
                     _pc["cu_sig"] = _cu_sig
@@ -16776,7 +16890,7 @@ elif active_module == "core_updates":
         f"**GSC History Loaded:** {cu_min_ts.strftime('%b %d, %Y')} – {cu_max_ts.strftime('%b %d, %Y')} "
         f"({int((cu_max_ts - cu_min_ts).days) + 1} days • Untruncated Sitewide Non-Branded + 5-Day Micro-Chunked Update Queries) • {cu_status_note}"
     )
-    if _cuh2.button("Refresh 25–26 Data", icon=":material/refresh:", key="btn_refresh_cu_hist", width="stretch"):
+    if _cuh2.button("Refresh 25–27 Data", icon=":material/refresh:", key="btn_refresh_cu_hist", width="stretch"):
         fetch_gsc_core_updates_bundle.clear()
         fetch_gsc_update_window_queries.clear()
         fetch_live_google_status_updates.clear()
@@ -16799,33 +16913,67 @@ elif active_module == "core_updates":
                 st.session_state[_rk] = []
             st.rerun()
 
-        _cf1, _cf2, _cf3, _cf4 = st.columns([0.95, 2.25, 1.35, 1.25])
-        cu_year_filter = _cf1.selectbox("Year", ["All (2025 & 2026)", "2026 Only", "2025 Only"], index=0, key="cu_sel_year")
+        # Alert banner whenever Google has a preannounced upcoming Core Update in the registry
+        _upcoming_cus = [u for u in cu_updates_list if not u.get("start") or str(u.get("status", "")).startswith("Preannounced")]
+        if _upcoming_cus and st.session_state.get("cu_sel_upd_id") != _upcoming_cus[0]["id"]:
+            _up0 = _upcoming_cus[0]
+            _ub1, _ub2 = st.columns([4.1, 1.35])
+            _ub1.markdown(
+                f"""<div class="cnxt-timing-box" style="margin:0 0 8px 0;padding:8px 12px;">
+<strong>Upcoming Google Alert:</strong> <strong>{html.escape(_up0['name'])}</strong> was preannounced on <strong>{html.escape(str(_up0.get('announced') or 'Dec 16, 2026'))}</strong> ({html.escape(str(_up0.get('scheduled_label') or 'Next Month'))}) — targets <strong>content freshness</strong> &amp; <strong>longer, more complex questions</strong>.
+</div>""",
+                unsafe_allow_html=True,
+            )
+            def _jump_to_upcoming_cu(uid_target: str):
+                st.session_state["cu_sel_year"] = "All (2025–2027)"
+                st.session_state["cu_sel_upd_id"] = uid_target
+            _ub2.button(
+                f"Prep for {_up0['short_label']}",
+                icon=":material/upcoming:",
+                key="btn_jump_upcoming_cu",
+                width="stretch",
+                on_click=_jump_to_upcoming_cu,
+                args=(_up0["id"],),
+            )
+
+        _cf1, _cf2, _cf3, _cf4 = st.columns([1.05, 2.25, 1.30, 1.25])
+        _cu_yr_opts = ["All (2025–2027)", "2027 (Upcoming)", "2026 Only", "2025 Only"]
+        if st.session_state.get("cu_sel_year") not in _cu_yr_opts:
+            st.session_state["cu_sel_year"] = "All (2025–2027)"
+        cu_year_filter = _cf1.selectbox("Year", _cu_yr_opts, key="cu_sel_year")
         _yr_updates = [
             u for u in cu_updates_list
-            if cu_year_filter == "All (2025 & 2026)" or (cu_year_filter == "2026 Only" and u["year"] == 2026) or (cu_year_filter == "2025 Only" and u["year"] == 2025)
+            if cu_year_filter == "All (2025–2027)"
+            or (cu_year_filter == "2027 (Upcoming)" and u["year"] == 2027)
+            or (cu_year_filter == "2026 Only" and u["year"] == 2026)
+            or (cu_year_filter == "2025 Only" and u["year"] == 2025)
         ] or cu_updates_list
 
         _sel_win_preview = int(st.session_state.get("cu_sel_win_days", 14))
         _upd_labels = {}
         _default_upd_idx = 0
-        _found_complete_default = False
+        _found_preferred_default = False
         for idx_u, u in enumerate(_yr_updates):
             _w_chk = compute_core_update_windows(u, cu_min_ts, cu_max_ts, window_days=_sel_win_preview)
-            _rng_txt = f"{u['start']} → {u['end'] or 'Ongoing'}"
-            if _w_chk["has_pre"] and _w_chk["has_rollout"] and _w_chk["has_post"]:
-                _cov_tag = "Full Data"
-                if not _found_complete_default:
-                    _default_upd_idx = idx_u
-                    _found_complete_default = True
-            elif _w_chk["has_pre"] and _w_chk["has_rollout"]:
-                _cov_tag = "Rolling Out"
-                if not _found_complete_default:
-                    _default_upd_idx = idx_u
-            elif _w_chk["has_post"] or _w_chk["has_rollout"]:
-                _cov_tag = "Partial Data"
+            if _w_chk.get("is_upcoming"):
+                _rng_txt = u.get("scheduled_label") or "Upcoming"
+                _cov_tag = "Preannounced"
             else:
-                _cov_tag = "Outside 16m GSC"
+                _rng_txt = f"{u['start']} → {u['end'] or 'Ongoing'}"
+                if _w_chk["has_pre"] and _w_chk["has_rollout"] and _w_chk["has_post"]:
+                    _cov_tag = "Completed • Full Data"
+                    if not _found_preferred_default:
+                        _default_upd_idx = idx_u
+                        _found_preferred_default = True
+                elif _w_chk["has_pre"] and _w_chk["has_rollout"]:
+                    _cov_tag = "Completed • Post Settling" if u.get("end") else "Rolling Out"
+                    if not _found_preferred_default:
+                        _default_upd_idx = idx_u
+                        _found_preferred_default = True
+                elif _w_chk["has_post"] or _w_chk["has_rollout"]:
+                    _cov_tag = "Partial Data"
+                else:
+                    _cov_tag = "Outside 16m GSC"
             _upd_labels[u["id"]] = f"{u['name']} ({_rng_txt}) • {_cov_tag}"
 
         _upd_ids = [u["id"] for u in _yr_updates]
@@ -16955,7 +17103,7 @@ elif active_module == "core_updates":
     if _tot_trunc_warn > 0 or _tot_fail_warn > 0:
         st.warning(
             f"GSC Sync Notice: {_tot_fail_warn} chunk retry warning(s) and {_tot_trunc_warn} high-volume chunk cap(s) detected. "
-            "Headline Sitewide Non-Branded metrics remain 100% untruncated; click **Refresh 25–26 Data** if any sub-table looks incomplete."
+            "Headline Sitewide Non-Branded metrics remain 100% untruncated; click **Refresh 25–27 Data** if any sub-table looks incomplete."
         )
 
     # Annotate pure non-branded queries & pages (cached in session pipeline cache)
@@ -17001,11 +17149,168 @@ elif active_module == "core_updates":
         if sel_cu_countries:
             cu_c_filt = cu_c_filt[cu_c_filt["country"].isin(sel_cu_countries)]
 
-    _roll_str = f"{sel_upd['start']} → {sel_upd['end'] or 'Ongoing'}"
+    _roll_str = (
+        f"Scheduled {sel_upd.get('scheduled_label') or 'Upcoming'}"
+        if cu_win.get("is_upcoming")
+        else f"{sel_upd['start']} → {sel_upd['end'] or 'Ongoing'}"
+    )
     _pre_str = f"{cu_win['pre_start'].strftime('%b %d')} – {cu_win['pre_end'].strftime('%b %d, %Y')} ({cu_win['pre_days']}d)" if cu_win["has_pre"] else "Outside GSC window"
-    _post_str = f"{cu_win['post_start'].strftime('%b %d')} – {cu_win['post_end'].strftime('%b %d, %Y')} ({cu_win['post_days']}d)" if cu_win["has_post"] else ("Still rolling out" if cu_win["is_ongoing"] else "Not enough post days yet")
+    _post_str = (
+        f"{cu_win['post_start'].strftime('%b %d')} – {cu_win['post_end'].strftime('%b %d, %Y')} ({cu_win['post_days']}d)"
+        if cu_win["has_post"]
+        else ("Upcoming (Rollout Not Started)" if cu_win.get("is_upcoming") else ("Still rolling out" if cu_win["is_ongoing"] else f"Post-update days settling ({cu_win['post_days']}d finalized so far; needs >=3d)"))
+    )
 
-    if not cu_win["has_pre"] or not cu_win["has_rollout"]:
+    if cu_win.get("is_upcoming"):
+        st.markdown(
+            f"""<div class="cnxt-timing-box" style="margin-top:4px;">
+<strong>{html.escape(sel_upd["name"])}</strong> &nbsp;•&nbsp; <strong>Status:</strong> {html.escape(sel_upd["status"])} (Preannounced {html.escape(str(sel_upd.get("announced") or "Dec 16, 2026"))}) &nbsp;•&nbsp; <strong>Target Window:</strong> {html.escape(str(sel_upd.get("scheduled_label") or "January 2027 (TBD)"))}<br/>
+{html.escape(sel_upd["focus"])} Once Google confirms rollout start on the Search Status Dashboard, this workspace will automatically unlock Before → During → After impact tracking.
+</div>""",
+            unsafe_allow_html=True,
+        )
+
+        # Live Pre-Update Readiness Baseline & Watchlist from Connext's real GSC data
+        _base_end = cu_max_ts
+        _base_14_start = _base_end - pd.Timedelta(days=13)
+        _prior_14_start = _base_14_start - pd.Timedelta(days=14)
+        _prior_14_end = _base_14_start - pd.Timedelta(days=1)
+
+        _nb_cur14 = cu_nb_site_daily[(cu_nb_site_daily["date"] >= _base_14_start) & (cu_nb_site_daily["date"] <= _base_end)] if not cu_nb_site_daily.empty else pd.DataFrame()
+        _nb_pri14 = cu_nb_site_daily[(cu_nb_site_daily["date"] >= _prior_14_start) & (cu_nb_site_daily["date"] <= _prior_14_end)] if not cu_nb_site_daily.empty else pd.DataFrame()
+        _b_clk_d = float(_nb_cur14["clicks"].mean()) if not _nb_cur14.empty else 0.0
+        _b_imp_d = float(_nb_cur14["impressions"].mean()) if not _nb_cur14.empty else 0.0
+        _b_pos = float((_nb_cur14["position"] * _nb_cur14["impressions"]).sum() / max(float(_nb_cur14["impressions"].sum()), 1.0)) if not _nb_cur14.empty else 0.0
+        _p_clk_d = float(_nb_pri14["clicks"].mean()) if not _nb_pri14.empty else 0.0
+        _b_clk_chg = ((_b_clk_d - _p_clk_d) / _p_clk_d * 100.0) if _p_clk_d > 0 else 0.0
+
+        # Long & Complex Queries (4+ words) from live active GSC dataset (directly aligned with Google's Jan 2027 focus)
+        _long_q_src = raw_df[(~raw_df["is_branded"]) & (raw_df["query"].str.split().str.len() >= 4)].copy() if (not raw_df.empty and "is_branded" in raw_df.columns) else pd.DataFrame()
+        if not _long_q_src.empty:
+            _long_q_src = _long_q_src[~_long_q_src["query"].apply(is_synthetic_bot_prompt)].copy()
+        if not _long_q_src.empty:
+            _lq_latest = _long_q_src["date"].max()
+            _lq_14 = _long_q_src[_long_q_src["date"] >= (_lq_latest - pd.Timedelta(days=13))].copy()
+            _lq_14["_wp"] = _lq_14["position"] * _lq_14["impressions"]
+            _lq_agg = _lq_14.groupby("query", as_index=False).agg(
+                clicks=("clicks", "sum"), impressions=("impressions", "sum"), _wp=("_wp", "sum"),
+                top_page=("page", "first"),
+            )
+            _lq_agg["avg_pos"] = (_lq_agg["_wp"] / np.maximum(_lq_agg["impressions"], 1)).round(1)
+            _lq_agg["ctr_%"] = (_lq_agg["clicks"] / np.maximum(_lq_agg["impressions"], 1) * 100.0).round(2)
+            _lq_agg["words"] = _lq_agg["query"].str.split().str.len()
+            _lq_agg["vertical"] = _lq_agg["query"].apply(classify_sector)
+            _lq_agg = _lq_agg.sort_values("impressions", ascending=False).reset_index(drop=True)
+        else:
+            _lq_agg = pd.DataFrame()
+
+        render_kpi_strip([
+            {
+                "label": "Pre-Jan Baseline Clicks/Day",
+                "value": f"{_b_clk_d:,.1f}",
+                "pill": f"{_b_clk_chg:+.1f}% VS PRIOR 14D",
+                "tone": "ok" if _b_clk_chg >= 0 else "warn",
+                "sub": f"Non-branded ({_base_14_start.strftime('%b %d')} – {_base_end.strftime('%b %d')})",
+            },
+            {
+                "label": "Pre-Jan Impr. / Day",
+                "value": f"{_b_imp_d:,.0f}",
+                "pill": "LOCKED BASELINE",
+                "tone": "blue",
+                "sub": "Untruncated sitewide non-branded average",
+            },
+            {
+                "label": "Baseline Google Rank",
+                "value": f"#{_b_pos:.1f}" if _b_pos > 0 else "—",
+                "pill": "PRE-ROLLOUT",
+                "tone": "blue",
+                "sub": "Weighted non-branded average position",
+            },
+            {
+                "label": "Complex Queries (4+ Words)",
+                "value": f"{len(_lq_agg):,}",
+                "pill": "JAN 2027 TARGET",
+                "tone": "ai",
+                "sub": "Active 14d long-tail prompts in Google's scope",
+            },
+        ])
+
+        _pr1, _pr2 = st.columns([1.15, 1.0])
+        with _pr1:
+            with st.container(border=True):
+                st.markdown("#### :material/psychology: High-Exposure Long & Complex Queries (4+ Words)")
+                st.caption("Google explicitly stated the January 2027 Core Update targets **freshness** and **longer, more complex questions**. Audit these high-impression B2B queries first.")
+                if not _lq_agg.empty:
+                    st.dataframe(
+                        _lq_agg[["query", "words", "vertical", "impressions", "clicks", "ctr_%", "avg_pos", "top_page"]].head(30),
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_jan27_long_qs",
+                        column_config={
+                            "query": st.column_config.TextColumn("Complex Query (4+ Words)", width="large"),
+                            "words": st.column_config.NumberColumn("Words", format="%d"),
+                            "vertical": "Vertical",
+                            "impressions": st.column_config.NumberColumn("14d Impr.", format="%d"),
+                            "clicks": st.column_config.NumberColumn("14d Clicks", format="%d"),
+                            "ctr_%": st.column_config.NumberColumn("CTR", format="%.2f%%"),
+                            "avg_pos": st.column_config.NumberColumn("Rank", format="#%.1f"),
+                            "top_page": st.column_config.LinkColumn("Ranking URL", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        },
+                    )
+                else:
+                    st.info("No 4+ word non-branded queries found in the active GSC window.")
+
+        with _pr2:
+            with st.container(border=True):
+                st.markdown("#### :material/update: Freshness Watchlist — Pages Slipping Before Jan 2027")
+                st.caption(f"Live Connext pages losing non-branded clicks ({_base_14_start.strftime('%b %d')}–{_base_end.strftime('%b %d')} vs. prior 14d). Prioritize updating 2027 stats, `dateModified`, and opening answers.")
+                if not cu_p_filt.empty:
+                    _p_cur = cu_p_filt[(cu_p_filt["date"] >= _base_14_start) & (cu_p_filt["date"] <= _base_end)].copy()
+                    _p_pri = cu_p_filt[(cu_p_filt["date"] >= _prior_14_start) & (cu_p_filt["date"] <= _prior_14_end)].copy()
+                    if not _p_cur.empty and not _p_pri.empty:
+                        _p_cur["_wp"] = _p_cur["position"] * _p_cur["impressions"]
+                        _p_pri["_wp"] = _p_pri["position"] * _p_pri["impressions"]
+                        _g_c = _p_cur.groupby(["page", "page_type"], as_index=False).agg(cur_clk=("clicks", "sum"), cur_imp=("impressions", "sum"), _wp=("_wp", "sum"))
+                        _g_c["cur_pos"] = (_g_c["_wp"] / np.maximum(_g_c["cur_imp"], 1)).round(1)
+                        _g_p = _p_pri.groupby("page", as_index=False).agg(pri_clk=("clicks", "sum"), pri_imp=("impressions", "sum"), _wp=("_wp", "sum"))
+                        _g_p["pri_pos"] = (_g_p["_wp"] / np.maximum(_g_p["pri_imp"], 1)).round(1)
+                        _pm = _g_p.merge(_g_c, on="page", how="inner")
+                        _pm["clk_delta"] = _pm["cur_clk"] - _pm["pri_clk"]
+                        _pm["rank_move"] = (_pm["pri_pos"] - _pm["cur_pos"]).round(1)
+                        _slip_df = _pm[(_pm["pri_imp"] >= 25) & ((_pm["clk_delta"] < 0) | (_pm["rank_move"] <= -1.0))].sort_values(["clk_delta", "rank_move"], ascending=[True, True]).head(25)
+                        if not _slip_df.empty:
+                            st.dataframe(
+                                _slip_df[["page", "page_type", "pri_pos", "cur_pos", "rank_move", "pri_clk", "cur_clk", "clk_delta"]],
+                                width="stretch",
+                                hide_index=True,
+                                key="tbl_jan27_fresh_watch",
+                                column_config={
+                                    "page": st.column_config.LinkColumn("Connext URL to Refresh", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                                    "page_type": "Type",
+                                    "pri_pos": st.column_config.NumberColumn("Prior Rank", format="#%.1f"),
+                                    "cur_pos": st.column_config.NumberColumn("Now Rank", format="#%.1f"),
+                                    "rank_move": st.column_config.NumberColumn("Move", format="%+.1f"),
+                                    "pri_clk": st.column_config.NumberColumn("Prior 14d Clicks", format="%d"),
+                                    "cur_clk": st.column_config.NumberColumn("Last 14d Clicks", format="%d"),
+                                    "clk_delta": st.column_config.NumberColumn("Delta", format="%+d"),
+                                },
+                            )
+                        else:
+                            st.success("Zero high-impression pages slipping right now—focus on refreshing 2026 dates/stats on top commercial guides.")
+                    else:
+                        st.info("Not enough 28-day page history loaded to compute pre-update slippage.")
+                else:
+                    st.info("No page-level GSC history matched your current filters.")
+
+        with st.container(border=True):
+            st.markdown("#### :material/checklist: 4-Point Connext Readiness Checklist for January 2027 Core Update")
+            st.markdown(
+                "1. **Freshness Hygiene (Substantive Updates, Not Fake Timestamps):** Refresh 2025/2026 salary benchmarks, pricing ranges, compliance standards, and BPO market statistics on top Healthcare RCM, Accounting, and Location hubs—then update visible publish/updated dates and Webflow JSON-LD `dateModified`.\n"
+                "2. **Answer Multi-Part & Complex Buyer Questions Directly:** On pages ranking for 4+ word queries above, place a clear, neutral 45–60 word direct answer under the H1 and add comparison tables (e.g., Co-Management vs. Traditional BPO vs. EOR).\n"
+                "3. **Don't Overreact to Holiday Noise in December:** The **December 2026 Core Update** finished Dec 18, 2026 right before Christmas week (and overlapped the Dec 8–9 Spam Update). Wait for clean post-Dec 18 weekday data before making structural URL changes.\n"
+                "4. **Lock Your Baseline Now:** Export the **December 2026 Core Update** Excel report so you have a clean benchmark before the January 2027 rollout starts."
+            )
+    elif not cu_win["has_pre"] or not cu_win["has_rollout"]:
         st.markdown(
             f'<div class="cnxt-callout"><strong>{html.escape(sel_upd["name"])}</strong> ({html.escape(sel_upd["status"])} • {html.escape(sel_upd["duration_label"])}) — {html.escape(sel_upd["focus"])}</div>',
             unsafe_allow_html=True,
@@ -17019,7 +17324,12 @@ elif active_module == "core_updates":
         st.info("No non-branded organic data matched your current Industry/Subtopic filters. Clear a filter above to see Core Update results.")
     else:
         if cu_phase_mode == "After Update (Settled)" and not cu_win["has_post"]:
-            st.info(f"**{sel_upd['name']}** is still rolling out (or lacks enough post-update days yet) — showing **During Rollout vs. Before Update** impact.")
+            if sel_upd.get("end"):
+                st.info(
+                    f"**{sel_upd['name']}** completed on **{sel_upd['end']}**, but Google Search Console only has **{cu_win['post_days']} finalized post-update day(s)** so far (needs >=3d for a settled After window) — showing **During Rollout vs. Before Update** impact until post-update days finalize."
+                )
+            else:
+                st.info(f"**{sel_upd['name']}** is still rolling out — showing **During Rollout vs. Before Update** impact.")
 
         _cu_use_post = (cu_phase_mode != "During Rollout") and cu_win["has_post"]
         _cu_pfx = "post" if _cu_use_post else "roll"
@@ -17231,12 +17541,14 @@ elif active_module == "core_updates":
             f":material/description: Pages & Page Types ({len(page_impact_df):,})",
             f":material/manage_search: Keywords & AI Zero-Click ({len(kw_impact_df):,})",
             f":material/public: Countries & Devices ({len(country_impact_df)})",
-            ":material/history: All 25–26 Updates & Export",
+            ":material/history: All 25–27 Updates & Export",
         ])
 
         # Plotly-Safe Overlay Helper (ISO strings for add_vrect & epoch ms for add_vline — zero Pandas 2.0 TypeError!)
         def _add_update_overlays(fig_obj: go.Figure, min_d: pd.Timestamp, max_d: pd.Timestamp):
             for u_item in _yr_updates:
+                if not u_item.get("start"):
+                    continue
                 _us = pd.Timestamp(u_item["start"])
                 _ue = pd.Timestamp(u_item["end"]) if u_item.get("end") else max_d
                 if _ue < min_d or _us > max_d:
@@ -17787,9 +18099,9 @@ elif active_module == "core_updates":
         # ======================================================================
         with cu_t6:
             with st.container(border=True):
-                st.markdown(f"#### :material/history: All 2025–2026 Google Core Updates at a Glance ({cu_year_filter})")
+                st.markdown(f"#### :material/history: All 2025–2027 Google Core Updates at a Glance ({cu_year_filter})")
                 st.caption(
-                    "Compare Connext's untruncated **sitewide non-branded** organic traffic and Google position across every official 2025–2026 Core Update (16-month GSC history"
+                    "Compare Connext's untruncated **sitewide non-branded** organic traffic and Google position across every official 2025–2027 Core Update (16-month GSC history"
                     + ("; Industry/Subtopic filters apply to the selected update above" if _has_topic_filter else "")
                     + ")."
                 )
@@ -17828,13 +18140,14 @@ elif active_module == "core_updates":
                             "Official Focus": u_item["focus"],
                         })
                     else:
+                        _is_up_row = bool(_w_i.get("is_upcoming"))
                         _all_u_rows.append({
                             "Core Update": u_item["name"],
-                            "Dates": f"{u_item['start']} → {u_item['end'] or 'Ongoing'}",
-                            "Status": "Outside 16m GSC",
+                            "Dates": (u_item.get("scheduled_label") or "Upcoming (TBD)") if _is_up_row else f"{u_item['start']} → {u_item['end'] or 'Ongoing'}",
+                            "Status": u_item["status"] if _is_up_row else "Outside 16m GSC",
                             "Before Rank": np.nan, "After / Current Rank": np.nan, "Rank Move": np.nan,
                             "During %": np.nan, "After %": np.nan,
-                            "Outcome": "Outside GSC Window",
+                            "Outcome": "Preannounced (Pending Rollout)" if _is_up_row else "Outside GSC Window",
                             "Official Focus": u_item["focus"],
                         })
                 _all_u_df = pd.DataFrame(_all_u_rows)
@@ -17858,7 +18171,7 @@ elif active_module == "core_updates":
                 else:
                     _cu_xlsx = build_enterprise_excel_bytes({
                         "Phase Summary": phase_summary_df,
-                        "All 2025-2026 Core Updates": _all_u_df,
+                        "All 2025-2027 Core Updates": _all_u_df,
                         "Industries Impact": pillar_impact_df,
                         "Subtopics Impact": subtopic_impact_df,
                         "Page Type Impact": ptype_impact_df,
@@ -17985,7 +18298,7 @@ elif active_module == "guide":
             gov_df = pd.DataFrame([
                 {"Data Source": "Google Search Console (API)", "Cost": "$0", "Cache TTL": "1 Hour", "Notes": "Excludes incomplete latest day automatically; force refresh available in Sidebar."},
                 {"Data Source": "Connext Live sitemap.xml & On-Page Audit", "Cost": "$0", "Cache TTL": "Fresh on Every Login", "Notes": "Automatically pulls the latest published sitemap.xml with no-cache headers every time you sign in (plus a 2-second manual refresh button)."},
-                {"Data Source": "Google Core Updates Lab (2025–2026 GSC + Status Feed)", "Cost": "$0", "Cache TTL": "6 Hours", "Notes": "4-dimension 16-month GSC sync (Queries, Pages, Countries, Devices) overlaid with official Google Search Status Dashboard Core & Spam Updates."},
+                {"Data Source": "Google Core Updates Lab (2025–2027 GSC + Status Feed)", "Cost": "$0", "Cache TTL": "6 Hours", "Notes": "4-dimension 16-month GSC sync (Queries, Pages, Countries, Devices) overlaid with official Google Search Status Dashboard Core & Spam Updates (including Jan 2027 preannouncement tracking)."},
                 {"Data Source": "Gemini AI Synthesis, Grounding & Copy Studios", "Cost": "AI Studio Key", "Cache TTL": "24 Hours", "Notes": "Strictly button-triggered (unless Auto-Run is toggled on in AI Analyst Settings)."},
                 {"Data Source": "17-Rival XML Sitemaps, Blogs, Bing WMT & Reddit", "Cost": "$0", "Cache TTL": "24 Hours", "Notes": "Audits robots.txt AI crawler rules, uncapped blog velocity, H2s, word count & schemas."},
                 {"Data Source": "SerpApi (US Ads Transparency, Live AIO, Trends Fallback)", "Cost": "SerpApi Credits", "Cache TTL": "7 Days", "Notes": "Never runs on page load; displays exact credit count & queued keywords before scanning."},
