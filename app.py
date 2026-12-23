@@ -614,6 +614,8 @@ def _infer_header_icon(breadcrumb: str) -> tuple[str, str, str]:
         return "sitemap", "#EFF6FF", "#005AAC"
     if "CORE UPDATE" in b:
         return "trending", "#FEF2F2", "#B91C1C"
+    if "MARKET DEMAND" in b or "KEYWORD PLANNER" in b:
+        return "trending", "#ECFDF5", "#059669"
     if "STRATEGY" in b or "STUDIO" in b:
         return "file", "#EEF2FF", "#4F46E5"
     return "book", "#F1F5F9", "#334155"
@@ -3573,6 +3575,1385 @@ def parse_keyword_planner_csv(uploaded_file) -> dict:
             "kp_competition": comp_s,
         }
     return out
+
+
+
+
+# ==============================================================================
+# KEYWORD PLANNER 47-PLAN MASTER SHEET ENGINE (DRIVE APPS SCRIPT -> SHEETS -> GSC)
+# ==============================================================================
+CONNEXT_KP_DRIVE_MERGER_JS = """/**
+ * ==============================================================================
+ * CONNEXT GLOBAL — GOOGLE KEYWORD PLANNER DRIVE FOLDER MERGER (Apps Script v1.0)
+ * ==============================================================================
+ * Reads all Google Keyword Planner exports (.csv, .tsv, or Google Sheets) inside
+ * one Google Drive folder, handles Google Ads UTF-16LE tab-delimited files AND
+ * UTF-8/comma CSVs automatically, deduplicates across all 47+ plans, preserves
+ * 12-month seasonality columns, and writes two clean tabs into this Master Sheet:
+ *   1. Master_Keywords  (1 row per unique keyword, read directly by Connext SEO Suite)
+ *   2. Plan_Summary     (1 row per Keyword Planner plan for executive benchmarking)
+ *
+ * SETUP (3 MINUTES):
+ *   1. Create a Drive folder (e.g. "Connext Keyword Planner Exports") and copy its
+ *      Folder ID from the URL: https://drive.google.com/drive/folders/<FOLDER_ID>
+ *   2. Create a new Google Sheet (e.g. "Connext Master Keyword Planner DB").
+ *   3. Open Extensions -> Apps Script, paste this entire file, and paste your
+ *      FOLDER_ID into CONFIG.SOURCE_FOLDER_ID below.
+ *   4. Save -> Refresh the Sheet -> Use the top menu "Connext KP Merger":
+ *      - Run "Merge All Folder Files Now"
+ *      - Click "Install Monthly Auto-Sync Trigger" (runs on the 15th each month,
+ *        right after Google Keyword Planner refreshes monthly volumes).
+ *   5. Share this Master Google Sheet (Viewer) with your Connext Service Account
+ *      email (or Anyone with Link = Viewer) and paste the Sheet URL into Streamlit
+ *      Secrets under [keyword_planner] sheet_url = "...".
+ * ==============================================================================
+ */
+
+const CONFIG = {
+  // REQUIRED: Paste the Google Drive Folder ID containing your 47 Keyword Planner exports
+  SOURCE_FOLDER_ID: 'PASTE_YOUR_GOOGLE_DRIVE_FOLDER_ID_HERE',
+
+  // Output tab names (do NOT rename — matched by Connext SEO Suite app.py)
+  MASTER_SHEET_NAME: 'Master_Keywords',
+  SUMMARY_SHEET_NAME: 'Plan_Summary',
+
+  // Set to true if you organize exports into subfolders inside SOURCE_FOLDER_ID
+  INCLUDE_SUBFOLDERS: true,
+
+  // Optional: Drop ultra-low-volume zero-search rows to keep the sheet fast (0 keeps all)
+  MIN_MONTHLY_SEARCHES: 0,
+
+  // Tracked Connext BPO Competitors (used to auto-tag Competitor Brand plans)
+  COMPETITOR_PATTERNS: [
+    'solvo', 'genius', 'joingenius', 'microsourcing', 'emapta', 'outsourced',
+    'op360', 'office partners 360', 'lean solutions', 'leangroup', 'taskus',
+    'toa global', 'toaglobal', 'cloudstaff', 'hirewithnear', 'near ',
+    'bairesdev', 'concentrix', 'toptal', 'andela', 'kmc', 'horatio',
+    'connext'
+  ]
+};
+
+/**
+ * Adds a 1-click "Connext KP Merger" menu to the Master Google Sheet UI.
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Connext KP Merger')
+    .addItem('1. Merge All Folder Files Now', 'mergeKeywordPlannerFolder')
+    .addSeparator()
+    .addItem('2. Install Monthly Auto-Sync (15th @ 6am)', 'installMonthlyTrigger')
+    .addItem('3. Install Weekly Auto-Sync (Mondays @ 6am)', 'installWeeklyTrigger')
+    .addItem('4. Remove Auto-Sync Triggers', 'removeAllMergerTriggers')
+    .addToUi();
+}
+
+/**
+ * Main entrypoint: scans the Drive folder, parses all Keyword Planner CSVs/Sheets,
+ * deduplicates, and updates Master_Keywords + Plan_Summary.
+ */
+function mergeKeywordPlannerFolder() {
+  const startMs = Date.now();
+  const folderId = String(CONFIG.SOURCE_FOLDER_ID || '').trim();
+  if (!folderId || folderId === 'PASTE_YOUR_GOOGLE_DRIVE_FOLDER_ID_HERE') {
+    throw new Error('Please paste your Google Drive Folder ID into CONFIG.SOURCE_FOLDER_ID first.');
+  }
+
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rootFolder = DriveApp.getFolderById(folderId);
+  const files = collectFilesRecursive_(rootFolder, CONFIG.INCLUDE_SUBFOLDERS);
+
+  if (!files.length) {
+    Logger.log('No CSV, TSV, or Google Sheets files found in folder: ' + rootFolder.getName());
+    return;
+  }
+
+  const kwMap = {};         // lowercase keyword -> merged record
+  const planSummaries = []; // per-file scorecard rows
+  const allMonthKeys = {};  // track discovered YYYY-MM keys
+  const syncIso = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd HH:mm') + ' UTC';
+  let processedFiles = 0;
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    // Skip this Master Sheet itself if stored inside the same folder
+    if (file.getId() === ss.getId()) continue;
+
+    const fileName = file.getName();
+    const planName = deriveCleanPlanName_(fileName);
+    const geoFocus = detectGeoFocus_(planName);
+    const planType = detectPlanType_(planName);
+    const fileMod = Utilities.formatDate(file.getLastUpdated(), 'UTC', 'yyyy-MM-dd');
+
+    let rows2d = [];
+    try {
+      rows2d = readFileAs2DArray_(file);
+    } catch (err) {
+      Logger.log('Skipping unreadable file "' + fileName + '": ' + err);
+      continue;
+    }
+    if (!rows2d || rows2d.length < 2) continue;
+
+    const parsed = parseKeywordPlannerRows_(rows2d);
+    if (!parsed || !parsed.records.length) {
+      Logger.log('No keyword rows detected in "' + fileName + '"');
+      continue;
+    }
+
+    processedFiles++;
+    let planKwCount = 0;
+    let planTotalVol = 0;
+    let planLowBidSum = 0;
+    let planHighBidSum = 0;
+    let planBidCnt = 0;
+    let planHighCompCnt = 0;
+
+    for (let r = 0; r < parsed.records.length; r++) {
+      const rec = parsed.records[r];
+      if (rec.avgMonthlySearches < CONFIG.MIN_MONTHLY_SEARCHES) continue;
+
+      planKwCount++;
+      planTotalVol += rec.avgMonthlySearches;
+      if (rec.highBid > 0 || rec.lowBid > 0) {
+        planLowBidSum += rec.lowBid;
+        planHighBidSum += rec.highBid;
+        planBidCnt++;
+      }
+      if (String(rec.competition).toLowerCase() === 'high' || String(rec.competition).toLowerCase() === 'alta') {
+        planHighCompCnt++;
+      }
+
+      const key = rec.keyword.toLowerCase();
+      const monthKeys = Object.keys(rec.monthlyTrend);
+      for (let mk = 0; mk < monthKeys.length; mk++) {
+        allMonthKeys[monthKeys[mk]] = true;
+      }
+
+      if (!kwMap[key]) {
+        kwMap[key] = {
+          keyword: rec.keyword,
+          primaryPlan: planName,
+          plansSet: {},
+          geoFocus: geoFocus,
+          planType: planType,
+          adGroup: rec.adGroup || '',
+          currency: rec.currency || 'USD',
+          avgMonthlySearches: rec.avgMonthlySearches,
+          threeMonthChange: rec.threeMonthChange,
+          yoyChange: rec.yoyChange,
+          competition: rec.competition || '—',
+          competitionIdx: rec.competitionIdx,
+          lowBid: rec.lowBid,
+          highBid: rec.highBid,
+          monthlyTrend: Object.assign({}, rec.monthlyTrend),
+          fileUpdated: fileMod
+        };
+        kwMap[key].plansSet[planName] = true;
+      } else {
+        const ex = kwMap[key];
+        ex.plansSet[planName] = true;
+        // Keep highest verified Avg Monthly Searches & freshest file metrics
+        const isBetter = (rec.avgMonthlySearches > ex.avgMonthlySearches) ||
+          (rec.avgMonthlySearches === ex.avgMonthlySearches && fileMod > ex.fileUpdated);
+        if (isBetter) {
+          ex.avgMonthlySearches = rec.avgMonthlySearches;
+          if (rec.threeMonthChange !== '') ex.threeMonthChange = rec.threeMonthChange;
+          if (rec.yoyChange !== '') ex.yoyChange = rec.yoyChange;
+          if (rec.competition && rec.competition !== '—') ex.competition = rec.competition;
+          if (rec.competitionIdx !== '') ex.competitionIdx = rec.competitionIdx;
+          if (rec.lowBid > 0) ex.lowBid = rec.lowBid;
+          if (rec.highBid > 0) ex.highBid = rec.highBid;
+          if (fileMod > ex.fileUpdated) ex.fileUpdated = fileMod;
+        } else {
+          // Fill missing bid/competition from secondary occurrences if primary lacked them
+          if (ex.lowBid === 0 && rec.lowBid > 0) ex.lowBid = rec.lowBid;
+          if (ex.highBid === 0 && rec.highBid > 0) ex.highBid = rec.highBid;
+          if ((ex.competition === '—' || !ex.competition) && rec.competition) ex.competition = rec.competition;
+        }
+        // Merge monthly trend values (prefer non-zero / higher)
+        for (let mk = 0; mk < monthKeys.length; mk++) {
+          const mKey = monthKeys[mk];
+          const mVal = rec.monthlyTrend[mKey];
+          if (!(mKey in ex.monthlyTrend) || mVal > ex.monthlyTrend[mKey]) {
+            ex.monthlyTrend[mKey] = mVal;
+          }
+        }
+        // Preserve Competitor Brand tag if keyword appears in a competitor plan
+        if (planType === 'Competitor Brand' && ex.planType !== 'Competitor Brand') {
+          ex.planType = 'Competitor Brand';
+          ex.primaryPlan = planName;
+        }
+      }
+    }
+
+    planSummaries.push([
+      planName,
+      planType,
+      geoFocus,
+      planKwCount,
+      planTotalVol,
+      planBidCnt > 0 ? round2_(planLowBidSum / planBidCnt) : 0,
+      planBidCnt > 0 ? round2_(planHighBidSum / planBidCnt) : 0,
+      planHighCompCnt,
+      fileName,
+      fileMod,
+      syncIso
+    ]);
+  }
+
+  // Sort unique keywords by Avg_Monthly_Searches DESC
+  const mergedList = Object.keys(kwMap).map(function (k) { return kwMap[k]; });
+  mergedList.sort(function (a, b) {
+    if (b.avgMonthlySearches !== a.avgMonthlySearches) return b.avgMonthlySearches - a.avgMonthlySearches;
+    return a.keyword.localeCompare(b.keyword);
+  });
+
+  // Sort Plan Summaries by Total_Monthly_Volume DESC
+  planSummaries.sort(function (a, b) { return b[4] - a[4]; });
+
+  // Build Master_Keywords table
+  const masterHeaders = [
+    'Keyword',
+    'Primary_Plan',
+    'All_Plans',
+    'Plans_Count',
+    'Plan_Type',
+    'Geo_Focus',
+    'Ad_Group',
+    'Currency',
+    'Avg_Monthly_Searches',
+    'Three_Month_Change_Pct',
+    'YoY_Change_Pct',
+    'Competition',
+    'Competition_Index',
+    'Low_Bid_USD',
+    'High_Bid_USD',
+    'Avg_Bid_USD',
+    'Latest_Month',
+    'Latest_Month_Searches',
+    'Monthly_Trend_JSON',
+    'File_Updated',
+    'Last_Synced_UTC'
+  ];
+
+  const masterRows = new Array(mergedList.length);
+  for (let idx = 0; idx < mergedList.length; idx++) {
+    const it = mergedList[idx];
+    const plansArr = Object.keys(it.plansSet).sort();
+    const avgBid = (it.lowBid > 0 && it.highBid > 0)
+      ? round2_((it.lowBid + it.highBid) / 2)
+      : round2_(it.highBid || it.lowBid || 0);
+
+    // Order monthly trend keys chronologically (YYYY-MM)
+    const sortedMKeys = Object.keys(it.monthlyTrend).sort();
+    const orderedTrend = {};
+    for (let m = 0; m < sortedMKeys.length; m++) {
+      orderedTrend[sortedMKeys[m]] = it.monthlyTrend[sortedMKeys[m]];
+    }
+    const latestMonth = sortedMKeys.length ? sortedMKeys[sortedMKeys.length - 1] : '';
+    const latestMonthVol = latestMonth ? orderedTrend[latestMonth] : it.avgMonthlySearches;
+
+    masterRows[idx] = [
+      it.keyword,
+      it.primaryPlan,
+      plansArr.join(' | '),
+      plansArr.length,
+      it.planType,
+      it.geoFocus,
+      it.adGroup,
+      it.currency,
+      it.avgMonthlySearches,
+      it.threeMonthChange,
+      it.yoyChange,
+      it.competition,
+      it.competitionIdx,
+      round2_(it.lowBid),
+      round2_(it.highBid),
+      avgBid,
+      latestMonth,
+      latestMonthVol,
+      sortedMKeys.length ? JSON.stringify(orderedTrend) : '',
+      it.fileUpdated,
+      syncIso
+    ];
+  }
+
+  writeTableChunked_(ss, CONFIG.MASTER_SHEET_NAME, masterHeaders, masterRows);
+
+  const summaryHeaders = [
+    'Plan_Name',
+    'Plan_Type',
+    'Geo_Focus',
+    'Total_Keywords',
+    'Total_Monthly_Volume',
+    'Avg_Low_Bid_USD',
+    'Avg_High_Bid_USD',
+    'High_Competition_KWs',
+    'Source_File',
+    'File_Last_Modified',
+    'Last_Synced_UTC'
+  ];
+  writeTableChunked_(ss, CONFIG.SUMMARY_SHEET_NAME, summaryHeaders, planSummaries);
+
+  const elapsedSec = ((Date.now() - startMs) / 1000).toFixed(1);
+  const msg = 'Merged ' + processedFiles + ' Keyword Planner files -> ' +
+    mergedList.length + ' unique keywords in ' + elapsedSec + 's.';
+  Logger.log(msg);
+  try {
+    ss.toast(msg, 'Connext KP Merger Complete', 8);
+  } catch (e) {
+    // Running inside time-driven trigger (no active UI)
+  }
+}
+
+/* ============================================================================
+ * FILE COLLECTION & UTF-16LE / UTF-8 / GOOGLE SHEETS DECODING
+ * ============================================================================ */
+
+function collectFilesRecursive_(folder, includeSubfolders) {
+  const validMimes = {
+    'text/csv': true,
+    'text/tab-separated-values': true,
+    'text/plain': true,
+    'application/vnd.ms-excel': true,
+    'application/vnd.google-apps.spreadsheet': true
+  };
+  const out = [];
+  const fileIter = folder.getFiles();
+  while (fileIter.hasNext()) {
+    const f = fileIter.next();
+    const nameL = f.getName().toLowerCase();
+    const mime = f.getMimeType();
+    if (validMimes[mime] || nameL.endsWith('.csv') || nameL.endsWith('.tsv') || nameL.endsWith('.txt')) {
+      out.push(f);
+    }
+  }
+  if (includeSubfolders) {
+    const subIter = folder.getFolders();
+    while (subIter.hasNext()) {
+      const sub = subIter.next();
+      const childFiles = collectFilesRecursive_(sub, true);
+      for (let c = 0; c < childFiles.length; c++) out.push(childFiles[c]);
+    }
+  }
+  return out;
+}
+
+function readFileAs2DArray_(file) {
+  const mime = file.getMimeType();
+  // Option A: Exported directly from Keyword Planner via "Download -> Google Sheets"
+  if (mime === MimeType.GOOGLE_SHEETS || mime === 'application/vnd.google-apps.spreadsheet') {
+    const extSs = SpreadsheetApp.openById(file.getId());
+    const sheet = extSs.getSheets()[0];
+    return sheet ? sheet.getDataRange().getDisplayValues() : [];
+  }
+
+  // Option B: Exported as .csv / .tsv (Google Keyword Planner defaults to UTF-16LE + Tab!)
+  const blob = file.getBlob();
+  const bytes = blob.getBytes();
+  let text = '';
+
+  if (bytes.length >= 2 && (bytes[0] & 0xFF) === 0xFF && (bytes[1] & 0xFF) === 0xFE) {
+    text = blob.getDataAsString('UTF-16LE');
+  } else if (bytes.length >= 2 && (bytes[0] & 0xFF) === 0xFE && (bytes[1] & 0xFF) === 0xFF) {
+    text = blob.getDataAsString('UTF-16BE');
+  } else {
+    // Check for null-byte pattern (UTF-16 without BOM)
+    let zeroCnt = 0;
+    const sampleN = Math.min(bytes.length, 200);
+    for (let i = 0; i < sampleN; i++) {
+      if (bytes[i] === 0) zeroCnt++;
+    }
+    text = (zeroCnt > sampleN * 0.25) ? blob.getDataAsString('UTF-16LE') : blob.getDataAsString('UTF-8');
+  }
+
+  // Strip BOM & stray null chars
+  text = text.replace(/^\\uFEFF/, '').replace(/\\u0000/g, '').trim();
+  if (!text) return [];
+
+  // Auto-detect Tab vs. Comma delimiter using the header line
+  const firstLines = text.split(/\\r?\\n/).slice(0, 10);
+  let headerSample = firstLines[0] || '';
+  for (let i = 0; i < firstLines.length; i++) {
+    const low = firstLines[i].toLowerCase();
+    if (low.indexOf('keyword') !== -1 || low.indexOf('palabra clave') !== -1) {
+      headerSample = firstLines[i];
+      break;
+    }
+  }
+  const tabCount = (headerSample.match(/\\t/g) || []).length;
+  const commaCount = (headerSample.match(/,/g) || []).length;
+  const delim = tabCount >= commaCount ? '\\t' : ',';
+
+  try {
+    return Utilities.parseCsv(text, delim);
+  } catch (e) {
+    // Fallback manual line splitter if malformed quotes appear inside a keyword
+    return text.split(/\\r?\\n/).map(function (ln) {
+      return ln.split(delim).map(function (cell) {
+        return cell.replace(/^"|"$/g, '').trim();
+      });
+    });
+  }
+}
+
+/* ============================================================================
+ * KEYWORD PLANNER COLUMN DETECTOR & NUMBER PARSER
+ * ============================================================================ */
+
+function parseKeywordPlannerRows_(rows2d) {
+  let hdrIdx = -1;
+  for (let i = 0; i < Math.min(rows2d.length, 15); i++) {
+    const joined = rows2d[i].map(function (c) { return String(c || '').toLowerCase().trim(); }).join(' | ');
+    const hasKw = (joined.indexOf('keyword') !== -1 || joined.indexOf('palabra clave') !== -1);
+    const hasMetric = (
+      joined.indexOf('monthly searches') !== -1 ||
+      joined.indexOf('search volume') !== -1 ||
+      joined.indexOf('búsquedas mensuales') !== -1 ||
+      joined.indexOf('competition') !== -1 ||
+      joined.indexOf('top of page bid') !== -1 ||
+      joined.indexOf('puja') !== -1
+    );
+    if (hasKw && hasMetric) {
+      hdrIdx = i;
+      break;
+    }
+  }
+  if (hdrIdx === -1) return null;
+
+  const headers = rows2d[hdrIdx].map(function (c) { return String(c || '').trim(); });
+  const headersLow = headers.map(function (c) { return c.toLowerCase(); });
+
+  const findCol = function (patterns) {
+    for (let p = 0; p < patterns.length; p++) {
+      for (let c = 0; c < headersLow.length; c++) {
+        if (headersLow[c].indexOf(patterns[p]) !== -1) return c;
+      }
+    }
+    return -1;
+  };
+
+  const kwCol = findCol(['keyword', 'palabra clave']);
+  if (kwCol === -1) return null;
+
+  const adGrpCol = findCol(['ad group', 'grupo de anuncios']);
+  const currCol = findCol(['currency', 'moneda']);
+  const volCol = findCol(['avg. monthly searches', 'monthly searches', 'search volume', 'búsquedas mensuales']);
+  const chg3mCol = findCol(['three month change', '3 month change', 'cambio en los últimos tres meses']);
+  const yoyCol = findCol(['yoy change', 'cambio interanual']);
+  const compIdxCol = findCol(['competition (indexed', 'competencia (valor']);
+  let compCol = -1;
+  for (let c = 0; c < headersLow.length; c++) {
+    if (headersLow[c] === 'competition' || headersLow[c] === 'competencia') {
+      compCol = c;
+      break;
+    }
+  }
+  const lowBidCol = findCol(['top of page bid (low', 'low range', 'intervalo bajo']);
+  const highBidCol = findCol(['top of page bid (high', 'high range', 'intervalo alto']);
+
+  // Detect monthly historical columns: "Searches: Dec 2025", "Searches: Jan 2026", etc.
+  const monthCols = [];
+  for (let c = 0; c < headers.length; c++) {
+    const ym = parseMonthHeaderToYM_(headers[c]);
+    if (ym) monthCols.push({ idx: c, ym: ym });
+  }
+
+  const records = [];
+  for (let r = hdrIdx + 1; r < rows2d.length; r++) {
+    const row = rows2d[r];
+    if (!row || row.length <= kwCol) continue;
+    const kw = String(row[kwCol] || '').trim();
+    if (!kw || kw.toLowerCase() === 'keyword' || kw.toLowerCase() === 'total') continue;
+
+    const avgVol = volCol !== -1 ? Math.round(parseKpNumber_(row[volCol])) : 0;
+    const lowBid = lowBidCol !== -1 ? parseKpNumber_(row[lowBidCol]) : 0;
+    const highBid = highBidCol !== -1 ? parseKpNumber_(row[highBidCol]) : 0;
+    const compStr = compCol !== -1 ? String(row[compCol] || '—').trim() : '—';
+    const compIdx = compIdxCol !== -1 && String(row[compIdxCol] || '').trim() !== ''
+      ? Math.round(parseKpNumber_(row[compIdxCol])) : '';
+    const chg3m = chg3mCol !== -1 ? parseKpPct_(row[chg3mCol]) : '';
+    const yoy = yoyCol !== -1 ? parseKpPct_(row[yoyCol]) : '';
+
+    const monthlyTrend = {};
+    for (let m = 0; m < monthCols.length; m++) {
+      const mc = monthCols[m];
+      if (mc.idx < row.length) {
+        const mv = Math.round(parseKpNumber_(row[mc.idx]));
+        if (mv > 0 || String(row[mc.idx] || '').trim() === '0') {
+          monthlyTrend[mc.ym] = mv;
+        }
+      }
+    }
+
+    records.push({
+      keyword: kw,
+      adGroup: adGrpCol !== -1 ? String(row[adGrpCol] || '').trim() : '',
+      currency: currCol !== -1 ? (String(row[currCol] || 'USD').trim() || 'USD') : 'USD',
+      avgMonthlySearches: avgVol,
+      threeMonthChange: chg3m,
+      yoyChange: yoy,
+      competition: compStr || '—',
+      competitionIdx: compIdx,
+      lowBid: lowBid,
+      highBid: highBid,
+      monthlyTrend: monthlyTrend
+    });
+  }
+
+  return { records: records };
+}
+
+function parseMonthHeaderToYM_(hdr) {
+  const s = String(hdr || '').trim();
+  const months = {
+    jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+    jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+    ene: '01', abr: '04', ago: '08', dic: '12'
+  };
+  const m = s.match(/(?:searches\\s*:\\s*|búsquedas\\s*:\\s*)?([a-z]{3})[a-z]*[\\s\\-]+(20\\d{2})/i);
+  if (!m) return '';
+  const mm = months[m[1].toLowerCase().slice(0, 3)];
+  return mm ? (m[2] + '-' + mm) : '';
+}
+
+function parseKpNumber_(val) {
+  const s = String(val === null || val === undefined ? '' : val).trim();
+  if (!s || s === '-' || s === '--' || s === '—' || s === '∞') return 0;
+  // Supports ranges like "1K – 10K" or single values like "$12.45" or "1,600"
+  const re = /([0-9]+(?:,[0-9]{3})*(?:\\.[0-9]+)?)\\s*([kKmM])?/g;
+  const nums = [];
+  let match;
+  while ((match = re.exec(s)) !== null && nums.length < 2) {
+    let n = parseFloat(match[1].replace(/,/g, ''));
+    if (isNaN(n)) continue;
+    if (match[2] && match[2].toLowerCase() === 'k') n *= 1000;
+    if (match[2] && match[2].toLowerCase() === 'm') n *= 1000000;
+    nums.push(n);
+  }
+  if (!nums.length) return 0;
+  return nums.length > 1 ? (nums[0] + nums[1]) / 2 : nums[0];
+}
+
+function parseKpPct_(val) {
+  const s = String(val === null || val === undefined ? '' : val).trim();
+  if (!s || s === '-' || s === '--' || s === '—' || s === '∞') return '';
+  const cleaned = s.replace(/[%,+]/g, '').trim();
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? '' : n;
+}
+
+function deriveCleanPlanName_(fileName) {
+  return String(fileName || 'Untitled Plan')
+    .replace(/\\.(csv|tsv|txt|xlsx|xls)$/i, '')
+    .replace(/^Keyword Stats\\s*\\d{4}-\\d{2}-\\d{2}\\s*at\\s*[\\d_:-]+\\s*/i, '')
+    .replace(/[\\s_-]*\\d{4}-\\d{2}-\\d{2}(?:_\\d{2}-\\d{2}-\\d{2})?$/i, '')
+    .replace(/\\s+/g, ' ')
+    .trim() || fileName;
+}
+
+function detectGeoFocus_(planName) {
+  const low = String(planName || '').toLowerCase();
+  if (low.indexOf('india') !== -1) return 'India';
+  if (low.indexOf('colombia') !== -1) return 'Colombia';
+  if (low.indexOf('mexico') !== -1 || low.indexOf('méxico') !== -1) return 'Mexico';
+  if (low.indexOf('philippines') !== -1 || low.indexOf('manila') !== -1 || low.indexOf('cebu') !== -1) return 'Philippines';
+  if (low.indexOf('hawaii') !== -1) return 'Hawaii';
+  if (low.indexOf('latam') !== -1 || low.indexOf('latin america') !== -1) return 'LATAM';
+  return 'US / Global';
+}
+
+function detectPlanType_(planName) {
+  const low = String(planName || '').toLowerCase().trim();
+  if (low.indexOf('connext') !== -1) return 'Connext Brand';
+  for (let i = 0; i < CONFIG.COMPETITOR_PATTERNS.length; i++) {
+    if (low.indexOf(CONFIG.COMPETITOR_PATTERNS[i]) !== -1) {
+      return 'Competitor Brand';
+    }
+  }
+  return 'Service / Vertical';
+}
+
+function round2_(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function writeTableChunked_(ss, sheetName, headers, rows) {
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+  } else {
+    sheet.clearContents();
+  }
+
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  sheet.setFrozenRows(1);
+
+  const hdrRange = sheet.getRange(1, 1, 1, headers.length);
+  hdrRange.setBackground('#0B1221').setFontColor('#FFFFFF').setFontWeight('bold');
+
+  const CHUNK = 5000;
+  for (let start = 0; start < rows.length; start += CHUNK) {
+    const slice = rows.slice(start, Math.min(start + CHUNK, rows.length));
+    sheet.getRange(start + 2, 1, slice.length, headers.length).setValues(slice);
+  }
+}
+
+/* ============================================================================
+ * TRIGGER MANAGEMENT (MONTHLY / WEEKLY AUTO-SYNC)
+ * ============================================================================ */
+
+function removeAllMergerTriggers() {
+  const triggers = ScriptApp.getProjectTriggers();
+  for (let i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'mergeKeywordPlannerFolder') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  try {
+    SpreadsheetApp.getActiveSpreadsheet().toast('Removed all Keyword Planner auto-sync triggers.', 'Triggers Cleared', 5);
+  } catch (e) {}
+}
+
+function installMonthlyTrigger() {
+  removeAllMergerTriggers();
+  ScriptApp.newTrigger('mergeKeywordPlannerFolder')
+    .timeBased()
+    .onMonthDay(15)
+    .atHour(6)
+    .create();
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    'Installed Monthly Auto-Sync: runs on the 15th of every month at 6:00 AM.',
+    'Monthly Trigger Active',
+    6
+  );
+}
+
+function installWeeklyTrigger() {
+  removeAllMergerTriggers();
+  ScriptApp.newTrigger('mergeKeywordPlannerFolder')
+    .timeBased()
+    .onWeekDay(ScriptApp.WeekDay.MONDAY)
+    .atHour(6)
+    .create();
+  SpreadsheetApp.getActiveSpreadsheet().toast(
+    'Installed Weekly Auto-Sync: runs every Monday at 6:00 AM.',
+    'Weekly Trigger Active',
+    6
+  );
+}
+"""
+
+
+def _extract_google_sheet_id(url_or_id: str) -> str:
+    s = str(url_or_id or "").strip()
+    if not s:
+        return ""
+    m = re.search(r"/spreadsheets/d/([a-zA-Z0-9_-]{20,})", s)
+    if m:
+        return m.group(1)
+    if re.fullmatch(r"[a-zA-Z0-9_-]{20,}", s):
+        return s
+    return ""
+
+
+def _detect_kp_geo_focus(plan_name: str) -> str:
+    low = str(plan_name or "").lower()
+    if "india" in low:
+        return "India"
+    if "colombia" in low:
+        return "Colombia"
+    if "mexico" in low or "méxico" in low:
+        return "Mexico"
+    if any(k in low for k in ("philippines", "manila", "cebu")):
+        return "Philippines"
+    if "hawaii" in low:
+        return "Hawaii"
+    if "latam" in low or "latin america" in low:
+        return "LATAM"
+    return "US / Global"
+
+
+def _detect_kp_plan_type(plan_name: str) -> str:
+    low = str(plan_name or "").lower().strip()
+    if "connext" in low or "brand +" in low or low.startswith("brand "):
+        return "Connext Brand"
+    for cname, dom, pat in COMPETITORS_REGISTRY:
+        if cname.lower() in low or dom.split(".")[0].lower() in low or re.search(pat, low, re.I):
+            return "Competitor Brand"
+    return "Service / Vertical"
+
+
+def _parse_month_col_to_ym(col_name: str) -> str:
+    months = {
+        "jan": "01", "feb": "02", "mar": "03", "apr": "04", "may": "05", "jun": "06",
+        "jul": "07", "aug": "08", "sep": "09", "oct": "10", "nov": "11", "dec": "12",
+        "ene": "01", "abr": "04", "ago": "08", "dic": "12",
+    }
+    m = re.search(r"(?:searches\s*:\s*|búsquedas\s*:\s*)?([a-z]{3})[a-z]*[\s\-]+(20\d{2})", str(col_name or "").strip(), re.I)
+    if not m:
+        return ""
+    mm = months.get(m.group(1).lower()[:3], "")
+    return f"{m.group(2)}-{mm}" if mm else ""
+
+
+def _parse_kp_pct_safe(val) -> float | None:
+    s = str(val if (val is not None and pd.notna(val)) else "").strip()
+    if not s or s in ("-", "--", "—", "∞", "nan", "None"):
+        return None
+    s_clean = re.sub(r"[%,+\s]", "", s)
+    try:
+        return round(float(s_clean), 1)
+    except ValueError:
+        return None
+
+
+def normalize_kp_master_dataframe(df_in: pd.DataFrame, default_plan_name: str = "Keyword Planner Export") -> pd.DataFrame:
+    """
+    Normalizes either the Apps Script Master_Keywords Google Sheet OR raw Google Keyword Planner CSV/XLSX
+    into one unified schema for cross-analysis against Google Search Console.
+    """
+    if df_in is None or df_in.empty:
+        return pd.DataFrame()
+    df = df_in.copy()
+    orig_cols = [str(c).strip() for c in df.columns]
+    low_map = {str(c).lower().strip(): c for c in df.columns}
+
+    def _pick(*cands):
+        for cand in cands:
+            if cand in low_map:
+                return low_map[cand]
+        for cand in cands:
+            for lc, oc in low_map.items():
+                if cand in lc:
+                    return oc
+        return None
+
+    kw_c = _pick("keyword", "palabra clave")
+    if not kw_c:
+        return pd.DataFrame()
+
+    vol_c = _pick("avg_monthly_searches", "avg. monthly searches", "monthly searches", "search volume", "búsquedas mensuales")
+    chg3_c = _pick("three_month_change_pct", "three month change", "3 month change", "cambio en los últimos tres meses")
+    yoy_c = _pick("yoy_change_pct", "yoy change", "cambio interanual")
+    comp_c = next((oc for lc, oc in low_map.items() if lc in ("competition", "competencia")), None)
+    comp_idx_c = _pick("competition_index", "competition (indexed", "competencia (valor")
+    low_c = _pick("low_bid_usd", "top of page bid (low", "low range", "intervalo bajo")
+    high_c = _pick("high_bid_usd", "top of page bid (high", "high range", "intervalo alto")
+    plan_c = _pick("primary_plan", "plan_name", "plan")
+    all_plans_c = _pick("all_plans",)
+    plan_type_c = _pick("plan_type",)
+    geo_c = _pick("geo_focus", "geo")
+    adg_c = _pick("ad_group", "ad group", "grupo de anuncios")
+    trend_json_c = _pick("monthly_trend_json",)
+    upd_c = _pick("file_updated", "last_synced_utc")
+
+    month_cols = [(c, _parse_month_col_to_ym(c)) for c in orig_cols if _parse_month_col_to_ym(c)]
+
+    # Smart Master-Plan Detection: if no explicit Primary_Plan column exists, but Ad group contains 2+ distinct
+    # non-generic plan names (from a re-uploaded 47-plan Master Plan), use Ad group as Primary_Plan!
+    _generic_ag_re = re.compile(r"^(?:ad group(?:\s*\d+)?|grupo de anuncios(?:\s*\d+)?|default|ungrouped|all keywords|new ad group|-|—)$", re.I)
+    _use_adg_as_plan = False
+    if (not plan_c) and adg_c:
+        _uniq_ags = {
+            str(v).strip()
+            for v in df[adg_c].dropna().tolist()
+            if str(v).strip() and str(v).strip().lower() != "nan" and not _generic_ag_re.match(str(v).strip())
+        }
+        _use_adg_as_plan = len(_uniq_ags) >= 2
+
+    out_rows = []
+    for _, r in df.iterrows():
+        kw_raw = str(r.get(kw_c, "") or "").strip()
+        kw_low = kw_raw.lower()
+        if not kw_low or kw_low in ("nan", "keyword", "total"):
+            continue
+
+        avg_vol = int(round(_parse_kp_number(r.get(vol_c, 0)))) if vol_c else 0
+        low_b = round(float(_parse_kp_number(r.get(low_c, 0.0))), 2) if low_c else 0.0
+        high_b = round(float(_parse_kp_number(r.get(high_c, 0.0))), 2) if high_c else 0.0
+        avg_b = round((low_b + high_b) / 2.0, 2) if (low_b > 0 and high_b > 0) else round(high_b or low_b, 2)
+
+        _adg_val = str(r.get(adg_c, "") or "").strip() if adg_c else ""
+        if _adg_val.lower() == "nan":
+            _adg_val = ""
+        if plan_c:
+            p_name = str(r.get(plan_c, "") or "").strip()
+        elif _use_adg_as_plan and _adg_val and not _generic_ag_re.match(_adg_val):
+            p_name = _adg_val
+        else:
+            p_name = default_plan_name
+        if not p_name or p_name.lower() == "nan":
+            p_name = default_plan_name
+        all_p = str(r.get(all_plans_c, "") or "").strip() if all_plans_c else p_name
+        if not all_p or all_p.lower() == "nan":
+            all_p = p_name
+        p_cnt = len([x.strip() for x in all_p.split("|") if x.strip()]) or 1
+
+        p_type = str(r.get(plan_type_c, "") or "").strip() if plan_type_c else ""
+        if not p_type or p_type.lower() == "nan":
+            p_type = _detect_kp_plan_type(p_name)
+        geo_f = str(r.get(geo_c, "") or "").strip() if geo_c else ""
+        if not geo_f or geo_f.lower() == "nan":
+            geo_f = _detect_kp_geo_focus(p_name)
+
+        comp_s = str(r.get(comp_c, "—") or "—").strip() if comp_c else "—"
+        if comp_s.lower() == "nan" or not comp_s:
+            comp_s = "—"
+        comp_idx_v = int(round(_parse_kp_number(r.get(comp_idx_c, 0)))) if (comp_idx_c and pd.notna(r.get(comp_idx_c)) and str(r.get(comp_idx_c)).strip() != "") else None
+
+        trend_dict = {}
+        if trend_json_c and pd.notna(r.get(trend_json_c)) and str(r.get(trend_json_c)).strip().startswith("{"):
+            try:
+                raw_td = json.loads(str(r.get(trend_json_c)))
+                if isinstance(raw_td, dict):
+                    trend_dict = {str(k): int(round(_parse_kp_number(v))) for k, v in raw_td.items() if str(k).strip()}
+            except Exception:
+                trend_dict = {}
+        elif month_cols:
+            for mc_col, ym in month_cols:
+                mv = int(round(_parse_kp_number(r.get(mc_col, 0))))
+                if mv > 0 or str(r.get(mc_col, "")).strip() == "0":
+                    trend_dict[ym] = mv
+
+        sorted_ym = sorted(trend_dict.keys())
+        latest_m = sorted_ym[-1] if sorted_ym else ""
+        latest_v = int(trend_dict[latest_m]) if latest_m else avg_vol
+
+        out_rows.append({
+            "Keyword": kw_raw,
+            "keyword_norm": kw_low,
+            "Primary_Plan": p_name,
+            "All_Plans": all_p,
+            "Plans_Count": p_cnt,
+            "Plan_Type": p_type,
+            "Geo_Focus": geo_f,
+            "Ad_Group": str(r.get(adg_c, "") or "").strip() if adg_c else "",
+            "Avg_Monthly_Searches": avg_vol,
+            "Three_Month_Change_Pct": _parse_kp_pct_safe(r.get(chg3_c)) if chg3_c else None,
+            "YoY_Change_Pct": _parse_kp_pct_safe(r.get(yoy_c)) if yoy_c else None,
+            "Competition": comp_s,
+            "Competition_Index": comp_idx_v,
+            "Low_Bid_USD": low_b,
+            "High_Bid_USD": high_b,
+            "Avg_Bid_USD": avg_b,
+            "Latest_Month": latest_m,
+            "Latest_Month_Searches": latest_v,
+            "Monthly_Trend_JSON": json.dumps(trend_dict) if trend_dict else "",
+            "File_Updated": str(r.get(upd_c, "") or "").strip()[:19] if upd_c else "",
+        })
+
+    if not out_rows:
+        return pd.DataFrame()
+    out_df = pd.DataFrame(out_rows)
+    out_df = out_df.sort_values("Avg_Monthly_Searches", ascending=False).drop_duplicates(subset=["keyword_norm"], keep="first").reset_index(drop=True)
+    return out_df
+
+
+def parse_kp_file_to_df(uploaded_file) -> pd.DataFrame:
+    """Parses a raw Keyword Planner CSV/TSV (UTF-16LE or UTF-8) or XLSX file into normalized Master KP rows."""
+    fname = uploaded_file.name
+    clean_plan = re.sub(r"\.(csv|tsv|txt|xlsx|xls)$", "", fname, flags=re.I)
+    clean_plan = re.sub(r"^Keyword Stats\s*\d{4}-\d{2}-\d{2}\s*at\s*[\d_:-]+\s*", "", clean_plan, flags=re.I).strip() or "Uploaded Plan"
+    raw_bytes = _read_uploaded_bytes(uploaded_file)
+
+    if fname.lower().endswith((".xlsx", ".xls")):
+        xl = pd.ExcelFile(io.BytesIO(raw_bytes))
+        sheet_pick = "Master_Keywords" if "Master_Keywords" in xl.sheet_names else xl.sheet_names[0]
+        preview = xl.parse(sheet_pick, header=None, nrows=14)
+        hdr_idx = 0
+        for idx_r, row_vals in preview.iterrows():
+            row_txt = " ".join(str(v).lower() for v in row_vals.values if pd.notna(v))
+            if ("keyword" in row_txt or "palabra clave" in row_txt) and any(
+                k in row_txt for k in ("monthly searches", "search volume", "avg_monthly_searches", "bid", "competition")
+            ):
+                hdr_idx = int(idx_r)
+                break
+        raw_df_kp = xl.parse(sheet_pick, header=hdr_idx)
+        return normalize_kp_master_dataframe(raw_df_kp, default_plan_name=clean_plan)
+
+    for enc in ("utf-16", "utf-16-le", "utf-8-sig", "utf-8", "latin-1"):
+        try:
+            txt = raw_bytes.decode(enc)
+            if "\x00" in txt[:200]:
+                continue
+            lines_kp = [ln for ln in txt.splitlines() if ln.strip()]
+            hdr_idx = next(
+                (
+                    i for i, ln in enumerate(lines_kp[:14])
+                    if ("keyword" in ln.lower() or "palabra clave" in ln.lower())
+                    and any(k in ln.lower() for k in ("monthly searches", "search volume", "avg_monthly_searches", "bid", "competition"))
+                ),
+                0,
+            )
+            sample_h = lines_kp[hdr_idx] if hdr_idx < len(lines_kp) else ""
+            sep_c = "\t" if sample_h.count("\t") >= sample_h.count(",") else ","
+            raw_df_kp = pd.read_csv(io.StringIO("\n".join(lines_kp[hdr_idx:])), sep=sep_c, engine="python", on_bad_lines="skip")
+            norm_df = normalize_kp_master_dataframe(raw_df_kp, default_plan_name=clean_plan)
+            if not norm_df.empty:
+                return norm_df
+        except Exception:
+            continue
+    raise ValueError(f"Could not decode Keyword Planner file: {fname}")
+
+
+def merge_multiple_kp_dfs(dfs: list[pd.DataFrame]) -> pd.DataFrame:
+    """Combines multiple uploaded Keyword Planner DataFrames using the same dedup rules as the Drive Apps Script."""
+    valid = [d for d in dfs if d is not None and not d.empty]
+    if not valid:
+        return pd.DataFrame()
+    if len(valid) == 1:
+        return valid[0].reset_index(drop=True)
+    comb = pd.concat(valid, ignore_index=True)
+    comb = comb.sort_values("Avg_Monthly_Searches", ascending=False)
+    plans_agg = comb.groupby("keyword_norm")["All_Plans"].apply(
+        lambda s: " | ".join(sorted({p.strip() for val in s.dropna() for p in str(val).split("|") if p.strip()}))
+    )
+    dedup = comb.drop_duplicates(subset=["keyword_norm"], keep="first").copy()
+    dedup["All_Plans"] = dedup["keyword_norm"].map(plans_agg)
+    dedup["Plans_Count"] = dedup["All_Plans"].apply(lambda s: len([x for x in str(s).split("|") if x.strip()]))
+    return dedup.reset_index(drop=True)
+
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def fetch_kp_master_from_google_sheet(
+    sheet_url_or_id: str,
+    creds_dict: dict | None = None,
+    sheet_name: str = "Master_Keywords",
+) -> tuple[pd.DataFrame, str]:
+    """
+    Loads the merged Keyword Planner Master Google Sheet via:
+      1) Read-only GCP Service Account (Google Sheets API v4) if configured & enabled
+      2) Automatic fallback to Google Sheets CSV export endpoint (works if Sheet is set to Viewer-by-Link).
+    Cached 6 hours.
+    """
+    sheet_id = _extract_google_sheet_id(sheet_url_or_id)
+    if not sheet_id:
+        raise ValueError("Invalid Google Sheet URL or ID. Paste the full https://docs.google.com/spreadsheets/d/... URL.")
+
+    api_err = ""
+    # Tier 1: Private Read-Only Service Account via Google Sheets API v4
+    if creds_dict:
+        try:
+            creds = service_account.Credentials.from_service_account_info(
+                creds_dict,
+                scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"],
+            )
+            svc = build("sheets", "v4", credentials=creds, cache_discovery=False)
+            resp = svc.spreadsheets().values().get(
+                spreadsheetId=sheet_id,
+                range=f"'{sheet_name}'!A:Z",
+            ).execute()
+            vals = resp.get("values", [])
+            if len(vals) >= 2:
+                hdrs = [str(h).strip() for h in vals[0]]
+                n_c = len(hdrs)
+                padded = [r[:n_c] + [""] * max(0, n_c - len(r)) for r in vals[1:]]
+                raw_s_df = pd.DataFrame(padded, columns=hdrs)
+                norm_df = normalize_kp_master_dataframe(raw_s_df, default_plan_name="Master Google Sheet")
+                if not norm_df.empty:
+                    return norm_df, f"Google Sheets API (Read-Only • {len(norm_df):,} unique keywords)"
+        except Exception as exc:
+            api_err = str(exc)
+
+    # Tier 2: Direct Google Sheets CSV Export Endpoint (Zero GCP Console setup if shared Anyone-with-Link Viewer)
+    csv_urls = [
+        f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv&sheet={urllib.parse.quote(sheet_name)}",
+        f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv",
+    ]
+    last_http_err = ""
+    for cu in csv_urls:
+        try:
+            raw_b = _fetch_bytes_safe(cu, timeout=15)
+            txt = raw_b.decode("utf-8-sig", errors="ignore").strip()
+            if not txt or txt.lstrip().lower().startswith("<!doctype") or "<html" in txt[:300].lower():
+                last_http_err = "Sheet requires login (not shared with Service Account or Anyone-with-Link Viewer)."
+                continue
+            raw_s_df = pd.read_csv(io.StringIO(txt), on_bad_lines="skip")
+            norm_df = normalize_kp_master_dataframe(raw_s_df, default_plan_name="Master Google Sheet")
+            if not norm_df.empty:
+                return norm_df, f"Google Sheet Live Sync ({len(norm_df):,} unique keywords)"
+        except Exception as exc:
+            last_http_err = str(exc)
+
+    sa_email = creds_dict.get("client_email", "") if isinstance(creds_dict, dict) else ""
+    hint = (
+        f"Share the Master Google Sheet as Viewer with `{sa_email}` (and enable Google Sheets API in GCP), "
+        "OR set the Sheet's General Access to 'Anyone with the link → Viewer'."
+    ) if sa_email else "Set the Master Google Sheet's General Access to 'Anyone with the link → Viewer'."
+    raise RuntimeError(f"Could not read Master Google Sheet. {hint} (Details: {api_err or last_http_err})")
+
+
+def kp_master_df_to_lookup_dict(kp_df: pd.DataFrame) -> dict:
+    """Converts normalized KP Master DataFrame into the fast kp_lookup_dict consumed across Paid Ads & Strategy Studio."""
+    if kp_df is None or kp_df.empty:
+        return {}
+    out = {}
+    for _, r in kp_df.iterrows():
+        k = str(r["keyword_norm"]).strip()
+        if not k:
+            continue
+        out[k] = {
+            "kp_volume": int(r.get("Avg_Monthly_Searches", 0) or 0),
+            "kp_low_bid": round(float(r.get("Low_Bid_USD", 0.0) or 0.0), 2),
+            "kp_high_bid": round(float(r.get("High_Bid_USD", 0.0) or 0.0), 2),
+            "kp_competition": str(r.get("Competition", "—") or "—"),
+            "kp_plan": str(r.get("Primary_Plan", "") or ""),
+            "kp_yoy": r.get("YoY_Change_Pct"),
+            "kp_3m": r.get("Three_Month_Change_Pct"),
+        }
+    return out
+
+
+def build_kp_vs_gsc_intelligence(
+    kp_df: pd.DataFrame,
+    gsc_raw_df: pd.DataFrame,
+    gsc_span_days: int,
+    live_set: set[str],
+    live_df: pd.DataFrame,
+    live_vec,
+    live_mat,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """
+    Cross-references all 47 Keyword Planner plans against live Google Search Console performance and
+    connextglobal.com/sitemap.xml to produce:
+      1. merged_df: Keyword-level Organic + Paid intelligence with Market Capture %, Sitemap Gap & Strategy Bucket
+      2. plan_scorecard_df: Per-Plan scorecard across all 47 plans (Volume, Coverage %, Capture %, Avg Rank, Blind Spot Vol, Avg CPC)
+      3. monthly_trend_df: Long-form 12-month historical search volume table parsed from Monthly_Trend_JSON
+      4. competitor_sos_df: Competitor Branded Share of Search leaderboard vs. Connext
+    """
+    if kp_df is None or kp_df.empty:
+        return pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+
+    # 1. Aggregate live GSC performance per exact lowercase query
+    gsc_q_map = {}
+    scale_30d = 30.0 / max(float(gsc_span_days), 1.0)
+    if gsc_raw_df is not None and not gsc_raw_df.empty:
+        gq = gsc_raw_df.copy()
+        gq["_wpos"] = gq["position"] * gq["impressions"]
+        agg_q = gq.groupby("query", as_index=False).agg(
+            gsc_impr=("impressions", "sum"),
+            gsc_clicks=("clicks", "sum"),
+            _wpos=("_wpos", "sum"),
+        )
+        agg_q["gsc_pos"] = (agg_q["_wpos"] / np.maximum(agg_q["gsc_impr"], 1)).round(1)
+        top_pg = (
+            gq.groupby(["query", "page"], as_index=False)["impressions"].sum()
+            .sort_values("impressions", ascending=False)
+            .drop_duplicates(subset=["query"])
+            .set_index("query")["page"].to_dict()
+        )
+        for _, gr in agg_q.iterrows():
+            q_k = str(gr["query"]).lower().strip()
+            impr_v = int(gr["gsc_impr"])
+            clk_v = int(gr["gsc_clicks"])
+            gsc_q_map[q_k] = (
+                impr_v,
+                int(round(impr_v * scale_30d)),
+                clk_v,
+                round((clk_v / max(impr_v, 1)) * 100.0, 2),
+                float(gr["gsc_pos"]),
+                str(top_pg.get(q_k, "")),
+            )
+
+    # 2. Fast vectorized Sitemap Coverage & Target Service Page matching across all KP keywords
+    df = kp_df.copy().reset_index(drop=True)
+    df["Vertical"] = df.apply(lambda r: classify_sector(f"{r['Keyword']} {r['Primary_Plan']}"), axis=1)
+    funnels = df["Keyword"].apply(classify_single_query_funnel)
+    df["Funnel"] = [f[0] for f in funnels]
+    df["Funnel_Reason"] = [f[1] for f in funnels]
+
+    # Batch cosine similarity against live_df slugs (fast even for 20,000+ rows)
+    try:
+        kw_vecs = live_vec.transform(df["Keyword"].fillna("").astype(str).tolist())
+        sim_mat = cosine_similarity(kw_vecs, live_mat)
+        elig_mask = (live_df["is_money_page"] | live_df["is_content_page"]).values
+        money_mask = live_df["is_money_page"].values
+        urls_arr = live_df["full_url"].values
+
+        elig_sims = np.where(elig_mask[None, :], sim_mat, -1.0)
+        best_elig_idx = np.argmax(elig_sims, axis=1)
+        best_elig_sim = elig_sims[np.arange(len(df)), best_elig_idx]
+
+        money_sims = np.where(money_mask[None, :], sim_mat, -1.0)
+        best_money_idx = np.argmax(money_sims, axis=1)
+        best_money_sim = money_sims[np.arange(len(df)), best_money_idx]
+    except Exception:
+        best_elig_idx = np.zeros(len(df), dtype=int)
+        best_elig_sim = np.zeros(len(df), dtype=float)
+        best_money_idx = np.zeros(len(df), dtype=int)
+        best_money_sim = np.zeros(len(df), dtype=float)
+        urls_arr = live_df["full_url"].values if not live_df.empty else np.array(["https://connextglobal.com/our-service-model"])
+
+    gsc_impr_l, gsc_impr_30_l, gsc_clk_l, gsc_ctr_l, gsc_pos_l, gsc_rank_lbl_l, gsc_pg_l = [], [], [], [], [], [], []
+    capture_l, sitemap_stat_l, target_pg_l, bucket_l = [], [], [], []
+
+    for i, r in df.iterrows():
+        k_norm = r["keyword_norm"]
+        vol = int(r["Avg_Monthly_Searches"] or 0)
+        avg_cpc = float(r["Avg_Bid_USD"] or 0.0)
+        p_type = str(r["Plan_Type"])
+        vert = str(r["Vertical"])
+        fnl = str(r["Funnel"])
+
+        g_hit = gsc_q_map.get(k_norm)
+        if g_hit:
+            im_w, im_30, ck_w, ctr_w, pos_w, pg_w = g_hit
+        else:
+            im_w, im_30, ck_w, ctr_w, pos_w, pg_w = 0, 0, 0, 0.0, 0.0, ""
+
+        cap_pct = round(min(100.0, (im_30 / vol) * 100.0), 1) if (vol > 0 and im_30 > 0) else 0.0
+
+        # Target commercial service page (rule boost -> strong TF-IDF money match -> vertical default)
+        t_url = ""
+        for pat_r, t_path in MONEY_PAGE_BOOST_RULES:
+            if pat_r.search(k_norm) and t_path in live_set:
+                t_url = f"https://connextglobal.com{t_path}"
+                break
+        if not t_url:
+            if float(best_money_sim[i]) >= 0.24:
+                t_url = str(urls_arr[int(best_money_idx[i])])
+            else:
+                def_p = VERTICAL_DEFAULT_SERVICE_PAGE.get(vert, "/our-service-model")
+                t_url = f"https://connextglobal.com{def_p}"
+
+        if im_w > 0 and pg_w and url_to_path(pg_w) in live_set:
+            sm_status = "Ranking Live Page"
+        elif float(best_elig_sim[i]) >= 0.30:
+            sm_status = "In Sitemap (Unranked / Weak)"
+        else:
+            sm_status = "True Sitemap Gap"
+
+        if p_type == "Competitor Brand":
+            bkt = "Competitor Brand Monitor"
+        elif p_type == "Connext Brand":
+            bkt = "Connext Brand Demand"
+        elif im_w == 0:
+            if fnl == "BOFU — Ready to Buy":
+                bkt = "Unranked BOFU Blind Spot (SEO + Paid)"
+            elif avg_cpc >= 5.0:
+                bkt = "SEO Goldmine (High CPC + Unranked)"
+            else:
+                bkt = "Unranked Market Blind Spot (Content)"
+        elif 0 < pos_w <= 3.0 and avg_cpc >= 5.0:
+            bkt = "Paid Efficiency Check (Top 3 + High CPC)"
+        elif 0 < pos_w <= 10.0 and (cap_pct < 15.0 or ctr_w < 2.0):
+            bkt = "CTR / Capture Leak (Page 1)"
+        elif pos_w > 10.0 and avg_cpc >= 5.0:
+            bkt = "SEO Goldmine (High CPC + Page 2+)"
+        elif fnl == "BOFU — Ready to Buy" and pos_w > 5.0:
+            bkt = "Paid Ads Priority (BOFU Rank > #5)"
+        else:
+            bkt = "Organic Defend & Scale"
+
+        gsc_impr_l.append(im_w)
+        gsc_impr_30_l.append(im_30)
+        gsc_clk_l.append(ck_w)
+        gsc_ctr_l.append(ctr_w)
+        gsc_pos_l.append(pos_w)
+        gsc_rank_lbl_l.append(human_rank_label(pos_w))
+        gsc_pg_l.append(pg_w)
+        capture_l.append(cap_pct)
+        sitemap_stat_l.append(sm_status)
+        target_pg_l.append(t_url)
+        bucket_l.append(bkt)
+
+    df["GSC_Impr_Window"] = gsc_impr_l
+    df["GSC_Impr_30d_Eq"] = gsc_impr_30_l
+    df["GSC_Clicks_Window"] = gsc_clk_l
+    df["GSC_CTR_Pct"] = gsc_ctr_l
+    df["GSC_Avg_Pos"] = gsc_pos_l
+    df["GSC_Rank_Label"] = gsc_rank_lbl_l
+    df["GSC_Top_Page"] = gsc_pg_l
+    df["Market_Capture_Pct"] = capture_l
+    df["Sitemap_Status"] = sitemap_stat_l
+    df["Target_Connext_Page"] = target_pg_l
+    df["Strategy_Bucket"] = bucket_l
+
+    # 3. Build 47-Plan Scorecard (explodes All_Plans so every plan reflects its full keyword set)
+    plan_exp_rows = []
+    for _, r in df.iterrows():
+        for p_item in [x.strip() for x in str(r["All_Plans"]).split("|") if x.strip()]:
+            plan_exp_rows.append((
+                p_item,
+                _detect_kp_plan_type(p_item),
+                _detect_kp_geo_focus(p_item),
+                int(r["Avg_Monthly_Searches"]),
+                int(r["GSC_Impr_30d_Eq"]),
+                int(r["GSC_Clicks_Window"]),
+                float(r["GSC_Avg_Pos"]),
+                float(r["Low_Bid_USD"]),
+                float(r["High_Bid_USD"]),
+                1 if int(r["GSC_Impr_Window"]) > 0 else 0,
+                int(r["Avg_Monthly_Searches"]) if int(r["GSC_Impr_Window"]) == 0 else 0,
+            ))
+
+    plan_sc_df = pd.DataFrame()
+    if plan_exp_rows:
+        pe_df = pd.DataFrame(plan_exp_rows, columns=[
+            "Plan Name", "Plan Type", "Geo Focus", "vol", "gsc_30", "gsc_clk", "gsc_pos",
+            "low_b", "high_b", "is_ranked", "unranked_vol",
+        ])
+        pe_df["_wpos"] = np.where(pe_df["gsc_pos"] > 0, pe_df["gsc_pos"] * pe_df["gsc_30"], 0.0)
+        pe_df["_wpos_den"] = np.where(pe_df["gsc_pos"] > 0, pe_df["gsc_30"], 0.0)
+        sc_rows = []
+        for (p_nm, p_tp, p_geo), grp in pe_df.groupby(["Plan Name", "Plan Type", "Geo Focus"], sort=False):
+            tot_kw = len(grp)
+            tot_v = int(grp["vol"].sum())
+            rk_kw = int(grp["is_ranked"].sum())
+            g30 = int(grp["gsc_30"].sum())
+            unr_v = int(grp["unranked_vol"].sum())
+            cov_pct = round((rk_kw / max(tot_kw, 1)) * 100.0, 1)
+            cap_p = round(min(100.0, (g30 / max(tot_v, 1)) * 100.0), 1) if tot_v > 0 else 0.0
+            wpos_den = float(grp["_wpos_den"].sum())
+            w_rank = round(float(grp["_wpos"].sum()) / wpos_den, 1) if wpos_den > 0 else 0.0
+            valid_hb = grp[grp["high_b"] > 0]["high_b"]
+            avg_hb = round(float(valid_hb.mean()), 2) if not valid_hb.empty else 0.0
+            sc_rows.append({
+                "Plan Name": p_nm,
+                "Plan Type": p_tp,
+                "Geo Focus": p_geo,
+                "Tracked KWs": tot_kw,
+                "Monthly Market Vol": tot_v,
+                "GSC Ranked KWs": rk_kw,
+                "KW Coverage (%)": cov_pct,
+                "GSC 30d-Eq Impr.": g30,
+                "Market Capture (%)": cap_p,
+                "Avg Connext Rank": human_rank_label(w_rank),
+                "Unranked Blind Spot Vol": unr_v,
+                "Avg High CPC ($)": avg_hb,
+            })
+        plan_sc_df = pd.DataFrame(sc_rows).sort_values("Monthly Market Vol", ascending=False).reset_index(drop=True)
+
+    # 4. Build 12-Month Seasonality Table from Monthly_Trend_JSON
+    mt_rows = []
+    for _, r in df.iterrows():
+        tj = str(r.get("Monthly_Trend_JSON") or "").strip()
+        if not tj.startswith("{"):
+            continue
+        try:
+            td = json.loads(tj)
+        except Exception:
+            continue
+        if isinstance(td, dict):
+            for ym, mv in td.items():
+                mt_rows.append({
+                    "Month": str(ym),
+                    "Primary_Plan": r["Primary_Plan"],
+                    "Plan_Type": r["Plan_Type"],
+                    "Geo_Focus": r["Geo_Focus"],
+                    "Vertical": r["Vertical"],
+                    "Monthly_Searches": int(mv or 0),
+                })
+    monthly_trend_df = pd.DataFrame(mt_rows) if mt_rows else pd.DataFrame(columns=["Month", "Primary_Plan", "Plan_Type", "Geo_Focus", "Vertical", "Monthly_Searches"])
+
+    # 5. Build Competitor Branded Share of Search Table
+    comp_sos_df = pd.DataFrame()
+    brand_sub = df[df["Plan_Type"].isin(["Competitor Brand", "Connext Brand"])].copy()
+    if not brand_sub.empty:
+        cs_rows = []
+        tot_brand_vol = max(int(brand_sub["Avg_Monthly_Searches"].sum()), 1)
+        for p_nm, grp in brand_sub.groupby("Primary_Plan", sort=False):
+            m_vol = int(grp["Avg_Monthly_Searches"].sum())
+            yoy_s = grp["YoY_Change_Pct"].dropna()
+            c3_s = grp["Three_Month_Change_Pct"].dropna()
+            hb_s = grp[grp["High_Bid_USD"] > 0]["High_Bid_USD"]
+            cs_rows.append({
+                "Brand / Competitor Plan": p_nm,
+                "Type": str(grp["Plan_Type"].iloc[0]),
+                "Tracked Brand KWs": len(grp),
+                "Monthly Brand Searches": m_vol,
+                "Branded Share of Search (%)": round((m_vol / tot_brand_vol) * 100.0, 1),
+                "Median 3M Change (%)": round(float(c3_s.median()), 1) if not c3_s.empty else None,
+                "Median YoY Change (%)": round(float(yoy_s.median()), 1) if not yoy_s.empty else None,
+                "Avg High CPC ($)": round(float(hb_s.mean()), 2) if not hb_s.empty else 0.0,
+                "Connext GSC Impr. (30d Eq)": int(grp["GSC_Impr_30d_Eq"].sum()),
+            })
+        comp_sos_df = pd.DataFrame(cs_rows).sort_values("Monthly Brand Searches", ascending=False).reset_index(drop=True)
+
+    return df, plan_sc_df, monthly_trend_df, comp_sos_df
+
+
+def build_kp_market_insights(
+    merged_df: pd.DataFrame,
+    plan_sc_df: pd.DataFrame,
+    comp_sos_df: pd.DataFrame,
+) -> tuple[list[dict], dict]:
+    findings = []
+    if merged_df is None or merged_df.empty:
+        return [], {}
+    svc_df = merged_df[merged_df["Plan_Type"] == "Service / Vertical"]
+    scope_df = svc_df if not svc_df.empty else merged_df
+    tot_vol = int(scope_df["Avg_Monthly_Searches"].sum())
+    unr_df = scope_df[scope_df["GSC_Impr_Window"] == 0].sort_values("Avg_Monthly_Searches", ascending=False)
+    unr_vol = int(unr_df["Avg_Monthly_Searches"].sum())
+    unr_pct = round((unr_vol / max(tot_vol, 1)) * 100.0, 1)
+
+    ctx = {
+        "total_keywords": len(merged_df),
+        "service_keywords": len(scope_df),
+        "total_monthly_market_vol": tot_vol,
+        "unranked_blind_spot_vol": unr_vol,
+        "unranked_share_pct": unr_pct,
+    }
+
+    if not unr_df.empty:
+        u0 = unr_df.iloc[0]
+        bofu_unr = unr_df[unr_df["Funnel"] == "BOFU — Ready to Buy"]
+        findings.append({
+            "tag": "BLIND SPOT",
+            "tone": "red",
+            "title": f"{len(unr_df):,} Unranked Keywords ({unr_vol:,} Monthly Searches)",
+            "body_html": f"<strong>{unr_pct:.0f}%</strong> of tracked Service/Vertical demand has 0 GSC impressions on Connext, including <strong>{len(bofu_unr):,}</strong> BOFU terms led by <strong>&ldquo;{html.escape(str(u0['Keyword']))}&rdquo;</strong> ({int(u0['Avg_Monthly_Searches']):,}/mo, ${float(u0['High_Bid_USD']):.2f} high CPC).",
+            "action": f"Target {url_to_path(str(u0['Target_Connext_Page']))} via SEO & immediate Paid Search",
+        })
+        ctx["top_5_blind_spots"] = unr_df.head(5)[["Keyword", "Primary_Plan", "Funnel", "Avg_Monthly_Searches", "High_Bid_USD", "Sitemap_Status"]].to_dict(orient="records")
+
+    gold_df = scope_df[scope_df["Strategy_Bucket"].str.startswith("SEO Goldmine")].sort_values(["Avg_Bid_USD", "Avg_Monthly_Searches"], ascending=[False, False])
+    if not gold_df.empty:
+        g0 = gold_df.iloc[0]
+        findings.append({
+            "tag": "SEO GOLDMINE",
+            "tone": "ok",
+            "title": f"{len(gold_df):,} High-CPC SEO Goldmines (Avg ${float(gold_df['Avg_Bid_USD'].mean()):.2f} CPC)",
+            "body_html": f"Highest-value organic push: <strong>&ldquo;{html.escape(str(g0['Keyword']))}&rdquo;</strong> ({int(g0['Avg_Monthly_Searches']):,}/mo, <strong>${float(g0['Low_Bid_USD']):.2f}–${float(g0['High_Bid_USD']):.2f}</strong> CPC, currently {html.escape(str(g0['GSC_Rank_Label']))}).",
+            "action": "Prioritize Page-1 SEO content & internal links to avoid recurring high-CPC clicks",
+        })
+        ctx["top_5_seo_goldmines"] = gold_df.head(5)[["Keyword", "Avg_Monthly_Searches", "Avg_Bid_USD", "GSC_Rank_Label", "Target_Connext_Page"]].to_dict(orient="records")
+
+    if plan_sc_df is not None and not plan_sc_df.empty:
+        svc_plans = plan_sc_df[plan_sc_df["Plan Type"] == "Service / Vertical"]
+        p_pool = svc_plans if not svc_plans.empty else plan_sc_df
+        p_top_gap = p_pool.sort_values("Unranked Blind Spot Vol", ascending=False).iloc[0]
+        findings.append({
+            "tag": "BIGGEST PLAN GAP",
+            "tone": "warn",
+            "title": f"Plan Opportunity: {trunc_text(str(p_top_gap['Plan Name']), 34)}",
+            "body_html": f"<strong>{int(p_top_gap['Unranked Blind Spot Vol']):,}</strong> unranked monthly searches out of {int(p_top_gap['Monthly Market Vol']):,}/mo total ({p_top_gap['KW Coverage (%)']:.1f}% KW coverage, ${float(p_top_gap['Avg High CPC ($)']):.2f} avg high CPC).",
+            "action": "Filter Tab 2 to this Plan to export a prioritized Content & Paid launch brief",
+        })
+        ctx["top_5_plans"] = p_pool.head(5)[["Plan Name", "Geo Focus", "Monthly Market Vol", "KW Coverage (%)", "Market Capture (%)", "Unranked Blind Spot Vol"]].to_dict(orient="records")
+
+    ris_df = scope_df[scope_df["YoY_Change_Pct"].notna() & (scope_df["YoY_Change_Pct"] >= 50) & (scope_df["Avg_Monthly_Searches"] >= 50)].sort_values(["YoY_Change_Pct", "Avg_Monthly_Searches"], ascending=[False, False])
+    if not ris_df.empty:
+        r0 = ris_df.iloc[0]
+        findings.append({
+            "tag": "DEMAND SURGE",
+            "tone": "ai",
+            "title": f"{len(ris_df):,} Keywords Surging +50% YoY in Keyword Planner",
+            "body_html": f"Fastest riser: <strong>&ldquo;{html.escape(str(r0['Keyword']))}&rdquo;</strong> (<strong>+{float(r0['YoY_Change_Pct']):.0f}% YoY</strong>, {int(r0['Avg_Monthly_Searches']):,}/mo, Connext Rank: {html.escape(str(r0['GSC_Rank_Label']))}).",
+            "action": "Inspect Tab 4 (12-Month Seasonality & Breakouts) to capture early demand",
+        })
+    elif comp_sos_df is not None and not comp_sos_df.empty:
+        c0 = comp_sos_df.iloc[0]
+        findings.append({
+            "tag": "SHARE OF SEARCH",
+            "tone": "blue",
+            "title": f"Brand Volume Leader: {trunc_text(str(c0['Brand / Competitor Plan']), 28)}",
+            "body_html": f"Generates <strong>{int(c0['Monthly Brand Searches']):,}/mo</strong> branded searches (<strong>{float(c0['Branded Share of Search (%)']):.1f}%</strong> share across {len(comp_sos_df)} tracked brand plans).",
+            "action": "Compare competitor vs. Connext brand volume trends in Tab 5",
+        })
+
+    return findings, ctx
 
 
 def _read_csv_or_zip(uploaded_file, preferred_names: list[str]) -> pd.DataFrame:
@@ -11934,6 +13315,7 @@ NAV_GROUPS = [
     ("GROWTH EXECUTION", [
         ("content", "Content Gaps & Links", ":material/article:"),
         ("paid_ads", "Paid Search & PPC", ":material/campaign:"),
+        ("kp_market", "KP Market Demand", ":material/query_stats:"),
         ("strategy_studio", "Strategy & Report Studio", ":material/auto_stories:"),
     ]),
     ("COMPETITIVE INTEL", [
@@ -12032,6 +13414,7 @@ with st.sidebar.expander("Data Source & Live Sync", icon=":material/cloud_sync:"
                 _build_index_from_paths.clear()
                 cluster_queries.clear()
                 analyze_ai_overview_and_new_queries.clear()
+                fetch_kp_master_from_google_sheet.clear()
                 st.session_state["_force_sitemap_refresh"] = True
                 st.session_state.pop("_pipe_cache", None)
                 st.rerun()
@@ -12591,6 +13974,35 @@ if not f_page1_hubs.empty:
         ]
     f_page1_hubs = f_page1_hubs.reset_index(drop=True)
 
+# --- AUTO-SYNC KEYWORD PLANNER MASTER GOOGLE SHEET (47-PLAN DRIVE MERGER) ---
+_kp_secret_sheet_url = ""
+if "keyword_planner" in st.secrets and "sheet_url" in st.secrets["keyword_planner"]:
+    _kp_secret_sheet_url = str(st.secrets["keyword_planner"]["sheet_url"]).strip()
+elif "kp_sheet_url" in st.secrets:
+    _kp_secret_sheet_url = str(st.secrets["kp_sheet_url"]).strip()
+
+_kp_active_sheet_url = str(st.session_state.get("kp_sheet_url_override") or _kp_secret_sheet_url).strip()
+_kp_master_df = st.session_state.get("kp_master_df", pd.DataFrame())
+_kp_master_source = st.session_state.get("kp_master_source", "")
+_kp_master_err = ""
+
+if _kp_active_sheet_url and st.session_state.get("kp_master_url_loaded") != _kp_active_sheet_url:
+    _sa_for_sheets = dict(st.secrets["gcp_service_account"]) if has_secrets else None
+    try:
+        _fetched_kp_df, _fetched_kp_src = fetch_kp_master_from_google_sheet(_kp_active_sheet_url, creds_dict=_sa_for_sheets)
+        if not _fetched_kp_df.empty:
+            _kp_master_df = _fetched_kp_df
+            _kp_master_source = _fetched_kp_src
+            st.session_state["kp_master_df"] = _kp_master_df
+            st.session_state["kp_master_source"] = _kp_master_source
+            st.session_state["kp_master_url_loaded"] = _kp_active_sheet_url
+            if not st.session_state.get("kp_manual_csv_override"):
+                st.session_state["kp_lookup_dict"] = kp_master_df_to_lookup_dict(_kp_master_df)
+                st.session_state["kp_file_sig"] = ("kp_sheet", _kp_active_sheet_url, len(_kp_master_df))
+                st.session_state["kp_file_name"] = _kp_master_source
+    except Exception as _kp_exc:
+        _kp_master_err = str(_kp_exc)
+
 kp_lookup_dict = st.session_state.get("kp_lookup_dict", {})
 _gf_sig = (_trend_pipe_sig, active_vertical_name, sel_act, sel_funnel, search_box.strip(), st.session_state.get("kp_file_sig"))
 if _pc.get("derived_sig") == _gf_sig and "derived_bundle" in _pc:
@@ -12635,6 +14047,7 @@ _render_sidebar_nav({
     "ai_topics": brand_new_ai_badge,
     "content": _nav_content_tasks,
     "paid_ads": _nav_bofu_cnt,
+    "kp_market": f"{len(_kp_master_df):,}" if not _kp_master_df.empty else "Setup",
     "strategy_studio": "3 Tools",
     "comp_ads": len(COMPETITORS_REGISTRY),
     "comp_blogs": len(COMPETITORS_REGISTRY),
@@ -13481,6 +14894,7 @@ elif active_module == "paid_ads":
                     st.session_state["kp_lookup_dict"] = parsed_kp
                     st.session_state["kp_file_sig"] = kp_sig
                     st.session_state["kp_file_name"] = kp_up.name
+                    st.session_state["kp_manual_csv_override"] = True
                     st.rerun()
                 except Exception as err:
                     st.error(str(err))
@@ -19623,6 +21037,608 @@ Include:
                             st.download_button("Download Core Update Post-Mortem (.md)", _pm_txt.encode("utf-8"), file_name=f"connext_core_update_postmortem_{sel_upd['id']}.md", mime="text/markdown", key=f"dl_{_cu_ai_k}", icon=":material/download:")
                         else:
                             st.error(_pm_mod)
+
+
+# ==============================================================================
+# MODULE: KEYWORD PLANNER 47-PLAN MARKET DEMAND VS. GSC INTELLIGENCE
+# ==============================================================================
+elif active_module == "kp_market":
+    render_workspace_header(
+        "GROWTH & MARKET DEMAND / 47-PLAN KEYWORD PLANNER VS. GSC",
+        "Keyword Planner Market Demand vs. Search Console",
+        "Merge all 47 Keyword Planner plans via Google Drive + Apps Script into one Master Sheet and cross-analyze against live GSC to expose unranked blind spots, high-CPC SEO goldmines, 12-month seasonality & competitor Share of Search.",
+        "Compares total US/geo market search volume & real Top-of-Page CPCs from your merged Keyword Planner plans against connextglobal.com's live Google Search Console impressions, clicks, and rankings.",
+        "100% verified data: zero invented traffic or ROI multipliers. Every Keyword Planner metric comes straight from Google Ads exports, and every rank/click comes straight from live GSC.",
+        "Drop exported Keyword Planner CSVs or Sheets into your Google Drive folder, run the $0 Apps Script merger, and connect the Master Sheet URL below — all Paid Ads & Strategy Studio tabs will also inherit the volumes & CPCs automatically.",
+    )
+    render_plain_english_guide(
+        "Google Search Console only shows searches where Connext <em>already appears</em>. Adding your <strong>47 Keyword Planner plans</strong> shows the <strong>entire market</strong>—including high-value searches where Connext currently has zero visibility.",
+        "<strong>Market Capture %</strong> = Connext's 30-day GSC impressions divided by total monthly Keyword Planner searches; <strong>SEO Goldmine</strong> = expensive paid keywords ($5+ CPC) where winning organic Page 1 saves recurring ad spend; <strong>Blind Spot</strong> = real buyer demand with 0 GSC impressions.",
+        "Connect your Master Google Sheet below (or drop CSV files directly to test), then use <strong>Tab 2 (Unranked Blind Spots)</strong> for new content/ads targets and <strong>Tab 3 (Dollar Arbitrage)</strong> to decide what belongs in SEO vs. Paid Search.",
+        role_tag="SEO, Paid Media, Content & Leadership",
+    )
+
+    with st.expander(
+        f"Master Google Sheet Connection & Drive Merger Setup ({_kp_master_source or 'Not Connected Yet'})",
+        icon=":material/cloud_sync:",
+        expanded=_kp_master_df.empty,
+    ):
+        _ksc1, _ksc2 = st.columns([1.45, 1.0], gap="large")
+        with _ksc1:
+            st.markdown("##### 1. Connect Merged Master Google Sheet (Recommended — $0 Auto-Sync)")
+            _kp_url_in = st.text_input(
+                "Master Google Sheet URL (or Spreadsheet ID):",
+                value=_kp_active_sheet_url,
+                placeholder="https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit",
+                key="in_kp_master_sheet_url",
+                help="Share the Sheet with your Service Account email (Viewer) OR set General Access to 'Anyone with the link → Viewer'. Save permanently in Streamlit Secrets under [keyword_planner] sheet_url = '...'.",
+            )
+            _kb1, _kb2, _kb3 = st.columns([1.2, 1.0, 0.9])
+            if _kb1.button("Connect / Sync Sheet", icon=":material/sync:", type="primary", key="btn_kp_sync_sheet", width="stretch"):
+                if not _kp_url_in.strip():
+                    st.warning("Paste your Master Google Sheet URL first.")
+                else:
+                    fetch_kp_master_from_google_sheet.clear()
+                    st.session_state["kp_sheet_url_override"] = _kp_url_in.strip()
+                    st.session_state.pop("kp_master_url_loaded", None)
+                    st.session_state["kp_manual_csv_override"] = False
+                    st.rerun()
+            if _kb2.button("Force Refresh Sheet", icon=":material/refresh:", disabled=not bool(_kp_active_sheet_url), key="btn_kp_force_sheet", width="stretch"):
+                fetch_kp_master_from_google_sheet.clear()
+                st.session_state.pop("kp_master_url_loaded", None)
+                st.rerun()
+            if _kb3.button("Disconnect", icon=":material/link_off:", disabled=_kp_master_df.empty, key="btn_kp_disconnect", width="stretch"):
+                for _dk in ("kp_master_df", "kp_master_source", "kp_master_url_loaded", "kp_sheet_url_override"):
+                    st.session_state.pop(_dk, None)
+                st.rerun()
+
+            if _kp_master_err:
+                st.error(_kp_master_err)
+            elif not _kp_master_df.empty:
+                st.success(f"Connected: **{_kp_master_source}** — automatically feeding Paid Search & Strategy Studio (`{len(kp_lookup_dict):,}` lookup terms).")
+
+            st.markdown("---")
+            st.markdown("##### Or Test Instantly: Upload 1–47 Raw Keyword Planner CSV / XLSX Files")
+            _kp_multi_up = st.file_uploader(
+                "Drop one or multiple Keyword Planner CSV / XLSX exports (handles UTF-16LE & merged Master CSVs):",
+                type=["csv", "tsv", "xlsx", "xls"],
+                accept_multiple_files=True,
+                key="up_kp_multi_files",
+            )
+            if _kp_multi_up:
+                _up_sig = tuple((f.name, f.size) for f in _kp_multi_up)
+                if _up_sig != st.session_state.get("kp_multi_up_sig"):
+                    _parsed_dfs, _up_errs = [], []
+                    with st.spinner(f"Parsing & deduplicating {len(_kp_multi_up)} Keyword Planner file(s)..."):
+                        for _uf in _kp_multi_up:
+                            try:
+                                _parsed_dfs.append(parse_kp_file_to_df(_uf))
+                            except Exception as _ue:
+                                _up_errs.append(f"{_uf.name}: {_ue}")
+                    if _parsed_dfs:
+                        _merged_up = merge_multiple_kp_dfs(_parsed_dfs)
+                        st.session_state["kp_master_df"] = _merged_up
+                        st.session_state["kp_master_source"] = f"Direct Upload ({len(_parsed_dfs)} file(s) • {len(_merged_up):,} unique keywords)"
+                        st.session_state["kp_multi_up_sig"] = _up_sig
+                        st.session_state["kp_lookup_dict"] = kp_master_df_to_lookup_dict(_merged_up)
+                        st.session_state["kp_file_sig"] = ("kp_multi_up", _up_sig)
+                        st.session_state["kp_file_name"] = st.session_state["kp_master_source"]
+                        st.session_state["kp_manual_csv_override"] = True
+                        st.rerun()
+                    elif _up_errs:
+                        st.error("Could not parse uploaded files: " + " | ".join(_up_errs[:3]))
+
+        with _ksc2:
+            st.markdown("##### 2. Google Drive Folder + Apps Script Merger ($0)")
+            st.markdown(
+                "1. Create a Google Drive folder (e.g., `Connext Keyword Planner Exports`) and drop your exported Keyword Planner CSVs or Sheets inside.\n"
+                "2. Create a blank **Master Google Sheet**, open **Extensions → Apps Script**, and paste `connext_kp_drive_merger.js` below.\n"
+                "3. Paste your Drive Folder ID into `CONFIG.SOURCE_FOLDER_ID`, save, refresh the Sheet, and click **Connext KP Merger → Merge All Folder Files Now**.\n"
+                "4. To make this permanent across sessions, add to Streamlit Secrets:"
+            )
+            _render_code_safe(st, '[keyword_planner]\nsheet_url = "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit"', language="toml")
+            st.download_button(
+                "Download Google Apps Script Merger (.js)",
+                CONNEXT_KP_DRIVE_MERGER_JS.encode("utf-8"),
+                file_name="connext_kp_drive_merger.js",
+                mime="application/javascript",
+                icon=":material/code:",
+                type="primary",
+                key="dl_kp_apps_script_js",
+                width="stretch",
+            )
+
+    if _kp_master_df.empty:
+        st.info("Connect your Master Google Sheet URL above (or drop 1–47 Keyword Planner CSV files directly) to unlock the 47-Plan Market Demand vs. GSC workspace.")
+    else:
+        _kp_intel_sig = (
+            _kp_master_source,
+            len(_kp_master_df),
+            _date_slice_sig,
+            sitemap_content_hash,
+        )
+        if _pc.get("kp_intel_sig") == _kp_intel_sig and "kp_intel_bundle" in _pc:
+            kp_merged_all, kp_plan_sc_all, kp_monthly_all, kp_comp_sos_all = _pc["kp_intel_bundle"]
+        else:
+            with st.spinner("Cross-referencing Keyword Planner Master DB against live GSC & connextglobal.com sitemap..."):
+                kp_merged_all, kp_plan_sc_all, kp_monthly_all, kp_comp_sos_all = build_kp_vs_gsc_intelligence(
+                    _kp_master_df,
+                    raw_df,
+                    _global_span_days,
+                    live_set,
+                    live_df,
+                    live_vec,
+                    live_mat,
+                )
+            _pc["kp_intel_sig"] = _kp_intel_sig
+            _pc["kp_intel_bundle"] = (kp_merged_all, kp_plan_sc_all, kp_monthly_all, kp_comp_sos_all)
+
+        # Interactive Workspace Filter Bar
+        with st.container(border=True):
+            _kf1, _kf2, _kf3, _kf4 = st.columns([1.05, 1.0, 1.25, 0.95])
+            _kp_pt_opts = ["All Plan Types"] + sorted(kp_merged_all["Plan_Type"].dropna().unique().tolist())
+            _kp_geo_opts = ["All Geo Markets"] + sorted(kp_merged_all["Geo_Focus"].dropna().unique().tolist())
+            _kp_all_plans = sorted(kp_plan_sc_all["Plan Name"].tolist()) if not kp_plan_sc_all.empty else sorted(kp_merged_all["Primary_Plan"].unique().tolist())
+
+            _sel_kp_ptype = _kf1.selectbox("Plan Type:", _kp_pt_opts, key="kp_filt_ptype")
+            _sel_kp_geo = _kf2.selectbox("Geo Market:", _kp_geo_opts, key="kp_filt_geo")
+            _sel_kp_plans = _kf3.multiselect("Specific Plans (Optional):", _kp_all_plans, default=[], placeholder="All plans included...", key="kp_filt_plans")
+            _sel_kp_min_vol = _kf4.number_input("Min Monthly Searches:", min_value=0, max_value=100000, value=10, step=10, key="kp_filt_min_vol")
+
+            _kf5, _kf6, _kf7 = st.columns([1.15, 1.15, 1.5])
+            _kp_vert_opts = ["All Verticals"] + sorted(kp_merged_all["Vertical"].dropna().unique().tolist())
+            _sel_kp_vert = _kf5.selectbox("Connext Vertical:", _kp_vert_opts, key="kp_filt_vert")
+            _sel_kp_fnl = _kf6.selectbox("Funnel Stage:", ["All Funnels", "BOFU — Ready to Buy", "MOFU — Evaluating", "TOFU — Awareness"], key="kp_filt_fnl")
+            _kp_kw_q = _kf7.text_input("Search Keywords (comma = OR, -word = exclude):", placeholder="e.g., billing, accounting, -free", key="kp_filt_search")
+
+        kp_view = kp_merged_all.copy()
+        if _sel_kp_ptype != "All Plan Types":
+            kp_view = kp_view[kp_view["Plan_Type"] == _sel_kp_ptype]
+        if _sel_kp_geo != "All Geo Markets":
+            kp_view = kp_view[kp_view["Geo_Focus"] == _sel_kp_geo]
+        if _sel_kp_plans:
+            _plan_set_sel = set(_sel_kp_plans)
+            kp_view = kp_view[kp_view["All_Plans"].apply(lambda s: any(p.strip() in _plan_set_sel for p in str(s).split("|")))]
+        if _sel_kp_vert != "All Verticals":
+            kp_view = kp_view[kp_view["Vertical"] == _sel_kp_vert]
+        if _sel_kp_fnl != "All Funnels":
+            kp_view = kp_view[kp_view["Funnel"] == _sel_kp_fnl]
+        if int(_sel_kp_min_vol) > 0:
+            kp_view = kp_view[kp_view["Avg_Monthly_Searches"] >= int(_sel_kp_min_vol)]
+        if _kp_kw_q.strip():
+            _ki, _ke = _parse_search_terms(_kp_kw_q)
+            kp_view = kp_view[kp_view.apply(lambda r: _matches_search_terms(f"{r['Keyword']} {r['All_Plans']} {r['Vertical']}", _ki, _ke), axis=1)]
+        kp_view = kp_view.reset_index(drop=True)
+
+        # Compute Executive KPIs
+        _tot_kp_kws = len(kp_view)
+        _tot_kp_vol = int(kp_view["Avg_Monthly_Searches"].sum()) if not kp_view.empty else 0
+        _ranked_kp_cnt = int((kp_view["GSC_Impr_Window"] > 0).sum()) if not kp_view.empty else 0
+        _kw_cov_pct = round((_ranked_kp_cnt / max(_tot_kp_kws, 1)) * 100.0, 1) if _tot_kp_kws > 0 else 0.0
+        _gsc_30_tot = int(kp_view["GSC_Impr_30d_Eq"].sum()) if not kp_view.empty else 0
+        _mkt_cap_pct = round(min(100.0, (_gsc_30_tot / max(_tot_kp_vol, 1)) * 100.0), 1) if _tot_kp_vol > 0 else 0.0
+        _unr_view_df = kp_view[(kp_view["GSC_Impr_Window"] == 0) & (kp_view["Plan_Type"] != "Competitor Brand")].sort_values("Avg_Monthly_Searches", ascending=False)
+        _unr_vol_tot = int(_unr_view_df["Avg_Monthly_Searches"].sum()) if not _unr_view_df.empty else 0
+        _valid_bids_l = kp_view[kp_view["Low_Bid_USD"] > 0]["Low_Bid_USD"]
+        _valid_bids_h = kp_view[kp_view["High_Bid_USD"] > 0]["High_Bid_USD"]
+        _avg_cpc_str = f"${float(_valid_bids_l.mean()):.2f}–${float(_valid_bids_h.mean()):.2f}" if (not _valid_bids_l.empty and not _valid_bids_h.empty) else "—"
+        _n_plans_loaded = len(kp_plan_sc_all)
+
+        _kp_kpis_list = [
+            {"label": "Tracked Market KWs", "value": f"{_tot_kp_kws:,}", "pill": f"{_n_plans_loaded} PLANS", "tone": "blue", "sub": f"{_ranked_kp_cnt:,} ranked in GSC ({_kw_cov_pct:.1f}%)"},
+            {"label": "Monthly Market Demand", "value": f"{_tot_kp_vol:,}", "pill": "KP VOLUME", "tone": "ai", "sub": f"GSC 30d-eq impr.: {_gsc_30_tot:,}"},
+            {"label": "Organic Market Capture", "value": f"{_mkt_cap_pct:.1f}%", "pill": "GSC ÷ KP", "tone": "ok" if _mkt_cap_pct >= 20 else "warn", "sub": f"Across {_gsc_win_lbl}"},
+            {"label": "Unranked Blind Spot Vol", "value": f"{_unr_vol_tot:,}", "pill": f"{len(_unr_view_df):,} KWS", "tone": "red" if _unr_vol_tot > 0 else "ok", "sub": "Non-rival demand with 0 GSC impr."},
+            {"label": "Avg Top-of-Page CPC", "value": _avg_cpc_str, "pill": "REAL BIDS", "tone": "warn", "sub": f"{len(_valid_bids_h):,} monetizable terms"},
+        ]
+        render_kpi_strip(_kp_kpis_list)
+
+        # AI Insights & Findings Panel
+        _kp_findings, _kp_ai_ctx = build_kp_market_insights(kp_view, kp_plan_sc_all, kp_comp_sos_all)
+        render_ai_insights_panel(
+            "kp_market",
+            f"Keyword Planner Market Demand vs. Live GSC ({_n_plans_loaded} Plans)",
+            _kp_findings,
+            gemini_context=_kp_ai_ctx,
+            gemini_key=gemini_secret_key,
+            auto_run_gemini=auto_run_gemini_insights,
+        )
+
+        # Build Executive Report Export Bar (Branded PDF + Interactive HTML + Multi-Sheet Styled Excel)
+        _kp_arb_df = kp_view[kp_view["Plan_Type"] == "Service / Vertical"].copy()
+        _kp_ris_df = kp_view[
+            (kp_view["YoY_Change_Pct"].notna() & (kp_view["YoY_Change_Pct"] > 0))
+            | (kp_view["Three_Month_Change_Pct"].notna() & (kp_view["Three_Month_Change_Pct"] > 0))
+        ].sort_values(["YoY_Change_Pct", "Three_Month_Change_Pct", "Avg_Monthly_Searches"], ascending=[False, False, False])
+
+        _kp_wb_bytes = build_enterprise_excel_bytes({
+            "47-Plan Scorecard": kp_plan_sc_all,
+            "Unranked Blind Spots": _unr_view_df[[c for c in ["Keyword", "Primary_Plan", "Geo_Focus", "Vertical", "Funnel", "Avg_Monthly_Searches", "Three_Month_Change_Pct", "YoY_Change_Pct", "Competition", "Low_Bid_USD", "High_Bid_USD", "Sitemap_Status", "Target_Connext_Page"] if c in _unr_view_df.columns]].head(1000),
+            "Paid vs Organic Arbitrage": _kp_arb_df[[c for c in ["Strategy_Bucket", "Keyword", "Primary_Plan", "Vertical", "Funnel", "Avg_Monthly_Searches", "GSC_Impr_30d_Eq", "Market_Capture_Pct", "GSC_Rank_Label", "GSC_CTR_Pct", "Low_Bid_USD", "High_Bid_USD", "Target_Connext_Page"] if c in _kp_arb_df.columns]].head(1000),
+            "Rising YoY & 3M Movers": _kp_ris_df[[c for c in ["Keyword", "Primary_Plan", "Vertical", "Avg_Monthly_Searches", "Three_Month_Change_Pct", "YoY_Change_Pct", "GSC_Rank_Label", "High_Bid_USD"] if c in _kp_ris_df.columns]].head(500),
+            "Competitor Share of Search": kp_comp_sos_all,
+        })
+        _kp_exec_svgs = []
+        if not kp_plan_sc_all.empty:
+            _kp_exec_svgs.append(render_svg_horizontal_bar_chart(
+                list(zip(kp_plan_sc_all.head(8)["Plan Name"].tolist(), kp_plan_sc_all.head(8)["Monthly Market Vol"].tolist())),
+                "Top Keyword Planner Plans by Monthly Search Volume",
+                max_bars=8,
+                bar_color="#005AAC",
+            ))
+            _kp_exec_svgs.append(render_svg_horizontal_bar_chart(
+                list(zip(kp_plan_sc_all.sort_values("Unranked Blind Spot Vol", ascending=False).head(8)["Plan Name"].tolist(), kp_plan_sc_all.sort_values("Unranked Blind Spot Vol", ascending=False).head(8)["Unranked Blind Spot Vol"].tolist())),
+                "Biggest Unranked Market Blind Spots by Plan",
+                max_bars=8,
+                bar_color="#DC2626",
+            ))
+        with st.container(border=True):
+            st.markdown("#### :material/picture_as_pdf: Export Complete Market Demand vs. GSC Executive Report")
+            render_executive_report_export_bar(
+                title=f"Connext Market Demand vs. Search Console Report ({_n_plans_loaded} Plans)",
+                subtitle=f"Source: {_kp_master_source} • GSC Window: {_gsc_win_lbl}",
+                file_slug=f"connext_kp_market_demand_{datetime.now(timezone.utc).strftime('%Y%m%d')}",
+                key_prefix="kp_mkt_exec",
+                kpis=_kp_kpis_list[:4],
+                svg_charts=_kp_exec_svgs,
+                tables=[
+                    ("1. Keyword Planner Plan Scorecard", kp_plan_sc_all, ""),
+                    ("2. Top Unranked Market Blind Spots (0 GSC Impr.)", _unr_view_df[["Keyword", "Primary_Plan", "Vertical", "Funnel", "Avg_Monthly_Searches", "High_Bid_USD", "Sitemap_Status", "Target_Connext_Page"]].head(80) if not _unr_view_df.empty else pd.DataFrame(), ""),
+                    ("3. Competitor Branded Share of Search", kp_comp_sos_all, ""),
+                ],
+                excel_bytes=_kp_wb_bytes,
+                excel_label="Full Market Workbook (.xlsx)",
+            )
+
+        kp_t1, kp_t2, kp_t3, kp_t4, kp_t5 = st.tabs([
+            f":material/view_list: 1. Plan Scorecard ({_n_plans_loaded})",
+            f":material/visibility_off: 2. Unranked Blind Spots ({len(_unr_view_df):,})",
+            ":material/balance: 3. Paid vs. Organic Arbitrage",
+            ":material/show_chart: 4. 12-Month Seasonality & Breakouts",
+            f":material/leaderboard: 5. Competitor Share of Search ({len(kp_comp_sos_all)})",
+        ])
+
+        # TAB 1: 47-PLAN SCORECARD
+        with kp_t1:
+            _sc_view = kp_plan_sc_all.copy()
+            if _sel_kp_ptype != "All Plan Types":
+                _sc_view = _sc_view[_sc_view["Plan Type"] == _sel_kp_ptype]
+            if _sel_kp_geo != "All Geo Markets":
+                _sc_view = _sc_view[_sc_view["Geo Focus"] == _sel_kp_geo]
+            if _sel_kp_plans:
+                _sc_view = _sc_view[_sc_view["Plan Name"].isin(_sel_kp_plans)]
+            _sc_view = _sc_view.reset_index(drop=True)
+
+            if _sc_view.empty:
+                st.info("No plans match your current filter selection.")
+            else:
+                with st.container(border=True):
+                    st.markdown("#### :material/bar_chart: Captured vs. Unranked Monthly Demand Across Top Plans")
+                    _top_p_ch = _sc_view.head(15).copy()
+                    _top_p_ch["Captured Vol (GSC Ranked KWs)"] = (_top_p_ch["Monthly Market Vol"] - _top_p_ch["Unranked Blind Spot Vol"]).clip(lower=0)
+                    _fig_pl = go.Figure()
+                    _fig_pl.add_trace(go.Bar(
+                        y=_top_p_ch["Plan Name"][::-1],
+                        x=_top_p_ch["Captured Vol (GSC Ranked KWs)"][::-1],
+                        name="GSC Ranked KWs Vol",
+                        orientation="h",
+                        marker_color=CNXT_COLORS["blue"],
+                    ))
+                    _fig_pl.add_trace(go.Bar(
+                        y=_top_p_ch["Plan Name"][::-1],
+                        x=_top_p_ch["Unranked Blind Spot Vol"][::-1],
+                        name="Unranked Blind Spot Vol (0 GSC)",
+                        orientation="h",
+                        marker_color=CNXT_COLORS["sun"],
+                    ))
+                    _fig_pl.update_layout(barmode="stack", margin=dict(l=10, r=20, t=12, b=36), xaxis_title="Avg. Monthly Searches (Keyword Planner)")
+                    st.plotly_chart(style_plotly_light(_fig_pl, height=max(320, len(_top_p_ch) * 26 + 80), legend_bottom=True), width="stretch")
+
+                with st.container(border=True):
+                    st.markdown(f"#### :material/table_chart: Complete Keyword Planner Plan Benchmark ({len(_sc_view)} Plans)")
+                    st.dataframe(
+                        _sc_view,
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_kp_plan_sc",
+                        column_config={
+                            "Tracked KWs": st.column_config.NumberColumn("KWs", format="%d"),
+                            "Monthly Market Vol": st.column_config.NumberColumn("Monthly Vol", format="%d"),
+                            "GSC Ranked KWs": st.column_config.NumberColumn("GSC Ranked", format="%d"),
+                            "KW Coverage (%)": st.column_config.ProgressColumn("KW Coverage", min_value=0, max_value=100, format="%.1f%%"),
+                            "GSC 30d-Eq Impr.": st.column_config.NumberColumn("GSC 30d Impr.", format="%d"),
+                            "Market Capture (%)": st.column_config.NumberColumn("Capture %", format="%.1f%%"),
+                            "Unranked Blind Spot Vol": st.column_config.NumberColumn("Blind Spot Vol", format="%d"),
+                            "Avg High CPC ($)": st.column_config.NumberColumn("Avg High CPC", format="$%.2f"),
+                        },
+                    )
+                    render_table_export_bar(
+                        _sc_view,
+                        csv_label="Download Plan Scorecard CSV",
+                        file_slug="connext_kp_47plan_scorecard",
+                        report_title="Connext Keyword Planner 47-Plan Scorecard vs. GSC",
+                        subtitle=f"GSC Window: {_gsc_win_lbl} • Showing {len(_sc_view)} plans",
+                        key_prefix="kp_plan_sc",
+                    )
+
+        # TAB 2: UNRANKED MARKET BLIND SPOTS
+        with kp_t2:
+            with st.container(border=True):
+                st.markdown(f"#### :material/visibility_off: Unranked Market Blind Spots — High KP Volume, 0 GSC Impressions ({len(_unr_view_df):,})")
+                st.caption("Real buyer keywords from your Keyword Planner lists where connextglobal.com currently has zero organic impressions — separated by True Sitemap Gap vs. Existing Page Optimization.")
+                if _unr_view_df.empty:
+                    st.success("Every filtered Keyword Planner term already generates organic impressions on connextglobal.com!")
+                else:
+                    _bs_f1, _bs_f2 = st.columns([1.4, 1.4])
+                    _bs_sm_filt = _bs_f1.selectbox("Sitemap Coverage Filter:", ["All Blind Spots", "True Sitemap Gap", "In Sitemap (Unranked / Weak)"], key="kp_bs_sm_filt")
+                    _bs_sort = _bs_f2.selectbox("Sort Blind Spots By:", ["Monthly Search Volume (High → Low)", "Top-of-Page High CPC ($)", "YoY Growth (%)"], key="kp_bs_sort")
+                    _bs_disp = _unr_view_df.copy()
+                    if _bs_sm_filt != "All Blind Spots":
+                        _bs_disp = _bs_disp[_bs_disp["Sitemap_Status"] == _bs_sm_filt]
+                    if _bs_sort == "Top-of-Page High CPC ($)":
+                        _bs_disp = _bs_disp.sort_values(["High_Bid_USD", "Avg_Monthly_Searches"], ascending=[False, False])
+                    elif _bs_sort == "YoY Growth (%)":
+                        _bs_disp = _bs_disp.sort_values(["YoY_Change_Pct", "Avg_Monthly_Searches"], ascending=[False, False])
+
+                    _bs_cols = [
+                        "Keyword", "Primary_Plan", "Geo_Focus", "Vertical", "Funnel",
+                        "Avg_Monthly_Searches", "Three_Month_Change_Pct", "YoY_Change_Pct",
+                        "Competition", "Low_Bid_USD", "High_Bid_USD", "Sitemap_Status", "Target_Connext_Page",
+                    ]
+                    _bs_out = _bs_disp[[c for c in _bs_cols if c in _bs_disp.columns]].rename(columns={
+                        "Primary_Plan": "Plan",
+                        "Geo_Focus": "Geo",
+                        "Avg_Monthly_Searches": "Monthly Searches",
+                        "Three_Month_Change_Pct": "3M Change (%)",
+                        "YoY_Change_Pct": "YoY Change (%)",
+                        "Low_Bid_USD": "Low Bid ($)",
+                        "High_Bid_USD": "High Bid ($)",
+                        "Sitemap_Status": "Sitemap Status",
+                        "Target_Connext_Page": "Target Connext Page",
+                    })
+                    st.dataframe(
+                        _bs_out.head(500),
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_kp_blind_spots",
+                        column_config={
+                            "Monthly Searches": st.column_config.NumberColumn("Monthly Vol", format="%d"),
+                            "3M Change (%)": st.column_config.NumberColumn("3M %", format="%+.0f%%"),
+                            "YoY Change (%)": st.column_config.NumberColumn("YoY %", format="%+.0f%%"),
+                            "Low Bid ($)": st.column_config.NumberColumn("Low CPC", format="$%.2f"),
+                            "High Bid ($)": st.column_config.NumberColumn("High CPC", format="$%.2f"),
+                            "Target Connext Page": st.column_config.LinkColumn("Target Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        },
+                    )
+                    render_table_export_bar(
+                        _bs_out,
+                        csv_label="Download Blind Spots CSV",
+                        file_slug="connext_kp_unranked_blind_spots",
+                        report_title="Connext Unranked Market Blind Spots (KP vs. GSC)",
+                        subtitle=f"{len(_bs_out):,} keywords with 0 GSC impressions ({_gsc_win_lbl})",
+                        key_prefix="kp_bs_tbl",
+                        disabled=_bs_out.empty,
+                    )
+
+                    if gemini_secret_key and not _bs_out.empty:
+                        _bs_ai_k = make_stable_key("gem_kp_bs", _kp_master_source, _sel_kp_ptype, _sel_kp_geo, ",".join(_sel_kp_plans), _bs_sm_filt)
+                        if st.button("Generate Gemini SEO + Paid Capture Plan for Top 15 Blind Spots", icon=":material/auto_awesome:", type="primary", key=f"btn_{_bs_ai_k}"):
+                            with st.spinner("Synthesizing top unranked Keyword Planner opportunities into an execution roadmap..."):
+                                _bs_snap = _bs_out.head(15).to_dict(orient="records")
+                                _bs_prompt = f"""You are Head of SEO & Paid Media at Connext Global Solutions (US co-managed offshore & nearshore BPO in Philippines, Colombia, Mexico, India).
+These are the top verified UNRANKED Keyword Planner keywords (0 GSC impressions on connextglobal.com):
+{json.dumps(_bs_snap, default=str)}
+
+Deliver a tight, actionable Organic + Paid capture plan:
+1. **Top 3 New Landing Pages / Guides to Build First** (exact slug, target vertical, and why based on volume + CPC).
+2. **Top 3 Immediate Google Ads Ad Groups** (BOFU terms to bid on now while SEO builds).
+3. **Quick-Win Existing Page Optimizations** (where Sitemap Status shows existing coverage)."""
+                                _bt, _bm = query_gemini_deep_ai(_bs_prompt, gemini_secret_key, mode=st.session_state.get("sb_ai_analyst_mode", "balanced"))
+                                st.session_state[_bs_ai_k] = (_bt, _bm)
+                        if _bs_ai_k in st.session_state:
+                            _bt, _bm = st.session_state[_bs_ai_k]
+                            if _bt:
+                                st.success(f"Blind Spot Capture Plan generated via `{_bm}` (cached 24h)")
+                                st.markdown(_bt)
+                            else:
+                                st.error(_bm)
+
+        # TAB 3: PAID VS. ORGANIC DOLLAR ARBITRAGE MATRIX
+        with kp_t3:
+            if _kp_arb_df.empty:
+                st.info("No Service / Vertical keywords matched your current filters for Paid vs. Organic arbitrage.")
+            else:
+                _bkt_counts = _kp_arb_df["Strategy_Bucket"].value_counts()
+                with st.container(border=True):
+                    st.markdown("#### :material/scatter_plot: Paid vs. Organic Decision Quadrant (GSC Position × Top-of-Page CPC)")
+                    _scat_df = _kp_arb_df[(_kp_arb_df["Avg_Bid_USD"] > 0) & (_kp_arb_df["Avg_Monthly_Searches"] > 0)].head(300).copy()
+                    if not _scat_df.empty:
+                        _scat_df["Plot_Rank"] = _scat_df["GSC_Avg_Pos"].apply(lambda p: float(p) if float(p) > 0 else 55.0)
+                        _fig_arb = px.scatter(
+                            _scat_df,
+                            x="Plot_Rank",
+                            y="Avg_Bid_USD",
+                            size="Avg_Monthly_Searches",
+                            color="Strategy_Bucket",
+                            hover_name="Keyword",
+                            hover_data={"Primary_Plan": True, "Avg_Monthly_Searches": ":,", "GSC_Rank_Label": True, "Market_Capture_Pct": ":.1f", "Plot_Rank": False},
+                            labels={"Plot_Rank": "Connext Google Rank (Left = #1 Top, 55 = Unranked)", "Avg_Bid_USD": "Avg Top-of-Page CPC ($)"},
+                            size_max=34,
+                        )
+                        _fig_arb.add_vline(x=10.5, line_dash="dash", line_color="#94A3B8", annotation_text="Page 1 Cutoff (#10)")
+                        _fig_arb.add_hline(y=5.0, line_dash="dot", line_color="#D97706", annotation_text="$5+ High CPC")
+                        _fig_arb.update_layout(margin=dict(l=10, r=20, t=16, b=36))
+                        st.plotly_chart(style_plotly_light(_fig_arb, height=370, legend_bottom=True), width="stretch")
+                    else:
+                        st.caption("Upload Keyword Planner exports containing Top-of-Page Bid columns ($) to plot the CPC × Rank quadrant.")
+
+                with st.container(border=True):
+                    _ar1, _ar2 = st.columns([2.0, 1.3])
+                    _ar1.markdown(f"#### :material/balance: Strategy Bucket Action Queue ({len(_kp_arb_df):,} Service Keywords)")
+                    _sel_arb_bkt = _ar2.selectbox("Filter Bucket:", ["All Strategy Buckets"] + _bkt_counts.index.tolist(), key="kp_arb_bkt_sel", label_visibility="collapsed")
+                    _arb_show = _kp_arb_df if _sel_arb_bkt == "All Strategy Buckets" else _kp_arb_df[_kp_arb_df["Strategy_Bucket"] == _sel_arb_bkt]
+                    _arb_out = _arb_show[[
+                        "Strategy_Bucket", "Keyword", "Primary_Plan", "Vertical", "Funnel",
+                        "Avg_Monthly_Searches", "GSC_Impr_30d_Eq", "Market_Capture_Pct",
+                        "GSC_Rank_Label", "GSC_CTR_Pct", "Low_Bid_USD", "High_Bid_USD", "Target_Connext_Page",
+                    ]].rename(columns={
+                        "Strategy_Bucket": "Recommended Strategy",
+                        "Primary_Plan": "Plan",
+                        "Avg_Monthly_Searches": "Monthly Vol",
+                        "GSC_Impr_30d_Eq": "GSC 30d Impr.",
+                        "Market_Capture_Pct": "Capture (%)",
+                        "GSC_Rank_Label": "Connext Rank",
+                        "GSC_CTR_Pct": "GSC CTR (%)",
+                        "Low_Bid_USD": "Low CPC ($)",
+                        "High_Bid_USD": "High CPC ($)",
+                        "Target_Connext_Page": "Target Service Page",
+                    })
+                    st.dataframe(
+                        _arb_out.head(500),
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_kp_arbitrage",
+                        column_config={
+                            "Monthly Vol": st.column_config.NumberColumn("Monthly Vol", format="%d"),
+                            "GSC 30d Impr.": st.column_config.NumberColumn("GSC 30d Impr.", format="%d"),
+                            "Capture (%)": st.column_config.NumberColumn("Capture %", format="%.1f%%"),
+                            "GSC CTR (%)": st.column_config.NumberColumn("CTR %", format="%.2f%%"),
+                            "Low CPC ($)": st.column_config.NumberColumn("Low CPC", format="$%.2f"),
+                            "High CPC ($)": st.column_config.NumberColumn("High CPC", format="$%.2f"),
+                            "Target Service Page": st.column_config.LinkColumn("Target Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        },
+                    )
+                    render_table_export_bar(
+                        _arb_out,
+                        csv_label="Download Arbitrage Matrix CSV",
+                        file_slug="connext_kp_paid_organic_arbitrage",
+                        report_title="Connext Paid vs. Organic Arbitrage Matrix",
+                        subtitle=f"Bucket: {_sel_arb_bkt} • {len(_arb_out):,} keywords ({_gsc_win_lbl})",
+                        key_prefix="kp_arb_tbl",
+                        disabled=_arb_out.empty,
+                    )
+
+        # TAB 4: 12-MONTH SEASONALITY & RISING BREAKOUTS
+        with kp_t4:
+            if not kp_monthly_all.empty:
+                _mt_view = kp_monthly_all.copy()
+                if _sel_kp_ptype != "All Plan Types":
+                    _mt_view = _mt_view[_mt_view["Plan_Type"] == _sel_kp_ptype]
+                if _sel_kp_geo != "All Geo Markets":
+                    _mt_view = _mt_view[_mt_view["Geo_Focus"] == _sel_kp_geo]
+                if _sel_kp_plans:
+                    _mt_view = _mt_view[_mt_view["Primary_Plan"].isin(_sel_kp_plans)]
+                if _sel_kp_vert != "All Verticals":
+                    _mt_view = _mt_view[_mt_view["Vertical"] == _sel_kp_vert]
+
+                with st.container(border=True):
+                    _mt_h1, _mt_h2 = st.columns([2.2, 1.1])
+                    _mt_h1.markdown("#### :material/show_chart: 12-Month Real Search Volume Seasonality (Google Keyword Planner)")
+                    _mt_grp_by = _mt_h2.selectbox("Group Trend Lines By:", ["Connext Vertical", "Top Plans", "Combined Total"], key="kp_mt_grp", label_visibility="collapsed")
+                    if not _mt_view.empty:
+                        if _mt_grp_by == "Combined Total":
+                            _agg_mt = _mt_view.groupby("Month", as_index=False)["Monthly_Searches"].sum().sort_values("Month")
+                            _fig_mt = px.area(_agg_mt, x="Month", y="Monthly_Searches", markers=True, color_discrete_sequence=[CNXT_COLORS["blue"]], labels={"Monthly_Searches": "Total Monthly Searches", "Month": ""})
+                        else:
+                            _g_col = "Vertical" if _mt_grp_by == "Connext Vertical" else "Primary_Plan"
+                            _top_gs = _mt_view.groupby(_g_col)["Monthly_Searches"].sum().sort_values(ascending=False).head(6).index.tolist()
+                            _agg_mt = _mt_view[_mt_view[_g_col].isin(_top_gs)].groupby(["Month", _g_col], as_index=False)["Monthly_Searches"].sum().sort_values("Month")
+                            _fig_mt = px.line(_agg_mt, x="Month", y="Monthly_Searches", color=_g_col, markers=True, labels={"Monthly_Searches": "Monthly Searches", "Month": ""})
+                        _fig_mt.update_layout(margin=dict(l=10, r=20, t=12, b=36))
+                        st.plotly_chart(style_plotly_light(_fig_mt, height=340, legend_bottom=True, unified_hover=True), width="stretch")
+            else:
+                st.info("No monthly breakdown columns (`Searches: Jan 2026`, etc.) were found in this import. Export Historical Metrics from Keyword Planner to unlock 12-month seasonality curves.")
+
+            with st.container(border=True):
+                st.markdown(f"#### :material/trending_up: Fastest-Rising 3-Month & YoY Keywords ({len(_kp_ris_df):,})")
+                if _kp_ris_df.empty:
+                    st.info("No positive 3-Month or YoY change percentages found in your current filter.")
+                else:
+                    _ris_out = _kp_ris_df[[
+                        "Keyword", "Primary_Plan", "Geo_Focus", "Vertical", "Funnel",
+                        "Avg_Monthly_Searches", "Three_Month_Change_Pct", "YoY_Change_Pct",
+                        "GSC_Rank_Label", "GSC_Impr_30d_Eq", "High_Bid_USD", "Target_Connext_Page",
+                    ]].rename(columns={
+                        "Primary_Plan": "Plan",
+                        "Geo_Focus": "Geo",
+                        "Avg_Monthly_Searches": "Monthly Vol",
+                        "Three_Month_Change_Pct": "3M Change (%)",
+                        "YoY_Change_Pct": "YoY Change (%)",
+                        "GSC_Rank_Label": "Connext Rank",
+                        "GSC_Impr_30d_Eq": "GSC 30d Impr.",
+                        "High_Bid_USD": "High CPC ($)",
+                        "Target_Connext_Page": "Target Page",
+                    })
+                    st.dataframe(
+                        _ris_out.head(400),
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_kp_rising",
+                        column_config={
+                            "Monthly Vol": st.column_config.NumberColumn("Monthly Vol", format="%d"),
+                            "3M Change (%)": st.column_config.NumberColumn("3M %", format="%+.0f%%"),
+                            "YoY Change (%)": st.column_config.NumberColumn("YoY %", format="%+.0f%%"),
+                            "GSC 30d Impr.": st.column_config.NumberColumn("GSC 30d Impr.", format="%d"),
+                            "High CPC ($)": st.column_config.NumberColumn("High CPC", format="$%.2f"),
+                            "Target Page": st.column_config.LinkColumn("Target Page", display_text=r"https?://(?:www\.)?connextglobal\.com(.*)"),
+                        },
+                    )
+                    render_table_export_bar(
+                        _ris_out,
+                        csv_label="Download Rising Keywords CSV",
+                        file_slug="connext_kp_rising_yoy_keywords",
+                        report_title="Keyword Planner Fastest-Rising 3M & YoY B2B Keywords",
+                        subtitle=f"{len(_ris_out):,} accelerating terms cross-checked against Connext GSC rank",
+                        key_prefix="kp_ris_tbl",
+                    )
+
+        # TAB 5: COMPETITOR BRANDED SHARE OF SEARCH
+        with kp_t5:
+            if kp_comp_sos_all.empty:
+                st.info("No Competitor Brand plans (e.g., Microsourcing, Emapta, Cloudstaff, TOA Global) detected yet. Export your competitor Keyword Planner plans into the Drive folder to unlock Branded Share of Search.")
+            else:
+                with st.container(border=True):
+                    st.markdown("#### :material/leaderboard: True Monthly Branded Share of Search (Keyword Planner Volumes)")
+                    _cs_bar = kp_comp_sos_all.sort_values("Monthly Brand Searches", ascending=True)
+                    _fig_cs = px.bar(
+                        _cs_bar,
+                        x="Monthly Brand Searches",
+                        y="Brand / Competitor Plan",
+                        color="Type",
+                        orientation="h",
+                        text="Branded Share of Search (%)",
+                        color_discrete_map={"Connext Brand": CNXT_COLORS["emerald"], "Competitor Brand": CNXT_COLORS["blue"]},
+                        labels={"Monthly Brand Searches": "Avg. Monthly Brand Searches", "Brand / Competitor Plan": ""},
+                    )
+                    _fig_cs.update_traces(texttemplate="%{text:.1f}%", textposition="outside", cliponaxis=False)
+                    _max_cs = max(float(_cs_bar["Monthly Brand Searches"].max()), 100.0)
+                    _fig_cs.update_layout(margin=dict(l=10, r=65, t=12, b=36), xaxis=dict(range=[0, _max_cs * 1.25]))
+                    st.plotly_chart(style_plotly_light(_fig_cs, height=max(290, len(_cs_bar) * 32 + 70), legend_bottom=True), width="stretch")
+
+                with st.container(border=True):
+                    st.markdown(f"#### :material/table_chart: Competitor Brand Plans Scorecard ({len(kp_comp_sos_all)} Brands)")
+                    st.dataframe(
+                        kp_comp_sos_all,
+                        width="stretch",
+                        hide_index=True,
+                        key="tbl_kp_comp_sos",
+                        column_config={
+                            "Monthly Brand Searches": st.column_config.NumberColumn("Monthly Searches", format="%d"),
+                            "Branded Share of Search (%)": st.column_config.ProgressColumn("Share of Search", min_value=0, max_value=100, format="%.1f%%"),
+                            "Median 3M Change (%)": st.column_config.NumberColumn("3M %", format="%+.1f%%"),
+                            "Median YoY Change (%)": st.column_config.NumberColumn("YoY %", format="%+.1f%%"),
+                            "Avg High CPC ($)": st.column_config.NumberColumn("Avg High CPC", format="$%.2f"),
+                            "Connext GSC Impr. (30d Eq)": st.column_config.NumberColumn("Connext GSC 30d", format="%d"),
+                        },
+                    )
+                    render_table_export_bar(
+                        kp_comp_sos_all,
+                        csv_label="Download Brand Share of Search CSV",
+                        file_slug="connext_competitor_branded_share_of_search",
+                        report_title="Connext vs. BPO Competitors — Branded Share of Search",
+                        subtitle="Real monthly Google Keyword Planner branded search demand",
+                        key_prefix="kp_sos_tbl",
+                    )
 
 
 # ==============================================================================
